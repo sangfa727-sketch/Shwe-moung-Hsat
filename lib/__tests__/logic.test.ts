@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import {
+  addToCart, cartTotals, clearCart, deleteItem, deleteWard, etaMinutes,
+  formatMMK, lineKey, setLineQty, upsertItem, upsertWard,
+} from "../logic";
+import { seedState } from "../seed";
+
+const seed = seedState();
+const shopA = seed.shops[0];
+const shopB = seed.shops[1];
+const itemA = seed.items.find((i) => i.shopId === shopA.id && i.isAvailable)!;
+const soldOut = seed.items.find((i) => !i.isAvailable)!;
+const closedShop = seed.shops.find((s) => !s.isOpen)!;
+const closedItem = seed.items.find((i) => i.shopId === closedShop.id)!;
+const ward1 = seed.wards[0];
+const ward2 = seed.wards[1];
+
+describe("cart", () => {
+  it("adds items and totals subtotal + ward fee", () => {
+    const r = addToCart(clearCart(), shopA, itemA, 2, "အစပ်များ");
+    expect(r.ok).toBe(true);
+    const totals = cartTotals(r.cart, seed.items, shopA, ward1);
+    expect(totals.itemCount).toBe(2);
+    expect(totals.subtotal).toBe(itemA.price * 2);
+    expect(totals.deliveryFee).toBe(ward1.deliveryFee);
+    expect(totals.total).toBe(itemA.price * 2 + ward1.deliveryFee);
+  });
+
+  it("switching ward changes fee and ETA", () => {
+    const r = addToCart(clearCart(), shopA, itemA, 1);
+    const t1 = cartTotals(r.cart, seed.items, shopA, ward1);
+    const t2 = cartTotals(r.cart, seed.items, shopA, ward2);
+    expect(t2.deliveryFee - t1.deliveryFee).toBe(ward2.deliveryFee - ward1.deliveryFee);
+    expect(etaMinutes(shopA, ward2)).toBe(shopA.prepMinutes + ward2.deliveryMinutes);
+    expect(t2.etaMinutes).toBe(shopA.prepMinutes + ward2.deliveryMinutes);
+  });
+
+  it("enforces one-shop-only rule", () => {
+    const first = addToCart(clearCart(), shopA, itemA, 1);
+    const itemB = seed.items.find((i) => i.shopId === shopB.id && i.isAvailable)!;
+    const second = addToCart(first.cart, shopB, itemB, 1);
+    expect(second.ok).toBe(false);
+    if (!second.ok) expect(second.reason).toBe("other-shop");
+    expect(second.cart.lines).toHaveLength(1);
+  });
+
+  it("blocks sold-out items and closed shops", () => {
+    const soldOutShop = seed.shops.find((s) => s.id === soldOut.shopId)!;
+    const r1 = addToCart(clearCart(), soldOutShop, soldOut, 1);
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) expect(r1.reason).toBe("sold-out");
+    const r2 = addToCart(clearCart(), closedShop, closedItem, 1);
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) expect(r2.reason).toBe("shop-closed");
+  });
+
+  it("quantity edit to zero removes the line and clears shop", () => {
+    const r = addToCart(clearCart(), shopA, itemA, 1);
+    const next = setLineQty(r.cart, lineKey({ itemId: itemA.id }), 0);
+    expect(next.lines).toHaveLength(0);
+    expect(next.shopId).toBeNull();
+  });
+
+  it("separate options are separate lines", () => {
+    let cart = clearCart();
+    cart = addToCart(cart, shopA, itemA, 1, "အစပ်နည်း").cart;
+    cart = addToCart(cart, shopA, itemA, 1, "အစပ်များ").cart;
+    expect(cart.lines).toHaveLength(2);
+  });
+});
+
+describe("menu and ward CRUD", () => {
+  it("upserts and deletes menu items", () => {
+    const item = { ...itemA, id: "item-new", name: "အသစ်" };
+    const added = upsertItem(seed.items, item);
+    expect(added).toHaveLength(seed.items.length + 1);
+    const edited = upsertItem(added, { ...item, price: 9999 });
+    expect(edited.find((i) => i.id === "item-new")?.price).toBe(9999);
+    expect(deleteItem(edited, "item-new")).toHaveLength(seed.items.length);
+  });
+
+  it("upserts wards", () => {
+    const wards = upsertWard(seed.wards, { ...ward1, deliveryFee: 1234 });
+    expect(wards.find((w) => w.id === ward1.id)?.deliveryFee).toBe(1234);
+  });
+
+  it("guards deleting a ward in use and the last ward", () => {
+    const inUse = deleteWard(seed, shopA.wardId);
+    expect(inUse.ok).toBe(false);
+    const free = { wards: seed.wards, shops: seed.shops.filter((s) => s.wardId !== "ward-3") };
+    expect(deleteWard(free, "ward-3").ok).toBe(true);
+    expect(deleteWard({ wards: [ward1], shops: [] }, ward1.id).ok).toBe(false);
+  });
+});
+
+describe("format", () => {
+  it("formats MMK with thousands separators", () => {
+    expect(formatMMK(4500)).toBe("4,500 ကျပ်");
+    expect(formatMMK(1000)).toBe("1,000 ကျပ်");
+  });
+});

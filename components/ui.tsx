@@ -1,0 +1,160 @@
+"use client";
+import React from "react";
+
+/** Gold cloche logo mark — ရွှေ (gold) over a serving dome, readable at small size. */
+export function LogoMark({ size = 52 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="ရွှေမိုင်းဆတ်" className="shrink-0 drop-shadow-[0_6px_14px_rgba(217,164,65,0.45)]">
+      <defs>
+        <linearGradient id="smh-gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#f6dc96" />
+          <stop offset="45%" stopColor="#d9a441" />
+          <stop offset="78%" stopColor="#a8741f" />
+          <stop offset="100%" stopColor="#e8bd58" />
+        </linearGradient>
+        <linearGradient id="smh-plate" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#fff6df" />
+          <stop offset="100%" stopColor="#e8d5ae" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="17" fill="#1c110a" stroke="rgba(217,164,65,0.55)" strokeWidth="1.5" />
+      <g className="steam" stroke="#f3d27a" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity="0.95">
+        <path d="M24 17c-2-2.4 2-3.6 0-6" />
+        <path d="M32 16c-2-2.4 2-3.6 0-6" />
+        <path d="M40 17c-2-2.4 2-3.6 0-6" />
+      </g>
+      <path d="M13 40c1.6-11 9.4-18 19-18s17.4 7 19 18H13z" fill="url(#smh-gold)" />
+      <path d="M20 34c2.4-5.4 7-8.6 12-9" stroke="rgba(255,246,223,0.75)" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+      <rect x="9" y="43.5" width="46" height="4.6" rx="2.3" fill="url(#smh-plate)" />
+      <rect x="24" y="51" width="16" height="3.4" rx="1.7" fill="url(#smh-gold)" />
+    </svg>
+  );
+}
+
+/** Gradient/pattern art class per food category (demo has no photos). */
+export function artClass(category: string): string {
+  if (category.includes("ရှမ်း") || category.includes("ခေါက်ဆွဲ") || category.includes("တိုဟူး")) return "art-shan";
+  if (category.includes("အကင်")) return "art-grill";
+  if (category.includes("လက်ဖက်") || category.includes("အချိုရည်")) return "art-tea";
+  if (category.includes("အချိုပွဲ")) return "art-sweet";
+  if (category.includes("မြန်မာ") || category.includes("ထမင်း") || category.includes("အသုပ်") || category.includes("မုန့်")) return "art-burmese";
+  return "art-other";
+}
+
+export function Chip({ active, onClick, children, testId }: { active?: boolean; onClick: () => void; children: React.ReactNode; testId?: string }) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-pressed={!!active}
+      onClick={onClick}
+      className={`min-h-[44px] shrink-0 rounded-full px-4 text-sm font-semibold transition active:scale-[0.97] ${
+        active
+          ? "gold-grad text-espresso-deep shadow-gold ring-1 ring-gold/60"
+          : "bg-white/85 text-ink/75 shadow-sm ring-1 ring-gold/25 backdrop-blur active:bg-gold-soft"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={(e) => { e.stopPropagation(); onChange(!on); }}
+      className={`relative h-9 w-[60px] shrink-0 rounded-full shadow-inner transition ${on ? "gold-grad" : "bg-black/20"}`}
+    >
+      <span className={`absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-all ${on ? "left-[29px]" : "left-1"}`} />
+    </button>
+  );
+}
+
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export const inputCls =
+  "min-h-[52px] w-full rounded-2xl bg-white/90 px-4 py-3 text-base text-ink shadow-sm ring-1 ring-gold/25 outline-none transition placeholder:text-ink/35 focus:bg-white focus:ring-2 focus:ring-gold";
+
+export function PrimaryBtn({ onClick, children, disabled, testId }: { onClick: () => void; children: React.ReactNode; disabled?: boolean; testId?: string }) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      disabled={disabled}
+      onClick={onClick}
+      className="gold-grad min-h-[54px] w-full rounded-2xl px-5 text-base font-bold text-espresso-deep shadow-gold ring-1 ring-gold/50 transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-none disabled:bg-black/20 disabled:text-white disabled:shadow-none disabled:ring-0"
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-espresso-deep/60 backdrop-blur-[2px] sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+      <div
+        className="sheet-up max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-[28px] bg-gradient-to-b from-[#fffdf7] to-[#fdf3df] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl ring-1 ring-gold/30 sm:rounded-[28px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-gold/40 sm:hidden" aria-hidden />
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-lg font-extrabold tracking-tight">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="ပိတ်ရန်" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-espresso text-xl text-gold-pale shadow active:scale-95">
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function ConfirmDialog({
+  title, body, confirmLabel, onConfirm, onCancel,
+}: { title: string; body: string; confirmLabel: string; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <Sheet title={title} onClose={onCancel}>
+      <p className="mb-5 leading-relaxed text-ink/80">{body}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <button type="button" onClick={onCancel} className="min-h-[52px] rounded-2xl bg-white font-semibold ring-1 ring-gold/30 active:scale-[0.98]">
+          မလုပ်တော့ပါ
+        </button>
+        <button type="button" data-testid="confirm-yes" onClick={onConfirm} className="gold-grad min-h-[52px] rounded-2xl font-bold text-espresso-deep shadow-gold active:scale-[0.98]">
+          {confirmLabel}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+export function Stepper({ qty, onChange, small }: { qty: number; onChange: (q: number) => void; small?: boolean }) {
+  const btn = `${small ? "h-11 w-11" : "h-12 w-12"} flex items-center justify-center rounded-full bg-espresso text-xl font-bold text-gold-pale shadow active:scale-95`;
+  return (
+    <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+      <button type="button" aria-label="လျှော့ရန်" className={btn} onClick={() => onChange(qty - 1)}>−</button>
+      <span className="min-w-7 text-center text-base font-extrabold" aria-live="polite">{qty}</span>
+      <button type="button" aria-label="တိုးရန်" className={btn} onClick={() => onChange(qty + 1)}>+</button>
+    </div>
+  );
+}
+
+export function EmptyState({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="rise card-premium rounded-[28px] px-6 py-10 text-center">
+      <div className="mx-auto mb-3 flex justify-center"><LogoMark size={56} /></div>
+      <p className="font-extrabold">{title}</p>
+      <p className="mt-1 text-sm leading-relaxed text-ink/60">{body}</p>
+    </div>
+  );
+}
