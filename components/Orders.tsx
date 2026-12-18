@@ -13,6 +13,9 @@ import {
   OWNER_GROUP_LABELS, PREP_EXTRA_CHOICES, acceptSecondsLeft, formatCountdown,
   groupOwnerOrders, orderSummaryText,
 } from "@/lib/owner-logic";
+import {
+  adminCancelOrder, bulkAssignRider, canAdminCancel, filterByDateRange, groupAdminOrders,
+} from "@/lib/admin-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, copyToClipboard, inputCls } from "./ui";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
@@ -867,16 +870,35 @@ export function AdminOrders({ state, setState, showToast }: {
   const [shopId, setShopId] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
+  const [datePreset, setDatePreset] = useState<"today" | "7" | "all" | "custom">("all");
+  const [fromValue, setFromValue] = useState("");
+  const [toValue, setToValue] = useState("");
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkRiderId, setBulkRiderId] = useState("");
+
+  const parseDay = (v: string) => {
+    const [y, m, d] = v.split("-").map(Number);
+    return y && m && d ? new Date(y, m - 1, d, 12).getTime() : null;
+  };
+  const fromTs = datePreset === "today" ? now
+    : datePreset === "7" ? now - 6 * 24 * 3600_000
+    : datePreset === "custom" ? parseDay(fromValue) : null;
+  const toTs = datePreset === "custom" ? parseDay(toValue) : datePreset === "all" ? null : now;
 
   const orders = useMemo(
-    () => filterOrders(state.orders, { status, wardId, shopId, query }, now),
-    [state.orders, status, wardId, shopId, query, now],
+    () => filterByDateRange(filterOrders(state.orders, { status, wardId, shopId, query }, now), fromTs, toTs),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.orders, status, wardId, shopId, query, now, datePreset, fromValue, toValue],
   );
+  const groups = useMemo(() => groupAdminOrders(orders, now), [orders, now]);
   const pendingCount = state.orders.filter((o) => o.status === "pending").length;
   const overdueCount = state.orders.filter((o) => isOverdue(o, now)).length;
   const activeCount = state.orders.filter(isActiveOrder).length;
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
+  const assignable = orders.filter((o) => canAssignRider(o));
+  const activeRiders = state.riders.filter((r) => r.isActive);
 
   const statusChips: [AdminStatusFilter, string][] = [
     ["all", "အားလုံး"],
@@ -891,8 +913,19 @@ export function AdminOrders({ state, setState, showToast }: {
     ["rejected", "ငြင်းထားသည်"],
     ["cancelled", "ပယ်ထားသည်"],
   ];
+  const extraFilters = (wardId !== "all" ? 1 : 0) + (shopId !== "all" ? 1 : 0) + (datePreset !== "all" ? 1 : 0);
 
-  const extraFilters = (wardId !== "all" ? 1 : 0) + (shopId !== "all" ? 1 : 0);
+  function doBulkAssign() {
+    const rider = state.riders.find((r) => r.id === bulkRiderId);
+    if (!rider) { showToast("Rider အရင် ရွေးပေးပါ"); return; }
+    if (selected.length === 0) { showToast("Order အရင် ရွေးပေးပါ"); return; }
+    const r = bulkAssignRider(state.orders, selected, rider);
+    setState((st) => (st ? { ...st, orders: r.orders } : st));
+    setSelected([]);
+    setBulkMode(false);
+    showToast(`${rider.name} ကို order ${r.assigned} ခု ပေးပြီးပါပြီ${r.skipped.length ? ` · မပေးနိုင်တာ ${r.skipped.length} ခု` : ""}`);
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex gap-2">
@@ -908,9 +941,67 @@ export function AdminOrders({ state, setState, showToast }: {
           <Chip key={value} testId={`admin-status-${value}`} active={status === value} onClick={() => setStatus(value)}>{label}</Chip>
         ))}
       </div>
+
+      {assignable.length > 0 && (
+        <button type="button" data-testid="admin-bulk-toggle" aria-pressed={bulkMode}
+          onClick={() => { setBulkMode(!bulkMode); setSelected([]); }}
+          className={`min-h-[46px] w-full rounded-full text-sm font-extrabold ring-1 transition active:scale-[0.98] ${bulkMode ? "bg-teal text-primary-pale ring-teal" : "bg-white/70 text-teal ring-primary/35"}`}>
+          {bulkMode ? "အစုလိုက် ပေးတာ ပိတ်ရန်" : `အစုလိုက် Rider ပေးရန် (ပေးလို့ရတာ ${assignable.length} ခု)`}
+        </button>
+      )}
+      {bulkMode && (
+        <section className="card-premium space-y-2.5 rounded-[16px] p-3.5" aria-label="အစုလိုက် Rider ပေးရန်" data-testid="admin-bulk-panel">
+          <p className="text-sm font-extrabold">Order ရွေးပါ ({selected.length} ခု ရွေးထား)</p>
+          <div className="flex flex-wrap gap-1.5">
+            {assignable.map((o) => (
+              <Chip key={o.id} testId={`bulk-order-${o.id}`} active={selected.includes(o.id)}
+                onClick={() => setSelected(selected.includes(o.id) ? selected.filter((x) => x !== o.id) : [...selected, o.id])}>
+                {o.code} · {o.shopName}
+              </Chip>
+            ))}
+          </div>
+          <p className="text-sm font-extrabold">Rider ရွေးပါ</p>
+          {activeRiders.length === 0 ? (
+            <p className="text-sm text-ink/65">ပို့ဆောင်နေတဲ့ rider မရှိပါ။ Rider tab မှာ ထည့်/ဖွင့်ပေးပါ။</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {activeRiders.map((r) => (
+                <Chip key={r.id} testId={`bulk-rider-${r.id}`} active={bulkRiderId === r.id} onClick={() => setBulkRiderId(r.id)}>
+                  {r.name}
+                </Chip>
+              ))}
+            </div>
+          )}
+          <button type="button" data-testid="bulk-assign-confirm" onClick={doBulkAssign}
+            className="primary-grad min-h-[50px] w-full rounded-full font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
+            ရွေးထားတဲ့ order တွေ ပေးမယ်
+          </button>
+        </section>
+      )}
+
       {filterOpen && (
         <Sheet title="စစ်ထုတ်ရန်" onClose={() => setFilterOpen(false)}>
           <div className="space-y-4">
+            <div>
+              <p className="mb-2 text-sm font-extrabold">နေ့ရက်</p>
+              <div className="flex flex-wrap gap-1.5">
+                {([["all", "အားလုံး"], ["today", "ဒီနေ့"], ["7", "နောက်ဆုံး ၇ ရက်"], ["custom", "ကိုယ်တိုင်"]] as const).map(([v, label]) => (
+                  <Chip key={v} testId={`admin-date-${v}`} active={datePreset === v} onClick={() => setDatePreset(v)}>{label}</Chip>
+                ))}
+              </div>
+              {datePreset === "custom" && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Field label="စသည့်နေ့">
+                    <input data-testid="admin-date-from" type="date" value={fromValue}
+                      onChange={(e) => setFromValue(e.target.value)} className={inputCls} />
+                  </Field>
+                  <Field label="ဆုံးသည့်နေ့">
+                    <input data-testid="admin-date-to" type="date" value={toValue}
+                      onChange={(e) => setToValue(e.target.value)} className={inputCls} />
+                  </Field>
+                </div>
+              )}
+            </div>
             <div>
               <p className="mb-2 text-sm font-extrabold">ရပ်ကွက်</p>
               <div className="flex flex-wrap gap-1.5">
@@ -925,12 +1016,12 @@ export function AdminOrders({ state, setState, showToast }: {
               <div className="flex flex-wrap gap-1.5">
                 <Chip testId="admin-shop-all" active={shopId === "all"} onClick={() => setShopId("all")}>အားလုံး</Chip>
                 {state.shops.map((sh) => (
-                  <Chip key={sh.id} testId={`admin-shop-${sh.id}`} active={shopId === sh.id} onClick={() => setShopId(sh.id)}>{sh.name}</Chip>
+                  <Chip key={sh.id} testId={`admin-shop-filter-${sh.id}`} active={shopId === sh.id} onClick={() => setShopId(sh.id)}>{sh.name}</Chip>
                 ))}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => { setWardId("all"); setShopId("all"); }}
+              <button type="button" onClick={() => { setWardId("all"); setShopId("all"); setDatePreset("all"); }}
                 className="min-h-[48px] rounded-full font-bold text-ink/55 ring-1 ring-black/10 active:scale-[0.98]">
                 ရှင်းရန်
               </button>
@@ -946,12 +1037,92 @@ export function AdminOrders({ state, setState, showToast }: {
       {orders.length === 0 && (
         <EmptyState title="Order မတွေ့ပါ" body="ရွေးထားတဲ့ စစ်ထုတ်မှုနဲ့ ကိုက်ညီတဲ့ order မရှိပါ။" />
       )}
-      {orders.map((order) => (
-        <OrderCard key={order.id} order={order} now={now} showCustomer
-          defaultOpen={order.status === "delivery_failed" || isUnassignedReady(order)}>
-          <AssignControls state={state} setState={setState} showToast={showToast} order={order} />
-        </OrderCard>
+      {groups.map((g) => (
+        <div key={g.group} className="space-y-2.5">
+          <h3 className={`flex items-center gap-2 text-sm font-extrabold ${g.group === "attention" ? "text-danger" : "text-ink/70"}`}>
+            <span className={`h-4 w-1 rounded-full ${g.group === "attention" ? "bg-danger" : "primary-grad"}`} aria-hidden />
+            {g.label} ({g.orders.length})
+          </h3>
+          {g.orders.map((order) => (
+            <OrderCard key={order.id} order={order} now={now} showCustomer
+              defaultOpen={order.status === "delivery_failed" || isUnassignedReady(order)}>
+              <AdminOrderActions state={state} setState={setState} showToast={showToast} order={order} />
+              <AssignControls state={state} setState={setState} showToast={showToast} order={order} />
+            </OrderCard>
+          ))}
+        </div>
       ))}
+    </div>
+  );
+}
+
+/** Call customer/shop/rider, copy summary, admin-cancel (any active
+ *  order except picked-up; failed orders keep their own cancel path). */
+function AdminOrderActions({ state, setState, showToast, order }: {
+  state: AppState; setState: SetState; showToast: (m: string) => void; order: Order;
+}) {
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const shop = state.shops.find((s) => s.id === order.shopId);
+  const btn = "flex min-h-[44px] flex-1 items-center justify-center rounded-full bg-teal-soft px-3 text-sm font-extrabold text-teal ring-1 ring-primary/30 active:scale-[0.98]";
+
+  async function copySummary() {
+    const ok = await copyToClipboard(orderSummaryText(order));
+    showToast(ok ? "Order အကျဉ်း ကူးပြီးပါပြီ" : "ကူးလို့မရပါ");
+  }
+
+  function doCancel() {
+    const r = adminCancelOrder(order, reason);
+    if (!r.ok) {
+      showToast(r.reason === "reason-required" ? "ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ" : "ဒီအခြေအနေမှာ ပယ်လို့မရပါ");
+      return;
+    }
+    setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, r.order) } : st));
+    setCancelOpen(false);
+    showToast(`Order ${order.code} ပယ်ပြီးပါပြီ`);
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5">
+        <a href={`tel:${order.phone}`} data-testid={`admin-call-customer-${order.id}`} className={btn}>Customer ဆက်ရန်</a>
+        {shop?.phone && (
+          <a href={`tel:${shop.phone}`} data-testid={`admin-call-shop-${order.id}`} className={btn}>ဆိုင် ဆက်ရန်</a>
+        )}
+        {order.riderPhone && (
+          <a href={`tel:${order.riderPhone}`} data-testid={`admin-call-rider-${order.id}`} className={btn}>Rider ဆက်ရန်</a>
+        )}
+        <button type="button" data-testid={`admin-copy-${order.id}`} onClick={copySummary}
+          className="flex min-h-[44px] flex-1 items-center justify-center rounded-full bg-white px-3 text-sm font-extrabold text-teal ring-1 ring-primary/35 active:scale-[0.98]">
+          အကျဉ်း ကူးရန်
+        </button>
+      </div>
+      {canAdminCancel(order) && order.status !== "delivery_failed" && (
+        <button type="button" data-testid={`admin-cancel-open-${order.id}`}
+          onClick={() => { setReason(""); setCancelOpen(true); }}
+          className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/45 active:scale-[0.98]">
+          Admin အနေနဲ့ Order ပယ်မယ် (အကြောင်းရင်းနဲ့)
+        </button>
+      )}
+      {cancelOpen && (
+        <Sheet title="Order ပယ်ရန်" onClose={() => setCancelOpen(false)}>
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {["ဆိုင် ပိတ်သွားပါတယ်", "Customer နဲ့ ဆက်သွယ်လို့မရပါ", "Customer က ပယ်ခိုင်းပါတယ်"].map((r) => (
+                <Chip key={r} active={reason === r} onClick={() => setReason(r)}>{r}</Chip>
+              ))}
+            </div>
+            <Field label="အကြောင်းရင်း (customer မြင်ရပါမယ်)">
+              <input data-testid="admin-cancel-reason-2" value={reason} onChange={(e) => setReason(e.target.value)}
+                className={inputCls} placeholder="အကြောင်းရင်း ရေးပေးပါ" />
+            </Field>
+            <button type="button" data-testid="admin-cancel-confirm-2" onClick={doCancel}
+              className="min-h-[50px] w-full rounded-full bg-danger font-extrabold text-white shadow active:scale-[0.98]">
+              ပယ်မယ်
+            </button>
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

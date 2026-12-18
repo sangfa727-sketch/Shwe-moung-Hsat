@@ -9,6 +9,8 @@ import {
   settlementForDay, settlementText,
 } from "@/lib/rider-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Toggle, inputCls } from "./ui";
+import { settlementMarkKey, toggleSettlementMark } from "@/lib/admin-logic";
+import { assignRider } from "@/lib/rider-logic";
 import { formatClock, useNow } from "./Orders";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
@@ -402,6 +404,7 @@ export function AdminRiders({ state, setState, showToast }: {
       <p className="text-sm leading-relaxed text-ink/65">
         ကိုယ့်ဝန်ထမ်း rider တွေကို ဒီကနေ ထည့်/ပြင်/နားထားလို့ရပါတယ်။ နားထားတဲ့ rider ကို order ပေးလို့မရပါ။
       </p>
+      <AssignBoard state={state} setState={setState} showToast={showToast} now={now} />
       {state.riders.length === 0 && (
         <EmptyState title="Rider မရှိသေးပါ" body="“Rider ထည့်ရန်” ကို နှိပ်ပြီး ပထမဆုံး rider ထည့်လိုက်ပါ။" />
       )}
@@ -493,6 +496,55 @@ export function AdminRiders({ state, setState, showToast }: {
   );
 }
 
+/** Ready-but-unassigned orders with one-tap rider chips. */
+function AssignBoard({ state, setState, showToast, now }: {
+  state: AppState; setState: SetState; showToast: (m: string) => void; now: number;
+}) {
+  const waiting = state.orders.filter((o) => o.status === "ready" && !o.riderId);
+  const activeRiders = state.riders.filter((r) => r.isActive);
+  if (waiting.length === 0) {
+    return (
+      <section className="card-premium rounded-[16px] p-3.5" data-testid="assign-board">
+        <h3 className="font-extrabold">Rider ပေးရန် စောင့်နေတဲ့ order</h3>
+        <p className="mt-1 text-sm font-semibold text-success">✓ အသင့်ဖြစ်ပြီး rider မပေးရသေးတာ မရှိပါ</p>
+      </section>
+    );
+  }
+  return (
+    <section className="card-premium space-y-2.5 rounded-[16px] p-3.5" data-testid="assign-board" aria-label="Rider ပေးရန်">
+      <h3 className="font-extrabold text-danger">Rider ပေးရန် စောင့်နေသည် ({waiting.length})</h3>
+      {waiting.map((order) => (
+        <div key={order.id} className="rounded-[12px] bg-white/70 px-3 py-2.5 ring-1 ring-danger/20">
+          <p className="text-sm font-extrabold">
+            {order.code} · {order.shopName}
+            <span className="block text-[13px] font-semibold text-ink/60">
+              {order.wardName} · ရောက်ရမည် {formatClock(order.etaDeadline)} အတွင်း
+              {now > order.etaDeadline ? " · အချိန်ကျော်နေသည်" : ""}
+            </span>
+          </p>
+          {activeRiders.length === 0 ? (
+            <p className="mt-1.5 text-sm text-ink/65">ပို့ဆောင်နေတဲ့ rider မရှိပါ — အောက်မှာ rider ထည့်/ဖွင့်ပေးပါ။</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {activeRiders.map((r) => (
+                <Chip key={r.id} testId={`board-assign-${order.id}-${r.id}`}
+                  onClick={() => {
+                    const res = assignRider(order, r);
+                    if (!res.ok) { showToast("Rider ပေးလို့မရပါ"); return; }
+                    applyOrder(setState, res.order);
+                    showToast(`${r.name} ကို ${order.code} ပေးပြီးပါပြီ`);
+                  }}>
+                  {r.name} ကို ပေးမယ်
+                </Chip>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function RiderFormSheet({ initial, onClose, onSubmit }: {
   initial: Rider | null; onClose: () => void; onSubmit: (r: Rider) => void;
 }) {
@@ -556,6 +608,23 @@ export function Settlement({ state, setState, showToast }: {
     [state.orders, dayTs, state.settings.commissionPercent],
   );
   const isToday = localDateValue(Date.now()) === dateValue;
+  const marks = state.settlementMarks ?? {};
+  function toggleMark(kind: "shop" | "rider", id: string, name: string) {
+    const key = settlementMarkKey(dateValue, kind, id);
+    const wasPaid = Boolean(marks[key]);
+    setState((st) => (st ? { ...st, settlementMarks: toggleSettlementMark(st.settlementMarks, key) } : st));
+    showToast(wasPaid ? `${name} ငွေရှင်းပြီး အမှတ်အသား ဖြုတ်ပြီးပါပြီ` : `${name} ငွေရှင်းပြီး မှတ်ထားပြီးပါပြီ ✓`);
+  }
+  const paidBtn = (kind: "shop" | "rider", id: string, name: string) => {
+    const paid = Boolean(marks[settlementMarkKey(dateValue, kind, id)]);
+    return (
+      <button type="button" data-testid={`settlement-paid-${kind}-${id}`} aria-pressed={paid}
+        onClick={() => toggleMark(kind, id, name)}
+        className={`mt-2 min-h-[46px] w-full rounded-full text-sm font-extrabold ring-1 transition active:scale-[0.98] ${paid ? "bg-success-soft text-success ring-success/30" : "primary-grad text-primary-ink shadow-primary ring-primary/50"}`}>
+        {paid ? "✓ ငွေရှင်းပြီး (နှိပ်ရင် ပြန်ဖြုတ်မယ်)" : "ငွေရှင်းပြီး မှတ်ရန်"}
+      </button>
+    );
+  };
 
   function shiftDay(delta: number) {
     const d = new Date(dayTs);
@@ -704,6 +773,7 @@ export function Settlement({ state, setState, showToast }: {
                 {moneyRow(`Commission (${report.commissionPercent}%)`, formatMMK(shop.commission))}
                 {moneyRow("အစားအစာ − commission", formatMMK(shop.subtotalAfterCommission ?? 0))}
               </>}
+          {paidBtn("shop", shop.shopId, shop.shopName)}
         </article>
       ))}
 
@@ -717,6 +787,7 @@ export function Settlement({ state, setState, showToast }: {
           {moneyRow("ပို့ပြီး", `${r.deliveries} ခု`)}
           {moneyRow("ပို့ဆောင်ခ စုစု (သီးသန့်)", formatMMK(r.deliveryFees))}
           {moneyRow("COD အပ်ရန်", formatMMK(r.codToHandIn))}
+          {paidBtn("rider", r.riderId, r.riderName)}
         </article>
       ))}
 

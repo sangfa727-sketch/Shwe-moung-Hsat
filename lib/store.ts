@@ -14,7 +14,7 @@ import { demoOrders, demoOrdersM3, demoRiders, seedState } from "./seed";
  * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
  */
 const KEY = "shwe-moung-hsat-m1-v1";
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
 export function migrateState(parsed: AppState): AppState {
@@ -58,12 +58,20 @@ export function migrateState(parsed: AppState): AppState {
       }
       if (!Array.isArray(shop.closedDays)) shop.closedDays = [];
     }
+  }
+  // Section 2 migration (admin): settlement paid-marks start empty;
+  // shop suspension fields are optional. Nothing is removed.
+  if (version < 5) {
+    if (!parsed.settlementMarks || typeof parsed.settlementMarks !== "object") {
+      parsed.settlementMarks = {};
+    }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
   // Defensive defaults for partially-shaped stored data.
   if (!Array.isArray(parsed.riders)) parsed.riders = [];
   if (parsed.currentRiderId === undefined) parsed.currentRiderId = null;
   if (parsed.settings.commissionPercent === undefined) parsed.settings.commissionPercent = null;
+  if (!parsed.settlementMarks || typeof parsed.settlementMarks !== "object") parsed.settlementMarks = {};
   return parsed;
 }
 

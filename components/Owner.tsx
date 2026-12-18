@@ -127,7 +127,9 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
                 data-testid="owner-open-state">
                 {openState?.open
                   ? "● ဖွင့်ထားသည်"
-                  : openState?.reason === "closed-day"
+                  : openState?.reason === "suspended"
+                    ? "ယာယီရပ်ထားသည်"
+                    : openState?.reason === "closed-day"
                     ? "ဒီနေ့ ပိတ်ရက်"
                     : openState?.reason === "outside-hours"
                       ? "ဖွင့်ချိန်ပြင်ပ"
@@ -162,7 +164,13 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
                 ● Order အသစ် {summary.pending} ခု လက်ခံရန် စောင့်နေပါတယ် — ကြည့်ရန် ›
               </button>
             )}
-            {shop.isOpen && openState && !openState.open && (
+            {shop.isSuspended && (
+              <p className="mt-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-danger ring-1 ring-danger/25" role="alert" data-testid="owner-suspended">
+                Admin က ဆိုင်ကို ယာယီရပ်ထားပါတယ်{shop.suspendReason ? ` — ${shop.suspendReason}` : ""}။
+                Customer မှာလို့မရပါ။ ပြန်ဖွင့်ဖို့ admin ကို ဆက်သွယ်ပါ။
+              </p>
+            )}
+            {!shop.isSuspended && shop.isOpen && openState && !openState.open && (
               <p className="mt-2 rounded-[12px] bg-primary-soft px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-teal ring-1 ring-primary/30" role="status">
                 {openState.reason === "closed-day"
                   ? "ဒီနေ့က သတ်မှတ်ထားတဲ့ ပိတ်ရက်ဖြစ်လို့ customer မှာလို့မရပါ။ Setting မှာ ပိတ်ရက် ပြင်လို့ရပါတယ်။"
@@ -789,7 +797,7 @@ function OwnerSales({ state, shop, showToast }: {
 
 /* ------------------------------ Shop settings ------------------------------ */
 
-function ShopForm({ state, initial, submitLabel, onSubmit }: {
+export function ShopForm({ state, initial, submitLabel, onSubmit }: {
   state: AppState; initial: Shop | null; submitLabel: string; onSubmit: (s: Shop) => void;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
