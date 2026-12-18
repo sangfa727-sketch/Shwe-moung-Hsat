@@ -459,7 +459,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
           return (
           <button key={c.id} type="button" data-testid={`home-category-${c.name}`} aria-pressed={active} onClick={() => setCategory(c.name)}
             className="flex min-h-[44px] w-[72px] shrink-0 flex-col items-center gap-1.5 rounded-3xl px-1 py-1.5 transition active:scale-[0.96]">
-            <span className="cat-circle flex h-[56px] w-[56px] items-center justify-center rounded-full transition"
+            <span className="cat-circle flex h-[56px] w-[56px] items-center justify-center overflow-hidden rounded-full transition"
               style={{
                 background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)`,
                 boxShadow: active
@@ -467,7 +467,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
                   : undefined,
                 transform: active ? "scale(1.06)" : undefined,
               }} aria-hidden>
-              <CategoryIcon category={c.name} icon={c.icon} size={38} />
+              <CategoryIcon category={c.name} icon={c.icon} photoDataUrl={c.photoDataUrl} size={c.photoDataUrl ? 56 : 38} />
             </span>
             <span className={`w-full text-center text-xs leading-snug ${active ? "font-extrabold" : "font-semibold text-ink/65"}`}
               style={active ? { color: col.ink } : undefined}>{c.name}</span>

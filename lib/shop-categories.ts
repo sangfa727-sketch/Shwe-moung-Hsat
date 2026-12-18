@@ -11,7 +11,10 @@ import type { Shop, ShopCategory } from "./types";
  */
 
 export type CategoryIconKey =
-  | "plate" | "rice" | "noodle" | "grill" | "tea" | "dessert" | "drink" | "bowl";
+  | "plate" | "rice" | "noodle" | "grill" | "tea" | "dessert" | "drink" | "bowl"
+  | "coffee" | "pizza" | "burger" | "sushi" | "salad" | "bakery" | "fruit"
+  | "seafood" | "chicken" | "soup" | "curry" | "sandwich" | "icecream"
+  | "hotpot" | "egg" | "juice";
 
 export const CATEGORY_ICON_OPTIONS: { key: CategoryIconKey; label: string }[] = [
   { key: "plate", label: "ပန်းကန်" },
@@ -22,6 +25,22 @@ export const CATEGORY_ICON_OPTIONS: { key: CategoryIconKey; label: string }[] = 
   { key: "dessert", label: "အချိုပွဲ" },
   { key: "drink", label: "အချိုရည်" },
   { key: "bowl", label: "ဟင်းပန်းကန်" },
+  { key: "coffee", label: "ကော်ဖီ" },
+  { key: "pizza", label: "ပီဇာ" },
+  { key: "burger", label: "ဘာဂါ" },
+  { key: "sushi", label: "ဆူရှီ" },
+  { key: "salad", label: "အသုပ်" },
+  { key: "bakery", label: "မုန့်" },
+  { key: "fruit", label: "သစ်သီး" },
+  { key: "seafood", label: "ပင်လယ်စာ" },
+  { key: "chicken", label: "ကြက်ကြော်" },
+  { key: "soup", label: "ဟင်းချို" },
+  { key: "curry", label: "ဟင်း" },
+  { key: "sandwich", label: "ဆန်းဒဝစ်" },
+  { key: "icecream", label: "ရေခဲမုန့်" },
+  { key: "hotpot", label: "ဟော့ပေါ့" },
+  { key: "egg", label: "မနက်စာ" },
+  { key: "juice", label: "သစ်သီးဖျော်ရည်" },
 ];
 
 export interface CategoryColor {
@@ -93,9 +112,25 @@ export function iconForCategoryName(name: string): CategoryIconKey {
   if (name.includes("ရှမ်း") || name.includes("ခေါက်ဆွဲ") || name.includes("တိုဟူး")) return "noodle";
   if (name.includes("အကင်")) return "grill";
   if (name.includes("လက်ဖက်")) return "tea";
+  if (name.includes("ကော်ဖီ")) return "coffee";
+  if (name.includes("ပီဇာ")) return "pizza";
+  if (name.includes("ဘာဂါ")) return "burger";
+  if (name.includes("ဆူရှီ")) return "sushi";
+  if (name.includes("အသုပ်")) return "salad";
+  if (name.includes("ပင်လယ်စာ") || name.includes("ပုစွန်") || name.includes("ငါး")) return "seafood";
+  if (name.includes("ကြက်ကြော်")) return "chicken";
+  if (name.includes("ဟင်းချို")) return "soup";
+  if (name.includes("ဟော့ပေါ့")) return "hotpot";
+  if (name.includes("ရေခဲမုန့်")) return "icecream";
+  if (name.includes("ဆန်းဒဝစ်")) return "sandwich";
+  if (name.includes("သစ်သီး") && name.includes("ဖျော်ရည်")) return "juice";
+  if (name.includes("သစ်သီး")) return "fruit";
+  if (name.includes("မနက်စာ") || name.includes("ကြက်ဥ")) return "egg";
   if (name.includes("အချိုရည်") || name.includes("ဖျော်ရည်")) return "drink";
+  if (name.includes("မုန့်") && !name.includes("အချိုပွဲ")) return "bakery";
   if (name.includes("အချိုပွဲ") || name.includes("မုန့်")) return "dessert";
-  if (name.includes("မြန်မာ") || name.includes("ထမင်း") || name.includes("အသုပ်")) return "rice";
+  if (name.includes("ဟင်း")) return "curry";
+  if (name.includes("မြန်မာ") || name.includes("ထမင်း")) return "rice";
   return "bowl";
 }
 
@@ -117,6 +152,8 @@ export interface CategoryDraft {
   name: string;
   icon: CategoryIconKey;
   color: string;
+  /** Uploaded circle photo; undefined/empty means use the icon. */
+  photoDataUrl?: string;
 }
 
 export function addShopCategory(
@@ -128,7 +165,10 @@ export function addShopCategory(
   if (error) return { ok: false, error };
   return {
     ok: true,
-    categories: [...categories, { id, name: draft.name.trim(), icon: draft.icon, color: draft.color }],
+    categories: [...categories, {
+      id, name: draft.name.trim(), icon: draft.icon, color: draft.color,
+      ...(draft.photoDataUrl ? { photoDataUrl: draft.photoDataUrl } : {}),
+    }],
   };
 }
 
@@ -146,7 +186,9 @@ export function updateShopCategory(
   const name = draft.name.trim();
   return {
     ok: true,
-    categories: categories.map((c) => (c.id === id ? { ...c, name, icon: draft.icon, color: draft.color } : c)),
+    categories: categories.map((c) => (c.id === id
+      ? { ...c, name, icon: draft.icon, color: draft.color, photoDataUrl: draft.photoDataUrl || undefined }
+      : c)),
     shops: name === existing.name
       ? shops
       : shops.map((s) => (s.category === existing.name ? { ...s, category: name } : s)),

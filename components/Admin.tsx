@@ -467,6 +467,35 @@ function AdminShops({ state, setState, showToast, now }: {
 /** Admin-managed shop categories: add / edit / delete with icon +
  *  colour. Customer category row and shop forms read this same list.
  *  Deleting moves its shops to the fallback category (never orphan). */
+
+/** Centre-crop an uploaded category photo to a small square data URL,
+ *  so it fills the customer category circle and localStorage stays light. */
+async function categoryPhotoToDataUrl(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("bad image"));
+      img.src = url;
+    });
+    const side = Math.min(img.width, img.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("canvas unavailable");
+    ctx.drawImage(
+      img,
+      (img.width - side) / 2, (img.height - side) / 2, side, side,
+      0, 0, 256, 256,
+    );
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function AdminCategories({ state, setState, showToast }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
 }) {
@@ -500,9 +529,9 @@ function AdminCategories({ state, setState, showToast }: {
         const count = shopCountForCategory(state.shops, cat.name);
         return (
           <article key={cat.id} className="card-premium flex items-center gap-3 rounded-[16px] p-3" data-testid={`admin-category-${cat.id}`}>
-            <span className="cat-circle flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full"
+            <span className="cat-circle flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-full"
               style={{ background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)` }} aria-hidden>
-              <CategoryIcon category={cat.name} icon={cat.icon} size={36} />
+              <CategoryIcon category={cat.name} icon={cat.icon} photoDataUrl={cat.photoDataUrl} size={cat.photoDataUrl ? 52 : 36} />
             </span>
             <div className="min-w-0 flex-1">
               <h4 className="truncate font-extrabold leading-normal">{cat.name}</h4>
@@ -572,21 +601,38 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
   const [name, setName] = useState(initial?.name ?? "");
   const [icon, setIcon] = useState<CategoryIconKey>((initial?.icon as CategoryIconKey) ?? "bowl");
   const [color, setColor] = useState(initial?.color ?? "turmeric");
+  const [photoDataUrl, setPhotoDataUrl] = useState(initial?.photoDataUrl ?? "");
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState("");
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  async function pickPhoto(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { setError("ဓာတ်ပုံဖိုင်ပဲ ရွေးပေးပါ"); return; }
+    setPhotoBusy(true);
+    try {
+      setPhotoDataUrl(await categoryPhotoToDataUrl(file));
+      setError("");
+    } catch {
+      setError("ပုံ ဖတ်လို့မရပါ — တခြားပုံ ရွေးပေးပါ");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
   const col = categoryColor(color);
 
   function submit() {
     if (!name.trim()) { setError("အမျိုးအစား နာမည် ထည့်ပေးပါ"); return; }
-    if (onSubmit({ name, icon, color })) setError("");
+    if (onSubmit({ name, icon, color, photoDataUrl: photoDataUrl || undefined })) setError("");
     else setError("သိမ်းလို့မရပါ — နာမည် ထပ်နေလား စစ်ပေးပါ");
   }
 
   return (
     <div className="space-y-3.5">
       <div className="flex items-center gap-3">
-        <span className="cat-circle flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-full"
+        <span className="cat-circle flex h-[60px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded-full"
           style={{ background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)` }} aria-hidden>
-          <CategoryIcon category={name} icon={icon} size={42} />
+          <CategoryIcon category={name} icon={icon} photoDataUrl={photoDataUrl || undefined} size={photoDataUrl ? 60 : 42} />
         </span>
         <div className="min-w-0">
           <p className="truncate text-[15px] font-extrabold leading-normal">{name.trim() || "အမျိုးအစား နာမည်"}</p>
@@ -597,6 +643,30 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
         <input data-testid="category-name" value={name} onChange={(e) => setName(e.target.value)}
           className={inputCls} placeholder="ဥပမာ — ပင်လယ်စာ" />
       </Field>
+
+      <div>
+        <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">အဝိုင်းထဲ ထည့်မယ့် ဓာတ်ပုံ (မထည့်လည်းရ)</span>
+        <input ref={photoInputRef} data-testid="category-photo-input" type="file" accept="image/*" className="hidden"
+          onChange={(e) => { void pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+        <div className="flex flex-wrap gap-2">
+          <button type="button" data-testid="category-photo-upload" disabled={photoBusy}
+            onClick={() => photoInputRef.current?.click()}
+            className="min-h-[46px] rounded-full bg-teal px-4 text-sm font-extrabold text-primary-pale shadow transition active:scale-[0.98] disabled:opacity-50">
+            {photoBusy ? "ပုံ ပြင်နေပါသည်…" : photoDataUrl ? "ဓာတ်ပုံ ပြောင်းရန်" : "ဓာတ်ပုံ ရွေးရန်"}
+          </button>
+          {photoDataUrl && (
+            <button type="button" data-testid="category-photo-remove" disabled={photoBusy}
+              onClick={() => setPhotoDataUrl("")}
+              className="min-h-[46px] rounded-full bg-white px-4 text-sm font-extrabold text-danger ring-1 ring-danger/25 transition active:scale-[0.98] disabled:opacity-50">
+              ပုံ ဖယ်ပြီး ပုံသင်္ကေတ သုံးရန်
+            </button>
+          )}
+        </div>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-ink/55">
+          ဓာတ်ပုံ ထည့်ထားရင် အဝိုင်းထဲမှာ ပုံ ပေါ်ပါမယ်။ ပုံ ဖယ်လိုက်ရင် အောက်က ပုံသင်္ကေတ ပြန်ပေါ်ပါမယ်။
+        </p>
+      </div>
+
       <div>
         <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">ပုံသင်္ကေတ</span>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="ပုံသင်္ကေတ ရွေးရန်">

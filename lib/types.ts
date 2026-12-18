@@ -63,6 +63,11 @@ export interface ShopCategory {
   icon: string;
   /** Colour key from lib/shop-categories CATEGORY_COLOR_OPTIONS. */
   color: string;
+
+  /** Optional admin-uploaded photo shown inside the category circle.
+   *  On-device data URL for now; storage URL later. When absent the
+   *  chosen filled icon is shown instead. */
+  photoDataUrl?: string;
 }
 
 export interface MenuItem {

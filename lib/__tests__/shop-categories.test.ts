@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addShopCategory, categoryDeleteFallback, defaultShopCategories,
+  CATEGORY_ICON_OPTIONS, addShopCategory, categoryDeleteFallback, defaultShopCategories,
   deleteShopCategory, ensureShopCategories, iconForCategoryName,
   updateShopCategory, validateCategoryName,
 } from "../shop-categories";
@@ -30,7 +30,7 @@ describe("admin-managed shop categories", () => {
     const stored = [{ id: "c1", name: "မြန်မာစာ", icon: "rice", color: "cream" }];
     const out = ensureShopCategories(stored, [shop("a", "မြန်မာစာ"), shop("b", "ပင်လယ်စာ")]);
     expect(out.map((c) => c.name)).toEqual(["မြန်မာစာ", "ပင်လယ်စာ"]);
-    expect(out[1].icon).toBe("bowl");
+    expect(out[1].icon).toBe("seafood");
     // No stored list -> defaults, still covering legacy names.
     const fromScratch = ensureShopCategories(undefined, [shop("c", "အထူးဆိုင်")]);
     expect(fromScratch.some((c) => c.name === "အထူးဆိုင်")).toBe(true);
@@ -108,5 +108,48 @@ describe("admin-managed shop categories", () => {
     expect(migrated.shopCategories?.some((c) => c.name === "မြန်မာစာ")).toBe(true);
     expect(migrated.shopCategories?.some((c) => c.name === "ပင်လယ်စာ")).toBe(true);
     expect(migrated.shops).toHaveLength(old.shops.length);
+  });
+});
+
+describe("expanded category icons and uploaded circle photos", () => {
+  it("offers a large filled-icon set with unique keys", () => {
+    expect(CATEGORY_ICON_OPTIONS.length).toBeGreaterThanOrEqual(24);
+    expect(new Set(CATEGORY_ICON_OPTIONS.map((o) => o.key)).size).toBe(CATEGORY_ICON_OPTIONS.length);
+    for (const key of ["coffee", "pizza", "burger", "sushi", "salad", "bakery", "fruit", "seafood", "chicken", "soup", "curry", "sandwich", "icecream", "hotpot", "egg", "juice"]) {
+      expect(CATEGORY_ICON_OPTIONS.some((o) => o.key === key)).toBe(true);
+    }
+  });
+
+  it("guesses the new icons from category names", () => {
+    expect(iconForCategoryName("ကော်ဖီဆိုင်")).toBe("coffee");
+    expect(iconForCategoryName("ပီဇာ")).toBe("pizza");
+    expect(iconForCategoryName("ပင်လယ်စာ")).toBe("seafood");
+    expect(iconForCategoryName("အသုပ်ဆိုင်")).toBe("salad");
+    expect(iconForCategoryName("သစ်သီးဖျော်ရည်")).toBe("juice");
+  });
+
+  it("stores an uploaded photo on add, replaces it on edit, and removes it back to the icon", () => {
+    const cats = defaultShopCategories();
+    const added = addShopCategory(cats, {
+      name: "ပင်လယ်စာ", icon: "seafood", color: "sky", photoDataUrl: "data:image/jpeg;base64,AAA",
+    }, "cat-sea");
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.categories.at(-1)?.photoDataUrl).toBe("data:image/jpeg;base64,AAA");
+
+    const replaced = updateShopCategory(added.categories, [], "cat-sea", {
+      name: "ပင်လယ်စာ", icon: "seafood", color: "sky", photoDataUrl: "data:image/jpeg;base64,BBB",
+    });
+    expect(replaced.ok).toBe(true);
+    if (!replaced.ok) return;
+    expect(replaced.categories.find((c) => c.id === "cat-sea")?.photoDataUrl).toBe("data:image/jpeg;base64,BBB");
+
+    const removed = updateShopCategory(replaced.categories, [], "cat-sea", {
+      name: "ပင်လယ်စာ", icon: "seafood", color: "sky", photoDataUrl: undefined,
+    });
+    expect(removed.ok).toBe(true);
+    if (removed.ok) {
+      expect(removed.categories.find((c) => c.id === "cat-sea")?.photoDataUrl).toBeUndefined();
+    }
   });
 });

@@ -346,7 +346,11 @@ glass header/nav only; every control performs on-device.
 
 ### 2.3b Shop categories (အမျိုးအစား)
 - Admin CRUD for the shop category list (`shopCategories`: name,
-  icon key, colour key) with live preview; this one list drives the
+  icon key, colour key, optional uploaded `photoDataUrl`) with live
+  preview; 24 filled food icons are selectable, or the admin can
+  upload a photo (centre-cropped square on-device) that fills the
+  category circle instead — removing the photo returns to the icon.
+  This one list drives the
   customer category circles and the category chips in owner
   application / owner settings / admin shop forms.
 - Rename rewrites every shop using the old name. Delete moves its
@@ -354,6 +358,11 @@ glass header/nav only; every control performs on-device.
   first remaining) with a confirm naming the count — shops are never
   orphaned; the last remaining category cannot be deleted. Duplicate
   names and the reserved “အားလုံး” are rejected.
+- App entry must show the latest deployed UI without a manual refresh:
+  `public/sw.js` is network-first (`no-store`) for the HTML shell,
+  cache-first only for hashed `/_next/static/` assets, activates via
+  skipWaiting/clients.claim, and registration checks for updates on
+  entry/foreground/online. Demo data in localStorage is untouched.
 
 ### 2.4 Riders
 - **Assign board** on top: ready-unassigned orders with one-tap rider
