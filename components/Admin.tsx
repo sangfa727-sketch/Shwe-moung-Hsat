@@ -7,6 +7,10 @@ import {
   parseImportedState, reportCsv, reportForRange, setShopSuspended, shopStats, topShops,
 } from "@/lib/admin-logic";
 import { dayLabel } from "@/lib/rider-logic";
+import {
+  adminCreatedShop, approvalStatusOf, approveShop, isShopApproved,
+  pendingApplications, rejectShop,
+} from "@/lib/shop-registration";
 import { migrateState, resetState } from "@/lib/store";
 import type { Profile } from "@/lib/supabase";
 import { AdminOrders, formatClock, useNow } from "./Orders";
@@ -36,6 +40,7 @@ export function Admin({ state, setState, showToast, connected, profile, onSignOu
   const [tab, setTab] = useState<AdminTab>("dashboard");
   const now = useNow();
   const dash = useMemo(() => adminDashboard(state.orders, now), [state.orders, now]);
+  const pendingCount = pendingApplications(state.shops).length;
 
   return (
     <div className="rise space-y-3">
@@ -45,7 +50,7 @@ export function Admin({ state, setState, showToast, connected, profile, onSignOu
           <button key={value} type="button" role="tab" aria-selected={tab === value} data-testid={`admin-tab-${value}`}
             onClick={() => setTab(value)}
             className={`min-h-[46px] shrink-0 rounded-full px-3.5 text-sm font-extrabold transition active:scale-[0.98] ${tab === value ? "primary-grad text-primary-ink shadow-primary" : "text-white/60"}`}>
-            {label}{value === "orders" && dash.attention.length > 0 ? ` (${dash.attention.length})` : ""}
+            {label}{value === "orders" && dash.attention.length > 0 ? ` (${dash.attention.length})` : ""}{value === "shops" && pendingCount > 0 ? ` (${pendingCount})` : ""}
           </button>
         ))}
       </div>
@@ -99,6 +104,16 @@ function Dashboard({ state, now, go }: { state: AppState; now: number; go: (t: A
           {stat("KBZPay/Wave", formatMMK(dash.prepaidToday), "dash-prepaid")}
         </div>
       </section>
+
+      {pendingApplications(state.shops).length > 0 && (
+        <button type="button" data-testid="dash-pending-applications" onClick={() => go("shops")}
+          className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-[16px] bg-primary-soft px-3.5 py-2.5 text-left ring-1 ring-primary/35 active:scale-[0.99]">
+          <span className="text-sm font-extrabold text-teal">
+            ဆိုင်ဖွင့်ရန် လျှောက်ထားမှု {pendingApplications(state.shops).length} ခု အတည်ပြုရန် စောင့်နေပါတယ်
+          </span>
+          <span className="shrink-0 text-sm font-bold text-teal">စစ်ရန် ›</span>
+        </button>
+      )}
 
       <section className="card-premium rounded-[16px] p-3.5" aria-label="ဆုံးဖြတ်ပေးရန်" data-testid="admin-attention">
         <h3 className="font-extrabold">ဆုံးဖြတ်ပေးရန် ({dash.attention.length})</h3>
@@ -187,7 +202,10 @@ function AdminShops({ state, setState, showToast, now }: {
   const [suspendShop, setSuspendShop] = useState<Shop | null>(null);
   const [suspendReason, setSuspendReason] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Shop | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<Shop | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const [query, setQuery] = useState("");
+  const applications = pendingApplications(state.shops);
 
   const shops = state.shops.filter((s) => s.name.toLowerCase().includes(query.trim().toLowerCase()));
 
@@ -207,6 +225,49 @@ function AdminShops({ state, setState, showToast, now }: {
       </div>
       <input data-testid="admin-shop-search" value={query} onChange={(e) => setQuery(e.target.value)}
         placeholder="ဆိုင်နာမည် ရှာရန်" className={inputCls} type="search" aria-label="ဆိုင် ရှာရန်" />
+
+      {applications.length > 0 && (
+        <section className="space-y-2" aria-label="ဆိုင်ဖွင့်ရန် လျှောက်ထားမှုများ" data-testid="admin-applications">
+          <h4 className="font-extrabold">လျှောက်ထားမှုများ — အတည်ပြုရန် စောင့်ဆိုင်းဆဲ ({applications.length})</h4>
+          {applications.map((shop) => {
+            const ward = state.wards.find((w) => w.id === shop.wardId);
+            return (
+              <article key={shop.id} className="card-premium rounded-[16px] p-3 ring-1 ring-primary/35" data-testid={`admin-application-${shop.id}`}>
+                <h5 className="font-extrabold leading-normal">{shop.name}</h5>
+                <p className="mt-0.5 text-[13px] font-semibold leading-relaxed text-ink/60">
+                  {shop.category} · {ward?.name ?? "—"}
+                  {shop.ownerName ? ` · ဆိုင်ရှင် ${shop.ownerName}` : ""}
+                  {shop.phone ? ` · ${shop.phone}` : ""}
+                </p>
+                {(shop.address || shop.description) && (
+                  <p className="mt-0.5 text-[13px] leading-relaxed text-ink/60">
+                    {[shop.address, shop.landmark ? `(${shop.landmark})` : "", shop.description].filter(Boolean).join(" · ")}
+                  </p>
+                )}
+                <p className="mt-0.5 text-[12px] font-semibold text-ink/45">
+                  Menu {state.items.filter((i) => i.shopId === shop.id).length} မျိုး · အတည်ပြုပြီးမှ customer တွေဆီ ပေါ်ပါမယ်
+                </p>
+                <div className="mt-2.5 flex gap-1.5">
+                  <button type="button" data-testid={`admin-approve-${shop.id}`}
+                    onClick={() => saveShop(approveShop(shop), `${shop.name} အတည်ပြုပြီးပါပြီ — customer တွေဆီ ပေါ်ပါပြီ`)}
+                    className="primary-grad min-h-[48px] flex-1 rounded-full px-3 text-sm font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
+                    အတည်ပြုရန်
+                  </button>
+                  <button type="button" data-testid={`admin-reject-${shop.id}`}
+                    onClick={() => { setRejectReason(""); setRejectTarget(shop); }}
+                    className="min-h-[48px] flex-1 rounded-full bg-danger-soft px-3 text-sm font-extrabold text-danger ring-1 ring-danger/20 active:scale-[0.98]">
+                    ပယ်ချရန်
+                  </button>
+                  <button type="button" data-testid={`admin-application-menu-${shop.id}`} onClick={() => setMenuShop(shop)}
+                    className="min-h-[48px] rounded-full bg-teal-soft px-3 text-sm font-extrabold text-teal ring-1 ring-primary/30 active:scale-[0.98]">
+                    Menu
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
       {shops.length === 0 && <EmptyState title="ဆိုင် မတွေ့ပါ" body="ရှာထားတဲ့ နာမည်နဲ့ ကိုက်ညီတဲ့ ဆိုင် မရှိပါ။" />}
 
       {shops.map((shop) => {
@@ -232,12 +293,19 @@ function AdminShops({ state, setState, showToast, now }: {
                 <p className="text-[13px] font-semibold text-ink/55">
                   {shop.category} · {ward?.name ?? "—"}{shop.phone ? ` · ${shop.phone}` : ""}
                 </p>
-                <p className={`mt-0.5 text-[13px] font-extrabold ${shop.isSuspended ? "text-danger" : open.open ? "text-success" : "text-ink/50"}`}
+                <p className={`mt-0.5 text-[13px] font-extrabold ${shop.isSuspended || approvalStatusOf(shop) === "rejected" ? "text-danger" : approvalStatusOf(shop) === "pending" ? "text-teal" : open.open ? "text-success" : "text-ink/50"}`}
                   data-testid={`admin-shop-state-${shop.id}`}>
-                  {shop.isSuspended
-                    ? `⦸ ယာယီရပ်ထားသည်${shop.suspendReason ? ` — ${shop.suspendReason}` : ""}`
-                    : open.open ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+                  {approvalStatusOf(shop) === "pending"
+                    ? "◐ လျှောက်ထားမှု စောင့်ဆိုင်းဆဲ — customer ဆီ မပေါ်သေးပါ"
+                    : approvalStatusOf(shop) === "rejected"
+                      ? `✕ ပယ်ချထားသည်${shop.rejectionReason ? ` — ${shop.rejectionReason}` : ""}`
+                      : shop.isSuspended
+                        ? `⦸ ယာယီရပ်ထားသည်${shop.suspendReason ? ` — ${shop.suspendReason}` : ""}`
+                        : open.open ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
                 </p>
+                {shop.ownerName && (
+                  <p className="text-[12px] font-semibold text-ink/45">ဆိုင်ရှင် {shop.ownerName}</p>
+                )}
               </div>
             </div>
             <div className="mt-2.5 grid grid-cols-4 gap-2 text-center">
@@ -258,7 +326,11 @@ function AdminShops({ state, setState, showToast, now }: {
                 className="min-h-[44px] flex-1 rounded-full bg-teal-soft px-3 text-sm font-extrabold text-teal ring-1 ring-primary/30 active:scale-[0.98]">Menu ကြည့်ရန်</button>
               <button type="button" data-testid={`admin-shop-edit-${shop.id}`} onClick={() => setEditing(shop)}
                 className="min-h-[44px] flex-1 rounded-full bg-white px-3 text-sm font-extrabold text-teal ring-1 ring-primary/35 active:scale-[0.98]">ပြင်ရန်</button>
-              {shop.isSuspended ? (
+              {approvalStatusOf(shop) === "rejected" ? (
+                <button type="button" data-testid={`admin-shop-approve-${shop.id}`}
+                  onClick={() => saveShop(approveShop(shop), `${shop.name} အတည်ပြုပြီးပါပြီ — customer တွေဆီ ပေါ်ပါပြီ`)}
+                  className="primary-grad min-h-[44px] flex-1 rounded-full px-3 text-sm font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">အတည်ပြုရန်</button>
+              ) : !isShopApproved(shop) ? null : shop.isSuspended ? (
                 <button type="button" data-testid={`admin-shop-unsuspend-${shop.id}`}
                   onClick={() => saveShop(setShopSuspended(shop, false), `${shop.name} ပြန်ဖွင့်ခွင့်ပြုပြီးပါပြီ`)}
                   className="primary-grad min-h-[44px] flex-1 rounded-full px-3 text-sm font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">ပြန်ဖွင့်ရန်</button>
@@ -284,7 +356,10 @@ function AdminShops({ state, setState, showToast, now }: {
           <ShopForm state={state} initial={editing === "new" ? null : editing}
             submitLabel={editing === "new" ? "ဆိုင်အသစ် ထည့်ရန်" : "သိမ်းရန်"}
             onSubmit={(s) => {
-              saveShop(s, editing === "new" ? "ဆိုင်အသစ် ထည့်ပြီးပါပြီ" : "ဆိုင် ပြင်ပြီးပါပြီ ✓");
+              saveShop(
+                editing === "new" ? adminCreatedShop(s) : s,
+                editing === "new" ? "ဆိုင်အသစ် ထည့်ပြီးပါပြီ — customer တွေဆီ တန်းပေါ်ပါမယ်" : "ဆိုင် ပြင်ပြီးပါပြီ ✓",
+              );
               setEditing(null);
             }} />
         </Sheet>
@@ -330,6 +405,31 @@ function AdminShops({ state, setState, showToast, now }: {
               }}
               className="min-h-[50px] w-full rounded-full bg-danger font-extrabold text-white shadow active:scale-[0.98]">
               ယာယီရပ်မယ်
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {rejectTarget && (
+        <Sheet title={`${rejectTarget.name} ပယ်ချရန်`} onClose={() => setRejectTarget(null)}>
+          <div className="space-y-3">
+            <p className="text-sm leading-relaxed text-ink/70">
+              ပယ်ချလိုက်ရင် ဆိုင် customer တွေဆီ မပေါ်ပါ။ အကြောင်းရင်းကို ဆိုင်ရှင် မြင်ရပြီး
+              ပြင်ဆင်ပြီး ပြန်လျှောက်ထားလို့ရပါတယ်။
+            </p>
+            <Field label="ပယ်ချရသည့် အကြောင်းရင်း">
+              <input data-testid="reject-reason" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)}
+                className={inputCls} placeholder="ဥပမာ — လိပ်စာ/ဖုန်း မပြည့်စုံပါ" />
+            </Field>
+            <button type="button" data-testid="reject-confirm" disabled={!rejectReason.trim()}
+              onClick={() => {
+                const rejected = rejectShop(rejectTarget, rejectReason);
+                if (!rejected) { showToast("ပယ်ချရသည့် အကြောင်းရင်း ထည့်ပေးပါ"); return; }
+                saveShop(rejected, `${rejectTarget.name} ပယ်ချပြီးပါပြီ`);
+                setRejectTarget(null);
+              }}
+              className="min-h-[50px] w-full rounded-full bg-danger font-extrabold text-white shadow active:scale-[0.98] disabled:opacity-40">
+              ပယ်ချမယ်
             </button>
           </div>
         </Sheet>

@@ -11,6 +11,10 @@ import {
   ownerSettlement, ownerTodaySummary, parseTimeToMinutes, renameCategory,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
+import {
+  APPROVAL_LABEL, DEMO_OWNER_ID, DEMO_OWNER_NAME, applyForShop,
+  approvalStatusOf, isShopApproved, reapplyShop, shopsForOwner,
+} from "@/lib/shop-registration";
 import { OwnerOrders } from "./Orders";
 import {
   Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Toggle,
@@ -50,15 +54,20 @@ async function photoToDataUrl(file: File): Promise<string> {
  * Demo mode: every shop is previewable; connected shop_owner sees only
  * their own shop (ownShopId) — PR #5 role gating unchanged.
  */
-export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: {
+export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ownerId, ownerName }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   onOrderAction: (order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) => void;
   ownShopId?: string | null;
+  /** Connected account id/name; demo mode uses the on-device demo owner. */
+  ownerId?: string; ownerName?: string;
 }) {
-  const visibleShops = ownShopId ? state.shops.filter((sh) => sh.id === ownShopId) : state.shops;
+  const myOwnerId = ownerId ?? state.currentOwnerId ?? DEMO_OWNER_ID;
+  const myOwnerName = ownerName ?? state.currentOwnerName ?? DEMO_OWNER_NAME;
+  // One owner may own many shops; only their own shops are manageable here.
+  const visibleShops = shopsForOwner(state.shops, myOwnerId, ownShopId);
   const [tab, setTab] = useState<OwnerTab>("orders");
-  const [shopId, setShopId] = useState(ownShopId ?? state.shops[0]?.id ?? "");
-  const [creatingShop, setCreatingShop] = useState(state.shops.length === 0);
+  const [shopId, setShopId] = useState(ownShopId ?? visibleShops[0]?.id ?? "");
+  const [creatingShop, setCreatingShop] = useState(visibleShops.length === 0);
   const shop = visibleShops.find((s) => s.id === shopId) ?? visibleShops[0];
   const summary = useMemo(
     () => (shop ? ownerTodaySummary(state.orders, shop.id) : null),
@@ -74,21 +83,19 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
 
   return (
     <div className="rise space-y-3">
-      {/* ဆိုင်ရွေးရန် — ဆိုင်များမှ/နမူနာမှာပဲ ပြ */}
-      {(!ownShopId && (visibleShops.length > 1 || creatingShop)) && (
-        <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ဆိုင်ရွေးရန်">
-          {visibleShops.map((s) => (
-            <Chip key={s.id} testId={`owner-shop-${s.id}`} active={!creatingShop && shop?.id === s.id}
-              onClick={() => { setShopId(s.id); setCreatingShop(false); }}>
-              {s.name}
-            </Chip>
-          ))}
-          <Chip testId="owner-new-shop" active={creatingShop}
-            onClick={() => { setCreatingShop(true); setTab("settings"); }}>
-            + ဆိုင်အသစ်
+      {/* ကိုယ့်ဆိုင်များ — ဆိုင်များစွာ ပိုင်နိုင်သည်၊ တစ်ခုချင်း လျှောက်ထား/အတည်ပြု */}
+      <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ကိုယ့်ဆိုင်များ ရွေးရန်">
+        {visibleShops.map((s) => (
+          <Chip key={s.id} testId={`owner-shop-${s.id}`} active={!creatingShop && shop?.id === s.id}
+            onClick={() => { setShopId(s.id); setCreatingShop(false); }}>
+            {s.name}{approvalStatusOf(s) === "pending" ? " · စောင့်ဆိုင်းဆဲ" : approvalStatusOf(s) === "rejected" ? " · ပယ်ချထား" : ""}
           </Chip>
-        </div>
-      )}
+        ))}
+        <Chip testId="owner-new-shop" active={creatingShop}
+          onClick={() => { setCreatingShop(true); setTab("settings"); }}>
+          + ဆိုင်ဖွင့်ရန် လျှောက်ထားရန်
+        </Chip>
+      </div>
 
       {/* ဆိုင်အကျဉ်း — အမည်၊ ဖွင့်/ပိတ်၊ ဒီနေ့ အခြေအနေ */}
       <section className="card-premium rounded-[16px] p-3.5" aria-label="ဆိုင်အကျဉ်း" data-testid="owner-header">
@@ -105,20 +112,26 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
           )}
           <div className="min-w-0 flex-1">
             <h2 className="text-[16px] font-extrabold leading-normal tracking-tight">
-              {creatingShop ? "ဆိုင်အသစ် ဖွင့်ရန်" : shop ? shop.name : "ဆိုင် မရှိသေးပါ"}
+              {creatingShop ? "ဆိုင်ဖွင့်ရန် လျှောက်ထားရန်" : shop ? shop.name : "ဆိုင် မရှိသေးပါ"}
               {shop?.isDemo && !creatingShop && (
                 <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 align-middle text-[11px] font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>
               )}
             </h2>
             <p className="truncate text-[13px] font-semibold text-ink/55">
               {creatingShop
-                ? "အောက်မှာ ဆိုင်အချက်အလက် ဖြည့်ပေးပါ"
+                ? "ဖြည့်ပြီး တင်လိုက်ပါ — Admin အတည်ပြုမှ customer တွေဆီ ပေါ်ပါမယ်"
                 : shop
                   ? `${shop.category} · ${ward?.name ?? ""}${shop.openTime && shop.closeTime ? ` · ${shop.openTime}–${shop.closeTime}` : ""}`
                   : "ဆိုင် setting မှာ ဆိုင်အရင် ဖွင့်ပေးပါ"}
             </p>
           </div>
-          {shop && !creatingShop && (
+          {shop && !creatingShop && !isShopApproved(shop) && (
+            <span data-testid="owner-approval-state"
+              className={`shrink-0 rounded-full px-2.5 py-1.5 text-[11px] font-extrabold ring-1 ${approvalStatusOf(shop) === "pending" ? "bg-primary-soft text-teal ring-primary/30" : "bg-danger-soft text-danger ring-danger/25"}`}>
+              {approvalStatusOf(shop) === "pending" ? "စောင့်ဆိုင်းဆဲ" : "ပယ်ချထားသည်"}
+            </span>
+          )}
+          {shop && !creatingShop && isShopApproved(shop) && (
             <div className="flex shrink-0 flex-col items-center gap-0.5">
               <Toggle testId="owner-open-toggle" label="ဆိုင် ဖွင့်/ပိတ်" on={shop.isOpen}
                 onChange={(v) => saveShop({ ...shop, isOpen: v },
@@ -170,7 +183,26 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
                 Customer မှာလို့မရပါ။ ပြန်ဖွင့်ဖို့ admin ကို ဆက်သွယ်ပါ။
               </p>
             )}
-            {!shop.isSuspended && shop.isOpen && openState && !openState.open && (
+            {approvalStatusOf(shop) === "pending" && (
+              <p className="mt-2 rounded-[12px] bg-primary-soft px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-teal ring-1 ring-primary/30" role="status" data-testid="owner-pending-banner">
+                လျှောက်ထားမှု Admin အတည်ပြုရန် စောင့်ဆိုင်းဆဲပါ။ အတည်ပြုပြီးမှ customer တွေဆီ ပေါ်ပြီး
+                order လက်ခံနိုင်ပါမယ်။ စောင့်နေစဉ် Menu ကို ကြိုပြင်ထားလို့ရပါတယ်။
+              </p>
+            )}
+            {approvalStatusOf(shop) === "rejected" && (
+              <div className="mt-2 rounded-[12px] bg-danger-soft px-3.5 py-2.5 ring-1 ring-danger/25" role="alert" data-testid="owner-rejected-banner">
+                <p className="text-[13px] font-semibold leading-relaxed text-danger">
+                  လျှောက်ထားမှုကို Admin က ပယ်ချထားပါတယ်{shop.rejectionReason ? ` — ${shop.rejectionReason}` : ""}။
+                  အချက်အလက် ပြင်ပြီး ပြန်လျှောက်ထားလို့ရပါတယ်။
+                </p>
+                <button type="button" data-testid="owner-reapply"
+                  onClick={() => saveShop(reapplyShop(shop), "ပြန်လျှောက်ထားပြီးပါပြီ — Admin အတည်ပြုရန် စောင့်ဆိုင်းဆဲပါ")}
+                  className="primary-grad mt-2 min-h-[44px] rounded-full px-5 text-sm font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
+                  ပြန်လျှောက်ထားရန်
+                </button>
+              </div>
+            )}
+            {isShopApproved(shop) && !shop.isSuspended && shop.isOpen && openState && !openState.open && (
               <p className="mt-2 rounded-[12px] bg-primary-soft px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-teal ring-1 ring-primary/30" role="status">
                 {openState.reason === "closed-day"
                   ? "ဒီနေ့က သတ်မှတ်ထားတဲ့ ပိတ်ရက်ဖြစ်လို့ customer မှာလို့မရပါ။ Setting မှာ ပိတ်ရက် ပြင်လို့ရပါတယ်။"
@@ -198,22 +230,23 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
 
       {tab === "orders" && (shop && !creatingShop
         ? <OwnerOrders state={state} shop={shop} onAction={onOrderAction} showToast={showToast} />
-        : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်အရင် ဖွင့်ပေးပါ။" />)}
+        : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်ဖွင့်ရန် အရင် လျှောက်ထားပေးပါ။" />)}
 
       {tab === "menu" && (shop && !creatingShop
         ? <OwnerMenu state={state} setState={setState} shop={shop} showToast={showToast} />
-        : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်အရင် ဖွင့်ပေးပါ။" />)}
+        : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်ဖွင့်ရန် အရင် လျှောက်ထားပေးပါ။" />)}
 
       {tab === "sales" && (shop && !creatingShop
         ? <OwnerSales state={state} shop={shop} showToast={showToast} />
-        : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်အရင် ဖွင့်ပေးပါ။" />)}
+        : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်ဖွင့်ရန် အရင် လျှောက်ထားပေးပါ။" />)}
 
       {tab === "settings" && (
         creatingShop || !shop ? (
-          <ShopForm state={state} initial={null} submitLabel="ဆိုင်အသစ် ဖွင့်ရန်"
+          <ShopForm state={state} initial={null} submitLabel="လျှောက်ထားရန် တင်ရန်"
             onSubmit={(s) => {
-              saveShop(s, "ဆိုင်အသစ် ဖွင့်ပြီးပါပြီ");
-              setShopId(s.id); setCreatingShop(false); setTab("menu");
+              const applied = applyForShop(s, { id: myOwnerId, name: myOwnerName });
+              saveShop(applied, "လျှောက်ထားပြီးပါပြီ — Admin အတည်ပြုရန် စောင့်ဆိုင်းဆဲပါ");
+              setShopId(applied.id); setCreatingShop(false); setTab("menu");
             }} />
         ) : (
           <ShopForm key={shop.id} state={state} initial={shop} submitLabel="ဆိုင်အချက်အလက် သိမ်းရန်"

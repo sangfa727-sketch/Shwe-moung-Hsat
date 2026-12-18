@@ -3,6 +3,7 @@ import type {
 } from "./types";
 import { etaMinutes, isShopOpenNow, uid } from "./logic";
 import { isActiveOrder } from "./order-logic";
+import { isShopApproved } from "./shop-registration";
 
 /**
  * Section 4 (customer) pure logic: favourites, saved addresses, shop
@@ -132,7 +133,7 @@ export function searchMenuItems(
     const hay = `${item.name} ${item.description} ${item.category}`.toLowerCase();
     if (!hay.includes(q)) continue;
     const shop = shops.find((s) => s.id === item.shopId);
-    if (shop) out.push({ item, shop });
+    if (shop && isShopApproved(shop)) out.push({ item, shop });
     if (out.length >= limit) break;
   }
   return out;
@@ -158,7 +159,7 @@ export function recentlyOrderedShops(orders: Order[], shops: Shop[], limit = 4):
   }
   return seen
     .map((id) => shops.find((s) => s.id === id))
-    .filter((s): s is Shop => !!s)
+    .filter((s): s is Shop => !!s && isShopApproved(s))
     .slice(0, limit);
 }
 
