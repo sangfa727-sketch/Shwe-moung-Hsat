@@ -39,19 +39,19 @@ export function StatusPill({ order, now }: { order: Order; now: number }) {
   const overdue = isOverdue(order, now);
   const cls =
     order.status === "pending"
-      ? "bg-gold-soft text-gold ring-gold/40"
+      ? "bg-primary-soft text-primary ring-primary/40"
       : order.status === "accepted" || order.status === "preparing" || order.status === "assigned"
-        ? "bg-espresso text-gold-pale ring-gold/40"
+        ? "bg-teal text-primary-pale ring-primary/40"
         : order.status === "ready" || order.status === "picked_up" || order.status === "delivered"
-          ? "bg-fresh-soft text-fresh ring-fresh/30"
-          : "bg-chili-soft text-chili ring-chili/25";
+          ? "bg-success-soft text-success ring-success/30"
+          : "bg-danger-soft text-danger ring-danger/25";
   return (
     <span className="flex shrink-0 flex-col items-end gap-1">
       <span className={`rounded-full px-3 py-1.5 text-xs font-extrabold ring-1 ${cls}`} data-testid={`order-status-${order.id}`}>
         {STATUS_LABELS[order.status]}
       </span>
       {overdue && (
-        <span className="rounded-full bg-chili px-3 py-1 text-xs font-extrabold text-white" data-testid={`order-overdue-${order.id}`}>
+        <span className="rounded-full bg-danger px-3 py-1 text-xs font-extrabold text-white" data-testid={`order-overdue-${order.id}`}>
           အချိန်ကျော်နေသည်
         </span>
       )}
@@ -73,7 +73,7 @@ const TIMELINE_LABELS: Record<string, string> = {
 export function OrderTimeline({ order }: { order: Order }) {
   if (order.status === "rejected" || order.status === "cancelled") {
     return (
-      <div className="rounded-2xl bg-chili-soft px-4 py-3 text-sm leading-relaxed text-chili ring-1 ring-chili/20">
+      <div className="rounded-2xl bg-danger-soft px-4 py-3 text-sm leading-relaxed text-danger ring-1 ring-danger/20">
         <b>{STATUS_LABELS[order.status]}</b>
         {order.endReason && <span> — {order.endReason}</span>}
       </div>
@@ -84,7 +84,7 @@ export function OrderTimeline({ order }: { order: Order }) {
   return (
     <div className="space-y-3">
       {order.status === "delivery_failed" && (
-        <div className="rounded-2xl bg-chili-soft px-4 py-3 text-sm leading-relaxed text-chili ring-1 ring-chili/20" role="status" data-testid={`order-failed-${order.id}`}>
+        <div className="rounded-2xl bg-danger-soft px-4 py-3 text-sm leading-relaxed text-danger ring-1 ring-danger/20" role="status" data-testid={`order-failed-${order.id}`}>
           <b>ပို့လို့မရခဲ့ပါ</b>
           {order.deliveryFailReason && <span> — {order.deliveryFailReason}</span>}
           <span className="block">Admin က ပြန်စီစဉ်ပေးပါမယ်။</span>
@@ -101,9 +101,9 @@ export function OrderTimeline({ order }: { order: Order }) {
           return (
             <li key={step} className="relative flex gap-3 pb-4 last:pb-0">
               {i < TIMELINE.length - 1 && (
-                <span className={`absolute left-[11px] top-6 h-[calc(100%-20px)] w-0.5 rounded ${done && i < TIMELINE.length - 1 && (TIMELINE[i + 1] && (order.history.some((h) => h.status === TIMELINE[i + 1]) || (currentIdx >= 0 && i + 1 <= currentIdx))) ? "gold-grad" : "bg-black/10"}`} aria-hidden />
+                <span className={`absolute left-[11px] top-6 h-[calc(100%-20px)] w-0.5 rounded ${done && i < TIMELINE.length - 1 && (TIMELINE[i + 1] && (order.history.some((h) => h.status === TIMELINE[i + 1]) || (currentIdx >= 0 && i + 1 <= currentIdx))) ? "primary-grad" : "bg-black/10"}`} aria-hidden />
               )}
-              <span className={`relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${done ? "gold-grad text-espresso-deep shadow-gold" : "bg-black/10 text-ink/40"}`} aria-hidden>
+              <span className={`relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${done ? "primary-grad text-primary-ink shadow-primary" : "bg-black/10 text-ink/40"}`} aria-hidden>
                 {done ? "✓" : i + 1}
               </span>
               <div className="flex flex-1 items-baseline justify-between gap-3">
@@ -113,12 +113,12 @@ export function OrderTimeline({ order }: { order: Order }) {
                     <span className="block text-sm font-semibold text-ink/60">
                       {order.riderName}
                       {order.riderPhone && (
-                        <> · <a href={`tel:${order.riderPhone}`} className="text-espresso underline decoration-gold/60 underline-offset-2" data-testid={`order-rider-call-${order.id}`}>{order.riderPhone}</a></>
+                        <> · <a href={`tel:${order.riderPhone}`} className="text-teal underline decoration-primary/60 underline-offset-2" data-testid={`order-rider-call-${order.id}`}>{order.riderPhone}</a></>
                       )}
                     </span>
                   )}
                   {step === "delivered" && timing && (
-                    <span className={`block text-sm font-semibold ${timing.onTime ? "text-fresh" : "text-chili"}`} data-testid={`order-delivered-timing-${order.id}`}>
+                    <span className={`block text-sm font-semibold ${timing.onTime ? "text-success" : "text-danger"}`} data-testid={`order-delivered-timing-${order.id}`}>
                       {timing.onTime
                         ? timing.minutes === 0 ? "သတ်မှတ်ချိန်အတွင်း ရောက်ပါတယ်" : `သတ်မှတ်ချိန်ထက် ${timing.minutes} မိနစ် စောရောက်ပါတယ်`
                         : `သတ်မှတ်ချိန်ထက် ${timing.minutes} မိနစ် နောက်ကျပါတယ်`}
@@ -127,7 +127,7 @@ export function OrderTimeline({ order }: { order: Order }) {
                   )}
                 </span>
                 {event && <span className="shrink-0 text-sm text-ink/50">{formatClock(event.at)}</span>}
-                {isCurrent && !event && <span className="shrink-0 text-sm font-bold text-gold">အခု</span>}
+                {isCurrent && !event && <span className="shrink-0 text-sm font-bold text-primary">အခု</span>}
               </div>
             </li>
           );
@@ -147,51 +147,51 @@ export function OrderCard({
   const acceptLeft = Math.ceil((order.acceptDeadline - now) / 60000);
   return (
     <article
-      className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-chili/60" : ""}`}
+      className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-danger/60" : ""}`}
       data-testid={`order-${order.id}`}
     >
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="block w-full p-3 text-left active:bg-gold-soft/40"
+        className="block w-full p-3 text-left active:bg-primary-soft/40"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="font-extrabold leading-normal tracking-tight">
               {order.shopName}
-              {order.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>}
+              {order.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
             </h3>
             <p className="mt-0.5 text-sm font-semibold text-ink/55">
               {order.code} · {formatClock(order.placedAt)}
             </p>
             <p className="mt-1 text-sm text-ink/65">
               {order.items.reduce((a, i) => a + i.qty, 0)} မျိုး · {order.wardName} ·{" "}
-              <b className="text-chili">{formatMMK(order.total)}</b>
+              <b className="text-danger">{formatMMK(order.total)}</b>
             </p>
             {showCustomer && (
               <p className="mt-0.5 text-sm text-ink/65">{order.customerName} · {order.phone}</p>
             )}
             {(order.status === "rejected" || order.status === "cancelled") && order.endReason && (
-              <p className="mt-1 text-sm font-semibold leading-relaxed text-chili">{order.endReason}</p>
+              <p className="mt-1 text-sm font-semibold leading-relaxed text-danger">{order.endReason}</p>
             )}
             {order.status === "delivery_failed" && order.deliveryFailReason && (
-              <p className="mt-1 text-sm font-semibold leading-relaxed text-chili">ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason}</p>
+              <p className="mt-1 text-sm font-semibold leading-relaxed text-danger">ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason}</p>
             )}
             {order.riderName && order.status !== "delivered" && order.status !== "cancelled" && order.status !== "rejected" && (
-              <p className="mt-1 text-sm font-semibold text-espresso">
+              <p className="mt-1 text-sm font-semibold text-teal">
                 Rider · {order.riderName}{order.riderPhone ? ` · ${order.riderPhone}` : ""}
               </p>
             )}
             {order.status === "delivered" && order.deliveredAt && (
-              <p className="mt-1 text-sm font-semibold text-fresh">
+              <p className="mt-1 text-sm font-semibold text-success">
                 ပို့ပြီး {formatClock(order.deliveredAt)}
                 {order.riderName ? ` · ${order.riderName}` : ""}
                 {order.paymentMethod === "cod" ? ` · COD ကောက်ထား ${formatMMK(order.codCollected ?? 0)}` : ""}
               </p>
             )}
             {isActiveOrder(order) && (
-              <p className={`mt-1 text-sm font-bold ${overdue ? "text-chili" : "text-espresso"}`}>
+              <p className={`mt-1 text-sm font-bold ${overdue ? "text-danger" : "text-teal"}`}>
                 ရောက်ရမည့်အချိန် {formatClock(order.etaDeadline)} အတွင်း
                 {order.status === "pending" && acceptLeft > 0 && (
                   <span className="text-ink/55"> · ဆိုင်လက်ခံရန် {acceptLeft} မိနစ် ကျန်</span>
@@ -201,26 +201,26 @@ export function OrderCard({
           </div>
           <StatusPill order={order} now={now} />
         </div>
-        <p className="mt-2 text-sm font-semibold text-gold">{open ? "အသေးစိတ် ပိတ်ရန် ‹" : "အသေးစိတ် ကြည့်ရန် ›"}</p>
+        <p className="mt-2 text-sm font-semibold text-primary">{open ? "အသေးစိတ် ပိတ်ရန် ‹" : "အသေးစိတ် ကြည့်ရန် ›"}</p>
       </button>
 
       {open && (
-        <div className="space-y-3 border-t border-gold/20 px-3 pb-3 pt-3">
+        <div className="space-y-3 border-t border-primary/20 px-3 pb-3 pt-3">
           <OrderTimeline order={order} />
-          <div className="space-y-1.5 rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-gold/20">
+          <div className="space-y-1.5 rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
             {order.items.map((i, idx) => (
               <div key={idx} className="flex items-baseline justify-between gap-3 text-sm">
                 <span>{i.name}{i.option ? ` (${i.option})` : ""} × {i.qty}</span>
                 <span className="shrink-0 font-semibold">{formatMMK(i.unitPrice * i.qty)}</span>
               </div>
             ))}
-            <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-gold/40 pt-1.5 text-sm text-ink/65">
+            <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-primary/40 pt-1.5 text-sm text-ink/65">
               <span>ပို့ဆောင်ခ ({order.wardName})</span>
               <span>{formatMMK(order.deliveryFee)}</span>
             </div>
             <div className="flex items-baseline justify-between gap-3 font-extrabold">
               <span>စုစုပေါင်း</span>
-              <span className="text-chili">{formatMMK(order.total)}</span>
+              <span className="text-danger">{formatMMK(order.total)}</span>
             </div>
             <p className="text-sm text-ink/65">ငွေချေပုံ · {PAYMENT_LABELS[order.paymentMethod]}</p>
           </div>
@@ -296,15 +296,15 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
     onDone(result.order);
   }
 
-  const errCls = "mt-1.5 text-sm font-semibold text-chili";
+  const errCls = "mt-1.5 text-sm font-semibold text-danger";
 
   return (
     <div className="rise space-y-3.5">
-      <button type="button" onClick={onBack} className="min-h-[44px] rounded-full bg-espresso px-4 font-semibold text-gold-pale shadow active:scale-[0.98]">
+      <button type="button" onClick={onBack} className="min-h-[44px] rounded-full bg-teal px-4 font-semibold text-primary-pale shadow active:scale-[0.98]">
         ‹ ခြင်းသို့ ပြန်ရန်
       </button>
       <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight">
-        <span className="gold-grad h-5 w-1 rounded-full" aria-hidden />Order တင်ရန် · {shop.name}
+        <span className="primary-grad h-5 w-1 rounded-full" aria-hidden />Order တင်ရန် · {shop.name}
       </h2>
 
       <section className="space-y-1.5 card-premium rounded-[16px] p-3" aria-label="Order အကျဉ်း">
@@ -318,17 +318,17 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
             </div>
           );
         })}
-        <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-gold/40 pt-1.5 text-sm text-ink/65">
+        <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-primary/40 pt-1.5 text-sm text-ink/65">
           <span>ပို့ဆောင်ခ ({selectedWard.name})</span>
           <span data-testid="checkout-fee">{formatMMK(totals.deliveryFee)}</span>
         </div>
         <div className="flex items-baseline justify-between gap-3 text-[15px] font-extrabold">
           <span>စုစုပေါင်း</span>
-          <span className="text-chili" data-testid="checkout-total">{formatMMK(totals.total)}</span>
+          <span className="text-danger" data-testid="checkout-total">{formatMMK(totals.total)}</span>
         </div>
         {totals.etaMinutes !== null && (
           <p className="text-sm text-ink/65">
-            ခန့်မှန်း <b className="text-espresso">{totals.etaMinutes} မိနစ်</b> အတွင်း ရောက်ပါမယ်
+            ခန့်မှန်း <b className="text-teal">{totals.etaMinutes} မိနစ်</b> အတွင်း ရောက်ပါမယ်
             (ပြင်ဆင် {shop.prepMinutes} + ပို့ဆောင် {selectedWard.deliveryMinutes})
           </p>
         )}
@@ -373,12 +373,12 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
             key={m} type="button" data-testid={`pay-${m}`} aria-pressed={payment === m}
             onClick={() => setPayment(m)}
             className={`block w-full rounded-[14px] p-4 text-left transition active:scale-[0.995] ${
-              payment === m ? "hero-dark text-white shadow-lg ring-2 ring-gold/60" : "card-premium text-ink"
+              payment === m ? "hero-dark text-white shadow-lg ring-2 ring-primary/60" : "card-premium text-ink"
             }`}
           >
             <span className="flex items-center justify-between gap-3">
               <span className="font-extrabold">{PAYMENT_LABELS[m]}</span>
-              <span className={`flex h-7 w-7 items-center justify-center rounded-full font-extrabold ${payment === m ? "gold-grad text-espresso-deep" : "bg-black/10 text-transparent"}`} aria-hidden>✓</span>
+              <span className={`flex h-7 w-7 items-center justify-center rounded-full font-extrabold ${payment === m ? "primary-grad text-primary-ink" : "bg-black/10 text-transparent"}`} aria-hidden>✓</span>
             </span>
             <span className={`mt-1 block text-sm ${payment === m ? "text-white/70" : "text-ink/60"}`}>{PAYMENT_NOTES[m]}</span>
           </button>
@@ -412,7 +412,7 @@ export function CustomerOrders({ state, focusOrderId, onCancel, onReorder, onBro
   return (
     <div className="rise space-y-3">
       <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight">
-        <span className="gold-grad h-5 w-1 rounded-full" aria-hidden />မှာထားသော Order များ
+        <span className="primary-grad h-5 w-1 rounded-full" aria-hidden />မှာထားသော Order များ
       </h2>
       {orders.length === 0 && (
         <>
@@ -425,17 +425,17 @@ export function CustomerOrders({ state, focusOrderId, onCancel, onReorder, onBro
           <div className="flex flex-wrap gap-2">
             {order.status === "pending" && (
               <button type="button" data-testid={`order-cancel-${order.id}`} onClick={() => setCancelId(order.id)}
-                className="min-h-[48px] flex-1 rounded-full bg-chili-soft px-5 font-bold text-chili ring-1 ring-chili/25 active:scale-[0.98]">
+                className="min-h-[48px] flex-1 rounded-full bg-danger-soft px-5 font-bold text-danger ring-1 ring-danger/25 active:scale-[0.98]">
                 Order ပယ်ရန်
               </button>
             )}
             <button type="button" data-testid={`order-reorder-${order.id}`} onClick={() => onReorder(order)}
-              className="gold-grad min-h-[48px] flex-1 rounded-full px-5 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+              className="primary-grad min-h-[48px] flex-1 rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
               ပြန်မှာရန်
             </button>
           </div>
           {order.status === "ready" && (
-            <p className="rounded-2xl bg-fresh-soft px-4 py-3 text-sm font-semibold leading-relaxed text-fresh ring-1 ring-fresh/25">
+            <p className="rounded-2xl bg-success-soft px-4 py-3 text-sm font-semibold leading-relaxed text-success ring-1 ring-success/25">
               အစားအစာ အသင့်ဖြစ်ပါပြီ။ Rider ပေးပြီးရင် ဒီနေရာမှာ rider နာမည်နဲ့ ဖုန်း ပေါ်လာပါမယ်။
             </p>
           )}
@@ -498,7 +498,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
               <button key={m} type="button" data-testid={`prep-extra-${order.id}-${m}`}
                 aria-pressed={extra === m}
                 onClick={() => setPrepExtra((p) => ({ ...p, [order.id]: m }))}
-                className={`min-h-[44px] rounded-full px-3 text-[13px] font-extrabold transition active:scale-[0.97] ${extra === m ? "gold-grad text-espresso-deep shadow-gold ring-1 ring-gold/60" : "bg-white/85 text-ink/65 ring-1 ring-gold/25"}`}>
+                className={`min-h-[44px] rounded-full px-3 text-[13px] font-extrabold transition active:scale-[0.97] ${extra === m ? "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/60" : "bg-white/85 text-ink/65 ring-1 ring-primary/25"}`}>
                 {m === 0 ? "ပုံမှန်" : `+${m} မိနစ်`}
               </button>
             ))}
@@ -506,7 +506,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <button type="button" data-testid={`order-accept-${order.id}`}
               onClick={() => onAction(order, "accept", undefined, extra)}
-              className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+              className="primary-grad min-h-[48px] rounded-full font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
               လက်ခံမယ်{extra > 0 ? ` (+${extra} မိနစ်)` : ""}
             </button>
             <button type="button" data-testid={`order-reject-${order.id}`}
@@ -522,11 +522,11 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
       return (
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <button type="button" data-testid={`order-preparing-${order.id}`} onClick={() => onAction(order, "preparing")}
-            className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+            className="primary-grad min-h-[48px] rounded-full font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
             ပြင်ဆင်စမယ်
           </button>
           <button type="button" data-testid={`order-ready-${order.id}`} onClick={() => onAction(order, "ready")}
-            className="min-h-[48px] rounded-full px-4 font-bold text-espresso ring-1 ring-gold/35 active:scale-[0.98]">
+            className="min-h-[48px] rounded-full px-4 font-bold text-teal ring-1 ring-primary/35 active:scale-[0.98]">
             အသင့်ဖြစ်ပြီ
           </button>
         </div>
@@ -535,7 +535,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
     if (order.status === "preparing") {
       return (
         <button type="button" data-testid={`order-ready-${order.id}`} onClick={() => onAction(order, "ready")}
-          className="gold-grad min-h-[48px] w-full rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+          className="primary-grad min-h-[48px] w-full rounded-full font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
           ယူရန် အသင့်ဖြစ်ပြီ
         </button>
       );
@@ -553,12 +553,12 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
       case "picked_up":
         return <p className={note}>Rider {order.riderName ?? ""} ယူသွားပြီး — ပို့ဆောင်နေပါတယ်။</p>;
       case "delivery_failed":
-        return <p className="text-[13px] font-semibold leading-relaxed text-chili">ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason ?? ""} Admin က ပြန်စီစဉ်ပါမယ်။</p>;
+        return <p className="text-[13px] font-semibold leading-relaxed text-danger">ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason ?? ""} Admin က ပြန်စီစဉ်ပါမယ်။</p>;
       case "delivered":
         return <p className={note}>ပို့ဆောင်ပြီး{order.deliveredAt ? ` · ${formatClock(order.deliveredAt)}` : ""}{order.riderName ? ` · ${order.riderName}` : ""}။</p>;
       case "rejected": case "cancelled":
         return order.endReason
-          ? <p className="text-[13px] font-semibold leading-relaxed text-chili">{order.endReason}</p>
+          ? <p className="text-[13px] font-semibold leading-relaxed text-danger">{order.endReason}</p>
           : null;
       default:
         return null;
@@ -570,15 +570,15 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
     const left = acceptSecondsLeft(order, now);
     return (
       <article key={order.id} data-testid={`order-${order.id}`}
-        className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-chili/60" : ""}`}>
+        className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-danger/60" : ""}`}>
         <button type="button" data-testid={`owner-order-open-${order.id}`}
           onClick={() => setDetailId(order.id)}
-          className="block w-full p-3 text-left active:bg-gold-soft/40" aria-label={`${order.code} အသေးစိတ် ကြည့်ရန်`}>
+          className="block w-full p-3 text-left active:bg-primary-soft/40" aria-label={`${order.code} အသေးစိတ် ကြည့်ရန်`}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="font-extrabold leading-normal tracking-tight">
                 {order.customerName}
-                {order.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>}
+                {order.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
               </h3>
               <p className="mt-0.5 text-[13px] font-semibold text-ink/55">
                 {order.code} · {formatClock(order.placedAt)} · {order.wardName}
@@ -587,18 +587,18 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
                 {order.items.map((i) => `${i.name}${i.option ? ` (${i.option})` : ""} × ${i.qty}`).join(" · ")}
               </p>
               <p className="mt-1 text-sm text-ink/65">
-                {PAYMENT_LABELS[order.paymentMethod]} · <b className="whitespace-nowrap text-chili">{formatMMK(order.total)}</b>
-                {order.prepExtraMinutes ? <span className="font-semibold text-espresso"> · ပြင်ဆင် +{order.prepExtraMinutes} မိနစ်</span> : null}
+                {PAYMENT_LABELS[order.paymentMethod]} · <b className="whitespace-nowrap text-danger">{formatMMK(order.total)}</b>
+                {order.prepExtraMinutes ? <span className="font-semibold text-teal"> · ပြင်ဆင် +{order.prepExtraMinutes} မိနစ်</span> : null}
               </p>
               {order.status === "pending" && (
-                <p className={`mt-1 text-sm font-extrabold ${left <= 120 ? "text-chili" : "text-espresso"}`}
+                <p className={`mt-1 text-sm font-extrabold ${left <= 120 ? "text-danger" : "text-teal"}`}
                   data-testid={`accept-countdown-${order.id}`}>
                   လက်ခံရန် {formatCountdown(left)} ကျန်
                   <span className="font-semibold text-ink/55"> · ရောက်ရမည် {formatClock(order.etaDeadline)} အတွင်း</span>
                 </p>
               )}
               {order.status !== "pending" && isActiveOrder(order) && (
-                <p className={`mt-1 text-sm font-bold ${overdue ? "text-chili" : "text-espresso"}`}>
+                <p className={`mt-1 text-sm font-bold ${overdue ? "text-danger" : "text-teal"}`}>
                   ရောက်ရမည့်အချိန် {formatClock(order.etaDeadline)} အတွင်း{overdue ? " · အချိန်ကျော်နေသည်" : ""}
                 </p>
               )}
@@ -607,7 +607,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
           </div>
         </button>
         {(primaryAction(order) || stateNote(order)) && (
-          <div className="space-y-2 border-t border-gold/15 px-3 pb-3 pt-2.5">
+          <div className="space-y-2 border-t border-primary/15 px-3 pb-3 pt-2.5">
             {primaryAction(order)}
             {stateNote(order)}
           </div>
@@ -619,7 +619,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
   return (
     <div className="space-y-3.5">
       {pendingCount > 0 && (
-        <p className="rounded-[14px] bg-espresso px-3.5 py-2.5 text-sm font-extrabold text-gold-pale" role="alert" data-testid="owner-pending-alert">
+        <p className="rounded-[14px] bg-teal px-3.5 py-2.5 text-sm font-extrabold text-primary-pale" role="alert" data-testid="owner-pending-alert">
           ● Order အသစ် {pendingCount} ခု လက်ခံရန် စောင့်နေပါတယ်
         </p>
       )}
@@ -631,14 +631,14 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
         return (
           <section key={group} aria-label={OWNER_GROUP_LABELS[group]} className="space-y-2">
             <h3 className="flex items-center gap-2 text-[14px] font-extrabold tracking-tight">
-              <span className="gold-grad h-4 w-1 rounded-full" aria-hidden />
+              <span className="primary-grad h-4 w-1 rounded-full" aria-hidden />
               {OWNER_GROUP_LABELS[group]}
-              <span className="rounded-full bg-espresso px-2 py-0.5 text-[11px] font-extrabold text-gold-pale">{orders.length}</span>
+              <span className="rounded-full bg-teal px-2 py-0.5 text-[11px] font-extrabold text-primary-pale">{orders.length}</span>
             </h3>
             {visible.map(orderCard)}
             {group === "done" && orders.length > 5 && (
               <button type="button" data-testid="owner-done-more" onClick={() => setShowAllDone(!showAllDone)}
-                className="min-h-[44px] w-full rounded-full bg-white/85 text-sm font-extrabold text-espresso shadow-sm ring-1 ring-gold/30 active:scale-[0.98]">
+                className="min-h-[44px] w-full rounded-full bg-white/85 text-sm font-extrabold text-teal shadow-sm ring-1 ring-primary/30 active:scale-[0.98]">
                 {showAllDone ? "အနည်းငယ်သာ ပြရန်" : `နောက်ထပ် ${orders.length - 5} ခု ပြရန်`}
               </button>
             )}
@@ -660,20 +660,20 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
               <StatusPill order={detail} now={now} />
             </div>
 
-            <div className="space-y-1.5 rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-gold/20">
+            <div className="space-y-1.5 rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
               {detail.items.map((i, idx) => (
                 <div key={idx} className="flex items-baseline justify-between gap-3 text-sm">
                   <span>{i.name}{i.option ? ` (${i.option})` : ""} × {i.qty}</span>
                   <span className="shrink-0 font-semibold">{formatMMK(i.unitPrice * i.qty)}</span>
                 </div>
               ))}
-              <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-gold/40 pt-1.5 text-sm text-ink/65">
+              <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-primary/40 pt-1.5 text-sm text-ink/65">
                 <span>ပို့ဆောင်ခ ({detail.wardName})</span>
                 <span>{formatMMK(detail.deliveryFee)}</span>
               </div>
               <div className="flex items-baseline justify-between gap-3 font-extrabold">
                 <span>စုစုပေါင်း</span>
-                <span className="text-chili">{formatMMK(detail.total)}</span>
+                <span className="text-danger">{formatMMK(detail.total)}</span>
               </div>
               <p className="text-sm text-ink/65">ငွေချေပုံ · {PAYMENT_LABELS[detail.paymentMethod]}</p>
             </div>
@@ -690,11 +690,11 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
 
             <div className="grid grid-cols-2 gap-2">
               <a href={`tel:${detail.phone}`} data-testid="owner-order-call"
-                className="flex min-h-[48px] items-center justify-center rounded-full bg-espresso font-extrabold text-gold-pale shadow active:scale-[0.98]">
+                className="flex min-h-[48px] items-center justify-center rounded-full bg-teal font-extrabold text-primary-pale shadow active:scale-[0.98]">
                 Customer ကို ခေါ်ရန်
               </a>
               <button type="button" data-testid="owner-order-copy" onClick={() => void copySummary(detail)}
-                className="min-h-[48px] rounded-full bg-white font-extrabold text-espresso ring-1 ring-gold/35 active:scale-[0.98]">
+                className="min-h-[48px] rounded-full bg-white font-extrabold text-teal ring-1 ring-primary/35 active:scale-[0.98]">
                 အကျဉ်း ကူးရန်
               </button>
             </div>
@@ -717,7 +717,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
                 className={inputCls} placeholder="အကြောင်းရင်း ရေးပေးပါ" />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <button type="button" onClick={() => setRejectId(null)} className="min-h-[48px] rounded-2xl bg-white font-semibold ring-1 ring-gold/30 active:scale-[0.98]">
+              <button type="button" onClick={() => setRejectId(null)} className="min-h-[48px] rounded-2xl bg-white font-semibold ring-1 ring-primary/30 active:scale-[0.98]">
                 မငြင်းတော့ပါ
               </button>
               <button type="button" data-testid="reject-confirm"
@@ -727,7 +727,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
                   setDetailId(null);
                   if (order) onAction(order, "reject", rejectReason);
                 }}
-                className="min-h-[48px] rounded-2xl bg-chili font-extrabold text-white shadow active:scale-[0.98]">
+                className="min-h-[48px] rounded-2xl bg-danger font-extrabold text-white shadow active:scale-[0.98]">
                 ငြင်းမယ်
               </button>
             </div>
@@ -786,9 +786,9 @@ export function AssignControls({ state, setState, showToast, order }: {
   }
 
   return (
-    <div className="space-y-2.5 border-t border-gold/20 pt-3" data-testid={`assign-${order.id}`}>
+    <div className="space-y-2.5 border-t border-primary/20 pt-3" data-testid={`assign-${order.id}`}>
       {order.status === "delivery_failed" && (
-        <p className="text-sm font-extrabold leading-relaxed text-chili" role="alert">
+        <p className="text-sm font-extrabold leading-relaxed text-danger" role="alert">
           ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason ?? ""} ပြန်ပို့ခိုင်းမလား၊ ပယ်မလား ဆုံးဖြတ်ပေးပါ။
         </p>
       )}
@@ -815,12 +815,12 @@ export function AssignControls({ state, setState, showToast, order }: {
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" data-testid={`assign-confirm-${order.id}`} onClick={doAssign}
-              className="gold-grad min-h-[48px] flex-1 rounded-full px-4 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+              className="primary-grad min-h-[48px] flex-1 rounded-full px-4 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
               {order.status === "delivery_failed" ? "ပြန်ပို့ခိုင်းမယ်" : order.riderId ? "Rider ပြောင်းပေးမယ်" : "Rider ပေးမယ်"}
             </button>
             {order.riderId && (
               <button type="button" data-testid={`assign-unassign-${order.id}`} onClick={doUnassign}
-                className="min-h-[48px] flex-1 rounded-full bg-white px-4 font-bold text-espresso ring-1 ring-gold/35 active:scale-[0.98]">
+                className="min-h-[48px] flex-1 rounded-full bg-white px-4 font-bold text-teal ring-1 ring-primary/35 active:scale-[0.98]">
                 Rider ဖြုတ်မယ်
               </button>
             )}
@@ -848,7 +848,7 @@ export function AssignControls({ state, setState, showToast, order }: {
                 className={inputCls} placeholder="အကြောင်းရင်း ရေးပေးပါ" />
             </Field>
             <button type="button" data-testid="admin-cancel-confirm" onClick={doAdminCancel}
-              className="min-h-[50px] w-full rounded-2xl bg-chili font-extrabold text-white shadow active:scale-[0.98]">
+              className="min-h-[50px] w-full rounded-2xl bg-danger font-extrabold text-white shadow active:scale-[0.98]">
               ပယ်မယ်
             </button>
           </div>
@@ -899,7 +899,7 @@ export function AdminOrders({ state, setState, showToast }: {
         <input data-testid="admin-order-search" value={query} onChange={(e) => setQuery(e.target.value)}
           placeholder="Code၊ ဖုန်း၊ နာမည် ရှာရန်" className={inputCls} type="search" aria-label="Order ရှာရန်" />
         <button type="button" data-testid="admin-filter-open" onClick={() => setFilterOpen(true)}
-          className={`min-h-[48px] shrink-0 rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.98] ${extraFilters ? "gold-grad text-espresso-deep shadow-gold ring-gold/50" : "bg-white/70 text-espresso ring-gold/35"}`}>
+          className={`min-h-[48px] shrink-0 rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.98] ${extraFilters ? "primary-grad text-primary-ink shadow-primary ring-primary/50" : "bg-white/70 text-teal ring-primary/35"}`}>
           စစ်ထုတ်ရန်{extraFilters ? ` (${extraFilters})` : ""}
         </button>
       </div>
@@ -935,7 +935,7 @@ export function AdminOrders({ state, setState, showToast }: {
                 ရှင်းရန်
               </button>
               <button type="button" data-testid="admin-filter-done" onClick={() => setFilterOpen(false)}
-                className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+                className="primary-grad min-h-[48px] rounded-full font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
                 ပြီးပြီ
               </button>
             </div>

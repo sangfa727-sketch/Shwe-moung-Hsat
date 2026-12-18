@@ -19,6 +19,38 @@
 
 ---
 
+## Design tokens — Palette B နနွင်း Turmeric (chosen 2026-12-19)
+
+Replaces the earlier dark brown/black + gold scheme app-wide (layout/UX
+unchanged). Tokens live in `tailwind.config.ts` + `app/globals.css`;
+logo (`components/ui.tsx` LogoMark), `public/icon.svg`, PWA manifest
+theme/background and `app/layout.tsx` themeColor match.
+
+| Token | Hex | Use |
+|---|---|---|
+| `ivory` (bg) | `#FFF9EE` | app background (gradient to `#FDF3DD`/`#FAECD0`) |
+| surface | `#FFFFFF` | cards (`card-premium` to `#FFFAF0`), sheets |
+| `primary` | `#B97A08` | turmeric accents, prices, rings, focus |
+| `primary-grad` | `#F5BE3C → #E3A81C → #C97F0A` | primary buttons, cart bar, active chips/tabs |
+| `primary-ink` | `#3A2A08` | text on primary gradient |
+| `primary-pale` | `#FBE3A1` | text/badges on teal bars |
+| `primary-soft` | `#FBF0D3` | soft turmeric surfaces, demo badges |
+| `teal` (hero/bar) | `#0C4A48` | header, bottom nav (`glass-dark`), hero cards |
+| `teal-accent` | `#0F5E5C` | hero gradient start, accents |
+| `teal-soft` | `#E3EFEC` | soft teal surfaces |
+| `ink` (text) | `#2E2417` | body text |
+| `muted` | `#7D6F5A` | secondary text |
+| `line` (border) | `#F0DFC0` | borders/dividers |
+| `success` | `#2E8B57` (+soft `#E2F2E7`) | open, delivered, paid |
+| `warning` | `#B45309` (+soft `#FDF0DD`) | pending/attention |
+| `danger` | `#B42318` (+soft `#FDECEA`) | reject, overdue, errors, COD collect |
+
+Category art thumbnails use turmeric/teal/green gradients (`art-*` in
+`globals.css`). Desktop ambient around the 440px app column is deep teal
+(`#0E3A38 → #07211F`) with a turmeric glow.
+
+---
+
 ## Section 1 — Shop owner (ဆိုင်ရှင်)
 
 Entry: bottom nav **ဆိုင်ရှင်** (badge = pending orders across shops in demo;

@@ -95,7 +95,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
         <div className="flex items-center gap-3">
           {shop?.coverPhotoDataUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={shop.coverPhotoDataUrl} alt={shop.name} className="h-12 w-12 shrink-0 rounded-[12px] object-cover shadow-sm ring-1 ring-gold/25" />
+            <img src={shop.coverPhotoDataUrl} alt={shop.name} className="h-12 w-12 shrink-0 rounded-[12px] object-cover shadow-sm ring-1 ring-primary/25" />
           ) : (
             <div className={`art ${artClass(shop?.category ?? "")} ${openState?.open ? "" : "art-dim"} flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] shadow-sm`} aria-hidden>
               <span className="text-base font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">
@@ -107,7 +107,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
             <h2 className="text-[16px] font-extrabold leading-normal tracking-tight">
               {creatingShop ? "ဆိုင်အသစ် ဖွင့်ရန်" : shop ? shop.name : "ဆိုင် မရှိသေးပါ"}
               {shop?.isDemo && !creatingShop && (
-                <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 align-middle text-[11px] font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>
+                <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 align-middle text-[11px] font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>
               )}
             </h2>
             <p className="truncate text-[13px] font-semibold text-ink/55">
@@ -123,7 +123,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
               <Toggle testId="owner-open-toggle" label="ဆိုင် ဖွင့်/ပိတ်" on={shop.isOpen}
                 onChange={(v) => saveShop({ ...shop, isOpen: v },
                   v ? "ဆိုင် ဖွင့်ပြီးပါပြီ — order လက်ခံနေပါပြီ" : "ဆိုင် ပိတ်ပြီးပါပြီ — order အသစ် မဝင်တော့ပါ")} />
-              <span className={`text-[11px] font-extrabold ${openState?.open ? "text-fresh" : "text-ink/50"}`}
+              <span className={`text-[11px] font-extrabold ${openState?.open ? "text-success" : "text-ink/50"}`}
                 data-testid="owner-open-state">
                 {openState?.open
                   ? "● ဖွင့်ထားသည်"
@@ -147,23 +147,23 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
                 ["အသင့်ဖြစ်", summary.ready, false],
               ] as [string, number, boolean][]).map(([label, count, alert]) => (
                 <div key={label} className="rounded-[12px] bg-white/60 px-1 py-2">
-                  <p className={`text-[16px] font-extrabold leading-tight ${alert ? "text-chili" : ""}`}>{count}</p>
+                  <p className={`text-[16px] font-extrabold leading-tight ${alert ? "text-danger" : ""}`}>{count}</p>
                   <p className="text-[11px] font-semibold leading-normal text-ink/55">{label}</p>
                 </div>
               ))}
             </div>
             <p className="mt-2 text-[13px] font-semibold text-ink/60">
               ဒီနေ့ ပို့ပြီး {summary.deliveredToday} ခု · အရောင်း{" "}
-              <b className="text-chili">{formatMMK(summary.salesToday)}</b>
+              <b className="text-danger">{formatMMK(summary.salesToday)}</b>
             </p>
             {summary.pending > 0 && tab !== "orders" && (
               <button type="button" data-testid="owner-new-order-alert" onClick={() => setTab("orders")}
-                className="mt-2 min-h-[44px] w-full rounded-[12px] bg-espresso px-3.5 text-left text-sm font-extrabold text-gold-pale active:scale-[0.99]">
+                className="mt-2 min-h-[44px] w-full rounded-[12px] bg-teal px-3.5 text-left text-sm font-extrabold text-primary-pale active:scale-[0.99]">
                 ● Order အသစ် {summary.pending} ခု လက်ခံရန် စောင့်နေပါတယ် — ကြည့်ရန် ›
               </button>
             )}
             {shop.isOpen && openState && !openState.open && (
-              <p className="mt-2 rounded-[12px] bg-gold-soft px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-espresso ring-1 ring-gold/30" role="status">
+              <p className="mt-2 rounded-[12px] bg-primary-soft px-3.5 py-2.5 text-[13px] font-semibold leading-relaxed text-teal ring-1 ring-primary/30" role="status">
                 {openState.reason === "closed-day"
                   ? "ဒီနေ့က သတ်မှတ်ထားတဲ့ ပိတ်ရက်ဖြစ်လို့ customer မှာလို့မရပါ။ Setting မှာ ပိတ်ရက် ပြင်လို့ရပါတယ်။"
                   : `အခုက ဖွင့်ချိန် (${shop.openTime}–${shop.closeTime}) ပြင်ပဖြစ်လို့ customer မှာလို့မရပါ။`}
@@ -173,7 +173,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
         )}
       </section>
 
-      <div className="grid grid-cols-4 gap-1 rounded-full bg-espresso p-1" role="tablist" aria-label="ဆိုင်ရှင် အပိုင်း ရွေးရန်">
+      <div className="grid grid-cols-4 gap-1 rounded-full bg-teal p-1" role="tablist" aria-label="ဆိုင်ရှင် အပိုင်း ရွေးရန်">
         {([
           ["orders", summary && summary.pending > 0 ? `Order (${summary.pending})` : "Order"],
           ["menu", "Menu"],
@@ -182,7 +182,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
         ] as [OwnerTab, string][]).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value} data-testid={`owner-tab-${value}`}
             onClick={() => setTab(value)}
-            className={`min-h-[46px] rounded-full px-1 text-sm font-extrabold transition active:scale-[0.98] ${tab === value ? "gold-grad text-espresso-deep shadow-gold" : "text-white/60"}`}>
+            className={`min-h-[46px] rounded-full px-1 text-sm font-extrabold transition active:scale-[0.98] ${tab === value ? "primary-grad text-primary-ink shadow-primary" : "text-white/60"}`}>
             {label}
           </button>
         ))}
@@ -247,7 +247,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
         <div className="flex items-center gap-3">
           {item.photoDataUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.photoDataUrl} alt={item.name} className="h-12 w-12 shrink-0 rounded-[12px] object-cover shadow-sm ring-1 ring-gold/25" />
+            <img src={item.photoDataUrl} alt={item.name} className="h-12 w-12 shrink-0 rounded-[12px] object-cover shadow-sm ring-1 ring-primary/25" />
           ) : (
             <div className={`art ${artClass(item.category)} ${item.isAvailable ? "" : "art-dim"} flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] shadow-sm`} aria-hidden>
               <span className="text-base font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">{item.name.slice(0, 1)}</span>
@@ -257,14 +257,14 @@ function OwnerMenu({ state, setState, shop, showToast }: {
             <h4 className="font-bold leading-normal">
               {item.name}
               {item.isPopular && (
-                <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 align-middle text-[11px] font-extrabold text-gold ring-1 ring-gold/30">★ လူကြိုက်များ</span>
+                <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 align-middle text-[11px] font-extrabold text-primary ring-1 ring-primary/30">★ လူကြိုက်များ</span>
               )}
             </h4>
             <p className="mt-0.5 text-[13px] text-ink/60">
-              {item.category} · <b className="text-chili">{formatMMK(item.price)}</b>
+              {item.category} · <b className="text-danger">{formatMMK(item.price)}</b>
               {item.options?.length ? ` · ရွေးစရာ ${item.options.length} မျိုး` : ""}
             </p>
-            <p className={`mt-0.5 text-[13px] font-bold ${item.isAvailable ? "text-fresh" : "text-chili"}`}>
+            <p className={`mt-0.5 text-[13px] font-bold ${item.isAvailable ? "text-success" : "text-danger"}`}>
               {item.isAvailable ? "ရောင်းနေသည်" : "ကုန်ပြီ"}
             </p>
           </div>
@@ -276,7 +276,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
         </div>
         <div className="mt-1 flex items-center gap-1 pl-[60px]">
           <button type="button" data-testid={`owner-item-edit-${item.id}`} onClick={() => setEditingItem(item)}
-            className="min-h-[44px] rounded-full px-3 text-sm font-extrabold text-espresso active:scale-[0.98]">ပြင်ရန်</button>
+            className="min-h-[44px] rounded-full px-3 text-sm font-extrabold text-teal active:scale-[0.98]">ပြင်ရန်</button>
           <button type="button" data-testid={`owner-item-duplicate-${item.id}`}
             onClick={() => {
               const copy = duplicateItem(item);
@@ -296,7 +296,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-extrabold">Menu ({shopItems.length} မျိုး{soldOutCount ? ` · ကုန်နေ ${soldOutCount}` : ""})</h3>
         <button type="button" data-testid="owner-add-item" onClick={() => setEditingItem("new")}
-          className="gold-grad min-h-[44px] shrink-0 rounded-full px-4 text-sm font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 transition active:scale-[0.97]">
+          className="primary-grad min-h-[44px] shrink-0 rounded-full px-4 text-sm font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 transition active:scale-[0.97]">
           + အစားအစာ ထည့်ရန်
         </button>
       </div>
@@ -315,11 +315,11 @@ function OwnerMenu({ state, setState, shop, showToast }: {
       {shopItems.length > 0 && (
         <div className="grid grid-cols-2 gap-2">
           <button type="button" data-testid="owner-bulk-soldout" onClick={() => setBulkConfirm(false)}
-            className="min-h-[44px] rounded-full bg-white/85 text-[13px] font-extrabold text-chili shadow-sm ring-1 ring-chili/25 active:scale-[0.98]">
+            className="min-h-[44px] rounded-full bg-white/85 text-[13px] font-extrabold text-danger shadow-sm ring-1 ring-danger/25 active:scale-[0.98]">
             အားလုံး ကုန်ပြီ မှတ်ရန်
           </button>
           <button type="button" data-testid="owner-bulk-available" onClick={() => setBulkConfirm(true)}
-            className="min-h-[44px] rounded-full bg-white/85 text-[13px] font-extrabold text-fresh shadow-sm ring-1 ring-fresh/30 active:scale-[0.98]">
+            className="min-h-[44px] rounded-full bg-white/85 text-[13px] font-extrabold text-success shadow-sm ring-1 ring-success/30 active:scale-[0.98]">
             အားလုံး ပြန်ရောင်းရန်
           </button>
         </div>
@@ -334,7 +334,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
         <>
           <EmptyState title="မတွေ့ပါ" body="ရှာထားတဲ့ စာလုံး/အမျိုးအစားနဲ့ ကိုက်ညီတဲ့ menu မရှိပါ။" />
           <button type="button" onClick={() => { setQuery(""); setCategory("အားလုံး"); }}
-            className="min-h-[48px] w-full rounded-full bg-espresso font-extrabold text-gold-pale shadow active:scale-[0.98]">
+            className="min-h-[48px] w-full rounded-full bg-teal font-extrabold text-primary-pale shadow active:scale-[0.98]">
             ရှာထားတာ ရှင်းရန်
           </button>
         </>
@@ -344,9 +344,9 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           .map((c) => (
             <div key={c} className="space-y-2">
               <h4 className="flex items-center gap-2 pt-1 text-[14px] font-extrabold tracking-tight">
-                <span className="gold-grad h-4 w-1 rounded-full" aria-hidden />{c}
+                <span className="primary-grad h-4 w-1 rounded-full" aria-hidden />{c}
               </h4>
-              <div className="card-premium divide-y divide-gold/15 overflow-hidden rounded-[16px]">
+              <div className="card-premium divide-y divide-primary/15 overflow-hidden rounded-[16px]">
                 {visible
                   .filter((i) => (i.category || "အခြား") === c)
                   .sort((a, b) => Number(b.isPopular ?? false) - Number(a.isPopular ?? false))
@@ -355,7 +355,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
             </div>
           ))
       ) : (
-        <div className="card-premium divide-y divide-gold/15 overflow-hidden rounded-[16px]">
+        <div className="card-premium divide-y divide-primary/15 overflow-hidden rounded-[16px]">
           {visible.map(itemRow)}
         </div>
       )}
@@ -441,13 +441,13 @@ function CategorySheet({ shop, items, showToast, onClose, onChange, onShopOnly }
           အမျိုးအစား အစဉ်အတိုင်း customer menu မှာ ပြပါတယ်။ ↑ ↓ နဲ့ အစဉ် ပြောင်းလို့ရပါတယ်။
         </p>
         {categories.length === 0 && (
-          <p className="rounded-2xl bg-gold-soft px-4 py-3 text-sm font-semibold text-espresso ring-1 ring-gold/30">
+          <p className="rounded-2xl bg-primary-soft px-4 py-3 text-sm font-semibold text-teal ring-1 ring-primary/30">
             အမျိုးအစား မရှိသေးပါ — အောက်မှာ အသစ် ထည့်လိုက်ပါ။
           </p>
         )}
         <div className="space-y-2">
           {categories.map((c, idx) => (
-            <div key={c} className="rounded-[14px] bg-white/80 p-2.5 ring-1 ring-gold/20" data-testid={`category-row-${c}`}>
+            <div key={c} className="rounded-[14px] bg-white/80 p-2.5 ring-1 ring-primary/20" data-testid={`category-row-${c}`}>
               {renaming === c ? (
                 <div className="flex gap-2">
                   <input data-testid="category-rename-input" value={renameValue}
@@ -461,7 +461,7 @@ function CategorySheet({ shop, items, showToast, onClose, onChange, onShopOnly }
                       setRenaming(null);
                       showToast(`အမျိုးအစားကို “${renameValue.trim()}” လို့ ပြောင်းပြီးပါပြီ`);
                     }}
-                    className="gold-grad min-h-[48px] shrink-0 rounded-full px-4 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+                    className="primary-grad min-h-[48px] shrink-0 rounded-full px-4 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
                     သိမ်းရန်
                   </button>
                 </div>
@@ -474,14 +474,14 @@ function CategorySheet({ shop, items, showToast, onClose, onChange, onShopOnly }
                   <button type="button" aria-label={`${c} အပေါ်ရွှေ့ရန်`} data-testid={`category-up-${c}`}
                     disabled={idx === 0}
                     onClick={() => onShopOnly(moveCategory(shop, items, c, -1))}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-espresso-soft font-extrabold text-espresso ring-1 ring-gold/25 active:scale-95 disabled:opacity-30">↑</button>
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-soft font-extrabold text-teal ring-1 ring-primary/25 active:scale-95 disabled:opacity-30">↑</button>
                   <button type="button" aria-label={`${c} အောက်ရွှေ့ရန်`} data-testid={`category-down-${c}`}
                     disabled={idx === categories.length - 1}
                     onClick={() => onShopOnly(moveCategory(shop, items, c, 1))}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-espresso-soft font-extrabold text-espresso ring-1 ring-gold/25 active:scale-95 disabled:opacity-30">↓</button>
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-soft font-extrabold text-teal ring-1 ring-primary/25 active:scale-95 disabled:opacity-30">↓</button>
                   <button type="button" data-testid={`category-rename-${c}`}
                     onClick={() => { setRenaming(c); setRenameValue(c); }}
-                    className="min-h-[44px] shrink-0 rounded-full px-2.5 text-sm font-extrabold text-espresso active:scale-[0.98]">နာမည်ပြောင်း</button>
+                    className="min-h-[44px] shrink-0 rounded-full px-2.5 text-sm font-extrabold text-teal active:scale-[0.98]">နာမည်ပြောင်း</button>
                   <button type="button" data-testid={`category-delete-${c}`}
                     onClick={() => {
                       const r = deleteCategory(shop, items, c);
@@ -495,7 +495,7 @@ function CategorySheet({ shop, items, showToast, onClose, onChange, onShopOnly }
             </div>
           ))}
         </div>
-        <div className="flex gap-2 border-t border-dashed border-gold/40 pt-3">
+        <div className="flex gap-2 border-t border-dashed border-primary/40 pt-3">
           <input data-testid="category-new-input" value={newName} onChange={(e) => setNewName(e.target.value)}
             className={inputCls} placeholder="အမျိုးအစား အသစ် — ဥပမာ အချိုပွဲ" aria-label="အမျိုးအစား အသစ်" />
           <button type="button" data-testid="category-add"
@@ -506,7 +506,7 @@ function CategorySheet({ shop, items, showToast, onClose, onChange, onShopOnly }
               setNewName("");
               showToast(`“${newName.trim()}” အမျိုးအစား ထည့်ပြီးပါပြီ`);
             }}
-            className="gold-grad min-h-[48px] shrink-0 rounded-full px-5 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+            className="primary-grad min-h-[48px] shrink-0 rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
             ထည့်ရန်
           </button>
         </div>
@@ -602,17 +602,17 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
                   <span className="font-extrabold text-ink/50" aria-hidden>+</span>
                   <input data-testid={`item-option-delta-${idx}`} value={opt.delta === 0 ? "" : String(opt.delta)}
                     onChange={(e) => setOptions(options.map((o, i) => (i === idx ? { ...o, delta: Number(e.target.value) || 0 } : o)))}
-                    className="min-h-[48px] w-[92px] rounded-xl bg-white/90 px-2.5 py-2.5 text-base text-ink shadow-sm ring-1 ring-gold/25 outline-none placeholder:text-ink/35 focus:ring-2 focus:ring-gold"
+                    className="min-h-[48px] w-[92px] rounded-xl bg-white/90 px-2.5 py-2.5 text-base text-ink shadow-sm ring-1 ring-primary/25 outline-none placeholder:text-ink/35 focus:ring-2 focus:ring-primary"
                     inputMode="numeric" type="number" min={0} placeholder="0" aria-label={`ရွေးစရာ ${idx + 1} ထပ်တိုးဈေး ကျပ်`} />
                 </div>
                 <button type="button" aria-label="ရွေးစရာ ဖယ်ရန်" data-testid={`item-option-remove-${idx}`}
                   onClick={() => setOptions(options.filter((_, i) => i !== idx))}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-chili-soft text-lg font-extrabold text-chili ring-1 ring-chili/20 active:scale-95">×</button>
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-danger-soft text-lg font-extrabold text-danger ring-1 ring-danger/20 active:scale-95">×</button>
               </div>
             ))}
             <button type="button" data-testid="item-option-add"
               onClick={() => setOptions([...options, { name: "", delta: 0 }])}
-              className="min-h-[44px] rounded-full bg-espresso-soft px-4 text-sm font-extrabold text-espresso ring-1 ring-gold/30 active:scale-[0.98]">
+              className="min-h-[44px] rounded-full bg-teal-soft px-4 text-sm font-extrabold text-teal ring-1 ring-primary/30 active:scale-[0.98]">
               + ရွေးစရာ ထည့်ရန်
             </button>
           </div>
@@ -625,35 +625,35 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
           <div className="flex items-center gap-3">
             {photo ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={photo} alt="ရွေးထားသော ပုံ" className="h-16 w-16 rounded-[14px] object-cover shadow ring-1 ring-gold/25" />
+              <img src={photo} alt="ရွေးထားသော ပုံ" className="h-16 w-16 rounded-[14px] object-cover shadow ring-1 ring-primary/25" />
             ) : (
               <div className="art art-burmese flex h-16 w-16 items-center justify-center rounded-[14px] text-2xl text-white shadow" aria-hidden><span className="drop-shadow">◍</span></div>
             )}
             <div className="space-y-1">
               <button type="button" onClick={() => fileRef.current?.click()}
-                className="min-h-[44px] rounded-full bg-espresso-soft px-5 font-bold text-espresso ring-1 ring-gold/30 active:scale-[0.98]">
+                className="min-h-[44px] rounded-full bg-teal-soft px-5 font-bold text-teal ring-1 ring-primary/30 active:scale-[0.98]">
                 {photo ? "ပုံ ပြောင်းရန်" : "ပုံ တင်ရန်"}
               </button>
               {photo && (
                 <button type="button" onClick={() => setPhoto(undefined)}
-                  className="block min-h-[44px] rounded-full px-5 font-semibold text-chili">ပုံ ဖယ်ရန်</button>
+                  className="block min-h-[44px] rounded-full px-5 font-semibold text-danger">ပုံ ဖယ်ရန်</button>
               )}
             </div>
           </div>
         </div>
 
-        <div className="space-y-2 rounded-[14px] bg-white/70 p-3 ring-1 ring-gold/20">
+        <div className="space-y-2 rounded-[14px] bg-white/70 p-3 ring-1 ring-primary/20">
           <div className="flex items-center justify-between gap-3">
             <span className="font-semibold">{isAvailable ? "ရောင်းနေသည်" : "ကုန်ပြီ"}</span>
             <Toggle label="ရောင်း/ကုန်" on={isAvailable} onChange={setIsAvailable} />
           </div>
-          <div className="flex items-center justify-between gap-3 border-t border-dashed border-gold/30 pt-2">
+          <div className="flex items-center justify-between gap-3 border-t border-dashed border-primary/30 pt-2">
             <span className="font-semibold">★ လူကြိုက်များ <span className="text-[13px] font-medium text-ink/55">(အပေါ်ဆုံးမှာ ပြပါမယ်)</span></span>
             <Toggle label="လူကြိုက်များ" testId="item-popular-toggle" on={isPopular} onChange={setIsPopular} />
           </div>
         </div>
 
-        {error && <p role="alert" className="rounded-2xl bg-chili-soft px-4 py-3 font-medium text-chili">{error}</p>}
+        {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
         <PrimaryBtn testId="item-save" onClick={submit}>{initial ? "ပြင်ထားတာ သိမ်းရန်" : "Menu တင်ရန်"}</PrimaryBtn>
       </div>
     </Sheet>
@@ -677,7 +677,7 @@ function OwnerSales({ state, shop, showToast }: {
   const row = (label: string, value: string, testId?: string, strong = false) => (
     <div className="flex items-baseline justify-between gap-3 text-sm" key={label}>
       <span className="text-ink/65">{label}</span>
-      <span className={`shrink-0 ${strong ? "text-[15px] font-extrabold text-chili" : "font-bold"}`} data-testid={testId}>{value}</span>
+      <span className={`shrink-0 ${strong ? "text-[15px] font-extrabold text-danger" : "font-bold"}`} data-testid={testId}>{value}</span>
     </div>
   );
 
@@ -699,7 +699,7 @@ function OwnerSales({ state, shop, showToast }: {
 
   return (
     <div className="space-y-3" data-testid="owner-sales">
-      <section className="hero-dark rounded-[16px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(23,13,7,0.6)] ring-1 ring-gold/30" aria-label="ဒီနေ့ အရောင်း">
+      <section className="hero-dark rounded-[16px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(7,46,44,0.6)] ring-1 ring-primary/30" aria-label="ဒီနေ့ အရောင်း">
         <h3 className="font-extrabold">ဒီနေ့ အရောင်း</h3>
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
           {([
@@ -708,7 +708,7 @@ function OwnerSales({ state, shop, showToast }: {
             ["အရောင်း", formatMMK(summary.salesToday), "owner-sales-today"],
           ] as [string, string, string][]).map(([label, value, testId]) => (
             <div key={label} className="rounded-[12px] bg-white/10 px-1 py-2.5">
-              <p className="text-[14px] font-extrabold leading-normal text-gold-pale" data-testid={testId}>{value}</p>
+              <p className="text-[14px] font-extrabold leading-normal text-primary-pale" data-testid={testId}>{value}</p>
               <p className="mt-0.5 text-[11px] font-semibold text-white/65">{label}</p>
             </div>
           ))}
@@ -722,17 +722,17 @@ function OwnerSales({ state, shop, showToast }: {
         <div className="flex items-baseline justify-between gap-3">
           <h3 className="font-extrabold">နောက်ဆုံး ၇ ရက်</h3>
           <p className="text-[13px] font-semibold text-ink/60">
-            ပို့ပြီး {weekDelivered} ခု · <b className="text-chili">{formatMMK(weekSales)}</b>
+            ပို့ပြီး {weekDelivered} ခု · <b className="text-danger">{formatMMK(weekSales)}</b>
           </p>
         </div>
         <div className="mt-3 space-y-1.5">
           {week.map((d, i) => (
             <div key={d.dayStart} className="flex items-center gap-2 text-[13px]">
-              <span className={`w-12 shrink-0 font-semibold ${i === week.length - 1 ? "text-espresso" : "text-ink/55"}`}>
+              <span className={`w-12 shrink-0 font-semibold ${i === week.length - 1 ? "text-teal" : "text-ink/55"}`}>
                 {i === week.length - 1 ? "ဒီနေ့" : d.label}
               </span>
               <span className="h-4 flex-1 overflow-hidden rounded-full bg-black/[0.06]" aria-hidden>
-                <span className="gold-grad block h-full rounded-full"
+                <span className="primary-grad block h-full rounded-full"
                   style={{ width: `${Math.max(d.sales > 0 ? 4 : 0, (d.sales / maxDay) * 100)}%` }} />
               </span>
               <span className="w-24 shrink-0 text-right font-bold">{formatMMK(d.sales)}</span>
@@ -751,7 +751,7 @@ function OwnerSales({ state, shop, showToast }: {
           <ol className="mt-2 space-y-1.5">
             {top.map((t, i) => (
               <li key={t.name} className="flex items-baseline gap-2.5 text-sm">
-                <span className="gold-grad flex h-6 w-6 shrink-0 translate-y-1 items-center justify-center rounded-full text-[12px] font-extrabold text-espresso-deep">{i + 1}</span>
+                <span className="primary-grad flex h-6 w-6 shrink-0 translate-y-1 items-center justify-center rounded-full text-[12px] font-extrabold text-primary-ink">{i + 1}</span>
                 <span className="min-w-0 flex-1 font-semibold">{t.name}</span>
                 <span className="shrink-0 text-ink/60">{t.qty} ခု</span>
                 <span className="w-24 shrink-0 text-right font-bold">{formatMMK(t.amount)}</span>
@@ -779,7 +779,7 @@ function OwnerSales({ state, shop, showToast }: {
           ပို့ဆောင်ခ ဘယ်သူ့ဝေစုလဲ မသတ်မှတ်ရသေးလို့ သီးသန့် ပြထားပါတယ်။
         </p>
         <button type="button" data-testid="owner-settlement-copy" onClick={() => void copySettlement()}
-          className="mt-1 min-h-[48px] w-full rounded-full bg-espresso font-extrabold text-gold-pale shadow active:scale-[0.98]">
+          className="mt-1 min-h-[48px] w-full rounded-full bg-teal font-extrabold text-primary-pale shadow active:scale-[0.98]">
           ငွေရှင်းတမ်း ကူးရန်
         </button>
       </section>
@@ -874,7 +874,7 @@ function ShopForm({ state, initial, submitLabel, onSubmit }: {
         <div className="flex items-center gap-3">
           {cover ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={cover} alt="ဆိုင်ပုံ" className="h-16 w-16 rounded-[14px] object-cover shadow ring-1 ring-gold/25" />
+            <img src={cover} alt="ဆိုင်ပုံ" className="h-16 w-16 rounded-[14px] object-cover shadow ring-1 ring-primary/25" />
           ) : (
             <div className={`art ${artClass(category)} flex h-16 w-16 items-center justify-center rounded-[14px] text-xl font-extrabold text-white shadow`} aria-hidden>
               <span className="drop-shadow">{(name.trim() || "ဆိုင်").slice(0, 1)}</span>
@@ -884,12 +884,12 @@ function ShopForm({ state, initial, submitLabel, onSubmit }: {
             <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="ဆိုင်ပုံ ရွေးရန်"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) void onCover(f); }} />
             <button type="button" data-testid="shop-cover-upload" onClick={() => fileRef.current?.click()}
-              className="min-h-[44px] rounded-full bg-espresso-soft px-5 font-bold text-espresso ring-1 ring-gold/30 active:scale-[0.98]">
+              className="min-h-[44px] rounded-full bg-teal-soft px-5 font-bold text-teal ring-1 ring-primary/30 active:scale-[0.98]">
               {cover ? "ဆိုင်ပုံ ပြောင်းရန်" : "ဆိုင်ပုံ တင်ရန်"}
             </button>
             {cover && (
               <button type="button" onClick={() => { setCover(undefined); touch(); }}
-                className="block min-h-[44px] rounded-full px-5 font-semibold text-chili">ပုံ ဖယ်ရန်</button>
+                className="block min-h-[44px] rounded-full px-5 font-semibold text-danger">ပုံ ဖယ်ရန်</button>
             )}
           </div>
         </div>
@@ -933,7 +933,7 @@ function ShopForm({ state, initial, submitLabel, onSubmit }: {
 
       <section className="card-premium space-y-3 rounded-[16px] p-3.5" aria-label="ဖွင့်ချိန်နှင့် မှာယူမှု">
         <h3 className={groupTitle}>ဖွင့်ချိန်နှင့် မှာယူမှု</h3>
-        <div className="flex items-center justify-between gap-3 rounded-[14px] bg-white/70 p-3 ring-1 ring-gold/20">
+        <div className="flex items-center justify-between gap-3 rounded-[14px] bg-white/70 p-3 ring-1 ring-primary/20">
           <span className="font-semibold">{isOpen ? "ဆိုင် ဖွင့်ထားသည်" : "ဆိုင် ပိတ်ထားသည်"}</span>
           <Toggle label="ဆိုင် ဖွင့်/ပိတ်" on={isOpen} onChange={(v) => { setIsOpen(v); touch(); }} />
         </div>
@@ -952,7 +952,7 @@ function ShopForm({ state, initial, submitLabel, onSubmit }: {
           ပိတ်ချိန်ကို မနက်ပိုင်း (ဥပမာ 02:00) ထားလို့ရပါတယ်။
           {(openTime || closeTime) && (
             <button type="button" onClick={() => { setOpenTime(""); setCloseTime(""); touch(); }}
-              className="ml-1 min-h-[44px] font-extrabold text-espresso underline decoration-gold/60 underline-offset-2">
+              className="ml-1 min-h-[44px] font-extrabold text-teal underline decoration-primary/60 underline-offset-2">
               အချိန် ရှင်းရန်
             </button>
           )}
@@ -988,9 +988,9 @@ function ShopForm({ state, initial, submitLabel, onSubmit }: {
         </p>
       </section>
 
-      {error && <p role="alert" className="rounded-2xl bg-chili-soft px-4 py-3 font-medium text-chili">{error}</p>}
+      {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
       {saved && !error && (
-        <p role="status" data-testid="shop-saved" className="rounded-2xl bg-fresh-soft px-4 py-3 text-center font-bold text-fresh ring-1 ring-fresh/25">
+        <p role="status" data-testid="shop-saved" className="rounded-2xl bg-success-soft px-4 py-3 text-center font-bold text-success ring-1 ring-success/25">
           ✓ သိမ်းပြီးပါပြီ
         </p>
       )}
