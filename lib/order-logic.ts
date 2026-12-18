@@ -132,9 +132,14 @@ export function transitionOrder(
 ): TransitionResult {
   if (!canTransition(order, action)) return { ok: false, reason: "invalid-transition", order };
   const to = TRANSITIONS[action].to;
+  // Milestone 3: a rider may be assigned early (while accepted/preparing).
+  // When the shop then marks the order ready it goes straight to
+  // "assigned" so the rider can pick up; readyAt records the kitchen time.
+  const earlyAssigned = action === "ready" && !!order.riderId;
   const next: Order = {
     ...order,
-    status: to,
+    status: earlyAssigned ? "assigned" : to,
+    readyAt: action === "ready" ? now : order.readyAt,
     history: [...order.history, { status: to, at: now, reason: reason?.trim() || undefined }],
     endReason:
       to === "rejected" || to === "cancelled"
@@ -179,16 +184,27 @@ export function applyAutoCancel(
 
 /* ------------------------------ Overdue ------------------------------ */
 
-/** Past the promised ETA and not yet ready / ended. */
+/**
+ * Past the promised ETA and not yet delivered / ended. Milestone 3 extends
+ * this through ready-unassigned, rider assigned, on-the-way and
+ * delivery-failed, since the customer is still waiting in all of them.
+ */
 export function isOverdue(order: Order, now = Date.now()): boolean {
-  return (
-    (order.status === "pending" || order.status === "accepted" || order.status === "preparing") &&
-    now > order.etaDeadline
-  );
+  return isActiveOrder(order) && now > order.etaDeadline;
 }
 
 export function isActiveOrder(order: Order): boolean {
-  return order.status === "pending" || order.status === "accepted" || order.status === "preparing";
+  return (
+    order.status === "pending" || order.status === "accepted" ||
+    order.status === "preparing" || order.status === "ready" ||
+    order.status === "assigned" || order.status === "picked_up" ||
+    order.status === "delivery_failed"
+  );
+}
+
+/** Ready at the shop but no rider assigned yet — admin must act. */
+export function isUnassignedReady(order: Order): boolean {
+  return order.status === "ready" && !order.riderId;
 }
 
 /* ------------------------------ Reorder ------------------------------ */
@@ -243,9 +259,10 @@ export function reorderToCart(
 /* ------------------------------ Filtering ---------------------------- */
 
 export interface OrderFilter {
-  status?: OrderStatus | "all" | "active" | "overdue";
+  status?: OrderStatus | "all" | "active" | "overdue" | "unassigned-ready";
   wardId?: string | "all";
   shopId?: string | "all";
+  riderId?: string | "all";
   query?: string;
 }
 
@@ -256,12 +273,14 @@ export function filterOrders(orders: Order[], filter: OrderFilter, now = Date.no
       if (filter.status && filter.status !== "all") {
         if (filter.status === "active" && !isActiveOrder(o)) return false;
         else if (filter.status === "overdue" && !isOverdue(o, now)) return false;
-        else if (filter.status !== "active" && filter.status !== "overdue" && o.status !== filter.status) return false;
+        else if (filter.status === "unassigned-ready" && !isUnassignedReady(o)) return false;
+        else if (filter.status !== "active" && filter.status !== "overdue" && filter.status !== "unassigned-ready" && o.status !== filter.status) return false;
       }
       if (filter.wardId && filter.wardId !== "all" && o.wardId !== filter.wardId) return false;
       if (filter.shopId && filter.shopId !== "all" && o.shopId !== filter.shopId) return false;
+      if (filter.riderId && filter.riderId !== "all" && o.riderId !== filter.riderId) return false;
       if (q) {
-        const hay = `${o.code} ${o.phone} ${o.customerName} ${o.shopName}`.toLowerCase();
+        const hay = `${o.code} ${o.phone} ${o.customerName} ${o.shopName} ${o.riderName ?? ""} ${o.riderPhone ?? ""}`.toLowerCase();
         if (!hay.includes(q) && !normalizePhone(q) /* keep */) return false;
         if (!hay.includes(q) && !o.phone.includes(normalizePhone(q))) return false;
       }
@@ -282,6 +301,10 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
   accepted: "ဆိုင်က လက်ခံပြီး",
   preparing: "ပြင်ဆင်နေသည်",
   ready: "ယူရန် အသင့်ဖြစ်ပြီ",
+  assigned: "Rider ပေးပြီး — လာယူရန်",
+  picked_up: "Rider ယူပြီး — ပို့ဆောင်နေသည်",
+  delivered: "ပို့ဆောင်ပြီး",
+  delivery_failed: "ပို့လို့မရခဲ့ပါ",
   rejected: "ဆိုင်က ငြင်းလိုက်သည်",
   cancelled: "ပယ်လိုက်သည်",
 };

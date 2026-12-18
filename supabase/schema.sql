@@ -1,9 +1,9 @@
--- Shwe-moung-Hsat — Milestone 1-2 schema (planned Supabase backend)
+-- Shwe-moung-Hsat — Milestone 1-3 schema (planned Supabase backend)
 --
 -- No Supabase project exists yet, so the app runs on on-device
 -- persistence (see lib/store.ts). This file is the intended database shape
--- for when a Supabase project is connected. Rider/settlement tables arrive
--- in Milestone 3 and are deliberately not defined here yet.
+-- for when a Supabase project is connected, including Milestone 3 riders
+-- and settlement columns.
 --
 -- RLS notes (enable before going live):
 --   * wards / shops / menu_categories / menu_items: public SELECT for
@@ -17,6 +17,14 @@
 --     accept-timeout auto-cancel, never direct client updates of totals.
 --   * Payment is manual confirmation only (COD / KBZPay / Wave recorded as
 --     payment_method + amount due); no gateway columns until one exists.
+--   * riders: platform admin manages; a rider user sees own assigned
+--     orders only (orders.rider_id -> riders.user_id = auth.uid()) and may
+--     transition assigned -> picked_up -> delivered/delivery_failed via a
+--     server-side function, never by direct status updates. Customers see
+--     rider name/phone only on their own assigned orders.
+--   * Settlement is a read model over delivered orders (see
+--     lib/rider-logic.ts settlementForDay); commission_percent stays NULL
+--     until the business model is decided — do not default it to a rate.
 --   * Never expose the service-role key in the client.
 
 create extension if not exists pgcrypto;
@@ -26,6 +34,7 @@ create table if not exists public.city_settings (
   city_name text not null default '',
   accept_timeout_minutes integer not null default 10
     check (accept_timeout_minutes between 1 and 120),
+  commission_percent numeric check (commission_percent is null or commission_percent between 0 and 100), -- null = not set yet
   updated_at timestamptz not null default now()
 );
 
@@ -143,3 +152,45 @@ alter table public.order_items enable row level security;
 -- No public policies for orders: reads/writes stay closed until customer /
 -- shop-owner / admin policies land together with real auth. Do not add a
 -- permissive policy here just to make the client work.
+
+-- --------------------- Milestone 3: riders + settlement ---------------------
+
+create table if not exists public.riders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users (id) on delete set null, -- real rider account later
+  name text not null,
+  phone text not null,
+  vehicle_note text not null default '',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Order rider/delivery columns (additive; M2 rows keep nulls).
+alter table public.orders add column if not exists rider_id uuid references public.riders (id) on delete set null;
+alter table public.orders add column if not exists rider_name text;   -- snapshot at assignment
+alter table public.orders add column if not exists rider_phone text;  -- snapshot at assignment
+alter table public.orders add column if not exists assigned_at timestamptz;
+alter table public.orders add column if not exists ready_at timestamptz;
+alter table public.orders add column if not exists picked_up_at timestamptz;
+alter table public.orders add column if not exists delivered_at timestamptz;
+alter table public.orders add column if not exists cod_collected integer check (cod_collected is null or cod_collected >= 0);
+alter table public.orders add column if not exists cod_note text;     -- required when cod_collected <> total
+alter table public.orders add column if not exists delivery_fail_reason text;
+alter table public.orders add column if not exists failed_at timestamptz;
+
+-- Widen the status check for the rider flow.
+alter table public.orders drop constraint if exists orders_status_check;
+alter table public.orders add constraint orders_status_check
+  check (status in ('pending', 'accepted', 'preparing', 'ready', 'assigned',
+                    'picked_up', 'delivered', 'delivery_failed', 'rejected', 'cancelled'));
+
+create index if not exists orders_rider_status_idx on public.orders (rider_id, status);
+create index if not exists orders_delivered_at_idx on public.orders (delivered_at);
+
+alter table public.riders enable row level security;
+-- No public policies for riders/orders delivery columns: reads/writes stay
+-- closed until admin / rider / customer policies land together with real
+-- auth. Settlement reporting must run server-side (admin) over delivered
+-- orders; delivery_fee stays its own column and commission is computed
+-- only when city_settings.commission_percent is not null.

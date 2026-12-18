@@ -7,13 +7,15 @@ import {
 } from "@/lib/logic";
 import { loadState, resetState, saveState } from "@/lib/store";
 import {
-  applyAutoCancel, isActiveOrder, reorderToCart, replaceOrder, transitionOrder,
+  applyAutoCancel, isActiveOrder, isUnassignedReady, reorderToCart, replaceOrder, transitionOrder,
   type OrderAction,
 } from "@/lib/order-logic";
+import { riderActiveDeliveries } from "@/lib/rider-logic";
 import { AdminOrders, Checkout, CustomerOrders, OwnerOrders } from "./Orders";
+import { AdminRiders, RiderView, Settlement } from "./Rider";
 import { Chip, ConfirmDialog, EmptyState, Field, LogoMark, PrimaryBtn, Sheet, Stepper, Toggle, artClass, inputCls } from "./ui";
 
-type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin";
+type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider";
 
 const SHOP_CATEGORIES = ["မြန်မာစာ", "ရှမ်းစာ", "အကင်", "လက်ဖက်ရည်ဆိုင်", "အချိုပွဲ", "အခြား"];
 
@@ -53,8 +55,8 @@ export default function App() {
 
   if (!state) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-2xl items-center justify-center px-6">
-        <div className="text-center"><div className="mb-3 flex justify-center"><LogoMark size={72} /></div><p className="font-bold">ရွှေမိုင်းဆတ်</p><p className="mt-1 text-sm text-ink/60">ဖွင့်နေပါသည်…</p></div>
+      <main className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] items-center justify-center px-6">
+        <div className="text-center"><div className="mb-2 flex justify-center"><LogoMark size={52} /></div><p className="font-bold">ရွှေမိုင်းဆတ်</p><p className="mt-1 text-sm text-ink/60">ဖွင့်နေပါသည်…</p></div>
       </main>
     );
   }
@@ -64,6 +66,12 @@ export default function App() {
   const totals = cartTotals(state.cart, state.items, cartShop, selectedWard);
   const pendingCount = state.orders.filter((o) => o.status === "pending").length;
   const activeOrderCount = state.orders.filter(isActiveOrder).length;
+  const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
+  const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
+  const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
+  const riderBadgeCount = state.currentRiderId
+    ? riderActiveDeliveries(state.orders, state.currentRiderId).length
+    : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
 
   function handleOrderAction(order: Order, action: OrderAction, reason?: string) {
     const result = transitionOrder(order, action, Date.now(), reason);
@@ -98,25 +106,34 @@ export default function App() {
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-2xl pb-32">
-      <header className="hero-dark sticky top-0 z-30 text-white shadow-[0_18px_36px_-18px_rgba(23,13,7,0.8)]">
-        <div className="px-5 pb-5 pt-[max(1rem,env(safe-area-inset-top))]">
+    <div className="app-column mx-auto min-h-dvh w-full max-w-[440px] pb-28">
+      <header className="hero-dark sticky top-0 z-30 text-white shadow-[0_10px_24px_-16px_rgba(23,13,7,0.7)]">
+        <div className="px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3.5">
-              <LogoMark size={56} />
+            <div className="flex min-w-0 items-center gap-2.5">
+              <LogoMark size={40} />
               <div className="min-w-0">
-                <h1 className="gold-text text-[26px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
-                <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-gold-pale/80">Shwe Mong Hsat</p>
-                <p className="mt-1 text-sm text-white/75">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
+                <h1 className="gold-text text-[20px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
+                <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-gold-pale/80">Shwe Mong Hsat</p>
+                <p className="mt-0.5 text-[13px] text-white/75">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
-            <span className="gold-grad hidden shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold text-espresso-deep shadow-gold sm:block">Milestone 2</span>
+            <button type="button" data-testid="nav-rider" onClick={() => { setView("rider"); setShopDetailId(null); }}
+              aria-current={view === "rider" ? "page" : undefined}
+              className={`relative flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.97] ${view === "rider" ? "gold-grad text-espresso-deep shadow-gold ring-gold/60" : "bg-white/10 text-gold-pale ring-gold/40"}`}>
+              Rider
+              {riderBadgeCount > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-chili px-1 text-[11px] font-extrabold text-white shadow" data-testid="nav-badge-rider">
+                  {riderBadgeCount}
+                </span>
+              )}
+            </button>
           </div>
         </div>
         <div className="gold-rule h-[2px] w-full opacity-70" aria-hidden />
       </header>
 
-      <main className="px-4 pt-4 sm:px-5">
+      <main className="px-3.5 pt-3">
         {view === "home" && !shopDetailId && (
           <Home state={state} setState={setState} selectedWard={selectedWard}
             onOpenShop={(id) => setShopDetailId(id)} showToast={showToast} />
@@ -150,35 +167,36 @@ export default function App() {
           <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction} />
         )}
         {view === "admin" && <Admin state={state} setState={setState} showToast={showToast} />}
+        {view === "rider" && <RiderView state={state} setState={setState} showToast={showToast} />}
       </main>
 
       {totals.itemCount > 0 && view === "home" && (
         <button
           type="button" data-testid="cart-bar"
           onClick={() => setView("cart")}
-          className="gold-grad fixed inset-x-4 bottom-24 z-40 mx-auto flex min-h-[62px] max-w-xl items-center justify-between rounded-[22px] px-5 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/60 transition active:scale-[0.99]"
+          className="gold-grad fixed inset-x-3.5 bottom-[76px] z-40 mx-auto flex min-h-[50px] w-[calc(100%-28px)] max-w-[412px] items-center justify-between rounded-xl px-4 text-[15px] font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/60 transition active:scale-[0.99]"
         >
           <span>ခြင်း · {totals.itemCount} မျိုး</span>
           <span>{formatMMK(totals.total)} · ကြည့်ရန် ›</span>
         </button>
       )}
 
-      <nav className="glass-dark fixed inset-x-0 bottom-0 z-40 border-t border-gold/25" aria-label="အဓိက မီနူး">
-        <div className="mx-auto grid max-w-2xl grid-cols-5 pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed inset-x-0 bottom-0 z-40" aria-label="အဓိက မီနူး">
+        <div className="glass-dark mx-auto grid w-full max-w-[440px] grid-cols-5 border-t border-gold/25 pb-[env(safe-area-inset-bottom)] sm:border-x sm:border-gold/25">
           {([
             ["home", "ဆိုင်များ", "⌂", 0],
             ["cart", "ခြင်း", "▦", totals.itemCount],
             ["orders", "Order", "☰", activeOrderCount],
             ["owner", "ဆိုင်ရှင်", "✎", pendingCount],
-            ["admin", "စီမံခန့်ခွဲ", "⚙", pendingCount],
+            ["admin", "စီမံခန့်ခွဲ", "⚙", adminAttentionCount],
           ] as [View, string, string, number][]).map(([v, label, icon, badge]) => (
             <button
               key={v} type="button" data-testid={`nav-${v}`}
               onClick={() => { setView(v); if (v !== "home") setShopDetailId(null); }}
               aria-current={view === v ? "page" : undefined}
-              className={`relative flex min-h-[66px] flex-col items-center justify-center gap-1 text-[13px] font-semibold transition ${view === v || (v === "cart" && view === "checkout") ? "text-gold-pale" : "text-white/50"}`}
+              className={`relative flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-xs font-semibold transition ${view === v || (v === "cart" && view === "checkout") ? "text-gold-pale" : "text-white/50"}`}
             >
-              <span className={`relative flex h-8 w-12 items-center justify-center rounded-full text-lg leading-none transition ${view === v || (v === "cart" && view === "checkout") ? "gold-grad text-espresso-deep shadow-gold" : ""}`} aria-hidden>
+              <span className={`relative flex h-7 w-11 items-center justify-center rounded-full text-base leading-none transition ${view === v || (v === "cart" && view === "checkout") ? "gold-grad text-espresso-deep shadow-gold" : ""}`} aria-hidden>
                 {icon}
                 {badge > 0 && (
                   <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-chili px-1 text-[11px] font-extrabold text-white shadow" data-testid={`nav-badge-${v}`}>
@@ -193,7 +211,7 @@ export default function App() {
       </nav>
 
       {toast && (
-        <div role="status" className="toast-in glass-dark fixed inset-x-4 bottom-40 z-50 mx-auto max-w-md rounded-2xl px-5 py-3.5 text-center font-semibold text-gold-pale shadow-2xl ring-1 ring-gold/40">
+        <div role="status" className="toast-in glass-dark fixed inset-x-4 bottom-36 z-50 mx-auto max-w-[400px] rounded-xl px-4 py-3 text-center text-sm font-semibold text-gold-pale shadow-2xl ring-1 ring-gold/40">
           {toast}
         </div>
       )}
@@ -225,10 +243,10 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
   });
 
   return (
-    <div className="rise space-y-5">
+    <div className="rise space-y-3.5">
       <section aria-label="ပို့ဆောင်မည့် ရပ်ကွက်">
-        <h2 className="mb-2.5 flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight"><span className="gold-grad h-6 w-1.5 rounded-full" aria-hidden />ပို့ဆောင်မည့် ရပ်ကွက် ရွေးပါ</h2>
-        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <h2 className="mb-2 flex items-center gap-2 text-[15px] font-extrabold tracking-tight"><span className="gold-grad h-5 w-1 rounded-full" aria-hidden />ပို့ဆောင်မည့် ရပ်ကွက် ရွေးပါ</h2>
+        <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1">
           {state.wards.map((w) => (
             <Chip key={w.id} testId={`ward-${w.id}`} active={w.id === selectedWard.id}
               onClick={() => { setState((s) => (s ? { ...s, selectedWardId: w.id } : s)); showToast(`${w.name} · ပို့ဆောင်ခ ${formatMMK(w.deliveryFee)}`); }}>
@@ -236,7 +254,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
             </Chip>
           ))}
         </div>
-        <p className="mt-3 rounded-2xl bg-espresso px-4 py-3 text-sm text-white/80 shadow-lg" data-testid="ward-fee-info">
+        <p className="mt-2 rounded-xl bg-espresso px-3.5 py-2.5 text-[13px] text-white/80 shadow" data-testid="ward-fee-info">
           {selectedWard.name} သို့ ပို့ဆောင်ခ <b className="text-gold-pale">{formatMMK(selectedWard.deliveryFee)}</b> · ပို့ဆောင်ချိန် ခန့်မှန်း <b className="text-gold-pale">{selectedWard.deliveryMinutes} မိနစ်</b>
         </p>
       </section>
@@ -246,38 +264,42 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
           placeholder="ဆိုင် သို့မဟုတ် အစားအစာ ရှာရန်" className={inputCls} type="search" aria-label="ရှာရန်" />
       </div>
 
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="အမျိုးအစား">
+      <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="အမျိုးအစား">
         {categories.map((c) => (
           <Chip key={c} active={category === c} onClick={() => setCategory(c)}>{c}</Chip>
         ))}
         <Chip testId="ward-only" active={wardOnly} onClick={() => setWardOnly(!wardOnly)}>ဒီရပ်ကွက်က ဆိုင်များသာ</Chip>
       </div>
 
-      <section aria-label="ဆိုင်စာရင်း" className="space-y-3">
+      <section aria-label="ဆိုင်စာရင်း" className="space-y-2">
         {shops.length === 0 && <EmptyState title="ဆိုင် မတွေ့ပါ" body="ရှာထားတာ သို့မဟုတ် ရွေးထားတဲ့ အမျိုးအစားနဲ့ ကိုက်ညီတဲ့ ဆိုင် မရှိသေးပါ။" />}
         {shops.map((shop) => {
           const ward = state.wards.find((w) => w.id === shop.wardId);
           return (
             <button key={shop.id} type="button" data-testid={`shop-${shop.id}`} onClick={() => onOpenShop(shop.id)}
-              className="card-premium block w-full overflow-hidden rounded-[28px] text-left transition active:scale-[0.995]">
-              <div className={`art ${artClass(shop.category)} ${shop.isOpen ? "" : "art-dim"} flex min-h-[92px] items-end justify-between gap-3 px-5 pb-3.5 pt-5 text-white`}>
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-white/85">{shop.category}</p>
-                  <h3 className="mt-0.5 text-[19px] font-extrabold leading-snug drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">{shop.name}</h3>
-                </div>
-                <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold shadow ${shop.isOpen ? "bg-fresh-soft text-fresh" : "bg-black/55 text-white/90"}`}>
-                  {shop.isOpen ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+              className="card-premium flex w-full items-center gap-3 rounded-[16px] p-3 text-left transition active:scale-[0.995]">
+              <span className={`art ${artClass(shop.category)} ${shop.isOpen ? "" : "art-dim"} flex h-14 w-14 shrink-0 items-center justify-center rounded-[14px] shadow-sm`} aria-hidden>
+                <span className="text-lg font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">{shop.name.slice(0, 1)}</span>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-extrabold leading-normal tracking-tight">{shop.name}</span>
+                    <span className="block text-xs font-semibold text-ink/55">
+                      {shop.category} · {ward?.name ?? ""}
+                      {shop.isDemo && <span className="ml-1.5 rounded-full bg-gold-soft px-1.5 py-px text-[11px] font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>}
+                    </span>
+                  </span>
+                  <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${shop.isOpen ? "bg-fresh-soft text-fresh ring-1 ring-fresh/25" : "bg-black/10 text-ink/55"}`}>
+                    {shop.isOpen ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+                  </span>
                 </span>
-              </div>
-              <div className="px-5 py-4">
-                <p className="text-sm font-medium text-ink/55">{ward?.name ?? ""}</p>
-                {shop.description && <p className="mt-1 text-sm leading-relaxed text-ink/70">{shop.description}</p>}
-                <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm font-semibold text-espresso">
-                  <span className="gold-grad rounded-full px-3 py-1 text-espresso-deep shadow-sm">ခန့်မှန်း {etaMinutes(shop, selectedWard)} မိနစ်</span>
-                  <span className="text-ink/55">ပြင်ဆင် {shop.prepMinutes} + ပို့ဆောင် {selectedWard.deliveryMinutes}</span>
-                  {shop.isDemo && <span className="rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30 ring-1 ring-gold/30">နမူနာ</span>}
-                </p>
-              </div>
+                {shop.description && <span className="mt-0.5 block truncate text-[13px] text-ink/65">{shop.description}</span>}
+                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-espresso">
+                  <span className="rounded-full bg-gold-soft px-2 py-0.5 ring-1 ring-gold/30">ခန့်မှန်း {etaMinutes(shop, selectedWard)} မိနစ်</span>
+                  <span className="text-ink/55">ပို့ခ {formatMMK(selectedWard.deliveryFee)}</span>
+                </span>
+              </span>
             </button>
           );
         })}
@@ -298,7 +320,7 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
 
   if (!shop) {
     return (
-      <div className="rise space-y-4">
+      <div className="rise space-y-3">
         <BackBtn onBack={onBack} />
         <EmptyState title="ဆိုင် မတွေ့တော့ပါ" body="ဒီဆိုင်ကို ဖယ်ရှားလိုက်ပြီ ဖြစ်နိုင်ပါတယ်။" />
       </div>
@@ -330,22 +352,26 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
   }
 
   return (
-    <div className="rise space-y-5">
+    <div className="rise space-y-3.5">
       <BackBtn onBack={onBack} />
-      <section className={`art ${artClass(shop.category)} ${shop.isOpen ? "" : "art-dim"} overflow-hidden rounded-[28px] text-white shadow-[0_20px_40px_-20px_rgba(74,45,14,0.7)]`}>
-        <div className="px-5 pb-5 pt-6">
-          <div className="flex items-start justify-between gap-3">
+      <section className="card-premium flex items-center gap-3 rounded-[16px] p-3">
+        <span className={`art ${artClass(shop.category)} ${shop.isOpen ? "" : "art-dim"} flex h-14 w-14 shrink-0 items-center justify-center rounded-[14px] shadow-sm`} aria-hidden>
+          <span className="text-lg font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">{shop.name.slice(0, 1)}</span>
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-extrabold text-white/85">{shop.category} · {state.wards.find((w) => w.id === shop.wardId)?.name ?? ""}</p>
-              <h2 className="mt-1 text-[24px] font-extrabold leading-snug drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">{shop.name}</h2>
+              <h2 className="text-[16px] font-extrabold leading-normal tracking-tight">{shop.name}</h2>
+              <p className="text-xs font-semibold text-ink/55">{shop.category} · {state.wards.find((w) => w.id === shop.wardId)?.name ?? ""}</p>
             </div>
-            <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold shadow ${shop.isOpen ? "bg-fresh-soft text-fresh" : "bg-black/55 text-white/90"}`}>
+            <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${shop.isOpen ? "bg-fresh-soft text-fresh ring-1 ring-fresh/25" : "bg-black/10 text-ink/55"}`}>
               {shop.isOpen ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
             </span>
           </div>
-          {shop.description && <p className="mt-2 text-sm leading-relaxed text-white/90">{shop.description}</p>}
-          <p className="mt-4 rounded-2xl bg-espresso-deep/55 px-4 py-3 text-sm font-medium text-white/90 ring-1 ring-white/20 backdrop-blur-sm">
-            {selectedWard.name} သို့ ခန့်မှန်း <b className="text-gold-pale">{etaMinutes(shop, selectedWard)} မိနစ်</b> (ပြင်ဆင် {shop.prepMinutes} + ပို့ဆောင် {selectedWard.deliveryMinutes}) · ပို့ဆောင်ခ <b className="text-gold-pale">{formatMMK(selectedWard.deliveryFee)}</b>
+          {shop.description && <p className="mt-0.5 truncate text-[13px] text-ink/65">{shop.description}</p>}
+          <p className="mt-1 text-xs font-semibold text-espresso">
+            {selectedWard.name} သို့ ခန့်မှန်း <b>{etaMinutes(shop, selectedWard)} မိနစ်</b>
+            <span className="text-ink/55"> (ပြင်ဆင် {shop.prepMinutes} + ပို့ဆောင် {selectedWard.deliveryMinutes}) · ပို့ခ {formatMMK(selectedWard.deliveryFee)}</span>
           </p>
         </div>
       </section>
@@ -354,28 +380,28 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
 
       {cats.map((cat) => (
         <section key={cat} aria-label={cat}>
-          <h3 className="mb-2.5 flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight"><span className="gold-grad h-6 w-1.5 rounded-full" aria-hidden />{cat}</h3>
-          <div className="space-y-3">
+          <h3 className="mb-2 flex items-center gap-2 text-[15px] font-extrabold tracking-tight"><span className="gold-grad h-5 w-1 rounded-full" aria-hidden />{cat}</h3>
+          <div className="space-y-2">
             {items.filter((i) => (i.category || "အခြား") === cat).map((item) => {
               const inCartQty = state.cart.lines.filter((l) => l.itemId === item.id).reduce((a, l) => a + l.qty, 0);
               const blocked = !shop.isOpen || !item.isAvailable;
               return (
-                <article key={item.id} className="card-premium flex gap-4 rounded-[26px] p-4">
+                <article key={item.id} className="card-premium flex gap-3 rounded-[16px] p-3">
                   {item.photoDataUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.photoDataUrl} alt={item.name} className="h-20 w-20 shrink-0 rounded-[20px] object-cover shadow ring-1 ring-gold/25" />
+                    <img src={item.photoDataUrl} alt={item.name} className="h-14 w-14 shrink-0 rounded-[12px] object-cover shadow-sm ring-1 ring-gold/25" />
                   ) : (
-                    <div className={`art ${artClass(item.category)} ${blocked ? "art-dim" : ""} flex h-20 w-20 shrink-0 items-center justify-center rounded-[20px] shadow`} aria-hidden>
-                      <span className="text-[26px] font-extrabold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]">{item.name.slice(0, 1)}</span>
+                    <div className={`art ${artClass(item.category)} ${blocked ? "art-dim" : ""} flex h-14 w-14 shrink-0 items-center justify-center rounded-[12px] shadow-sm`} aria-hidden>
+                      <span className="text-lg font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">{item.name.slice(0, 1)}</span>
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <h4 className="font-extrabold leading-snug tracking-tight">{item.name}</h4>
-                    {item.description && <p className="mt-0.5 text-sm leading-relaxed text-ink/60">{item.description}</p>}
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[17px] font-extrabold text-chili">{formatMMK(item.price)}</span>
+                    <h4 className="text-[15px] font-extrabold leading-normal tracking-tight">{item.name}</h4>
+                    {item.description && <p className="mt-0.5 truncate text-[13px] text-ink/60">{item.description}</p>}
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[15px] font-extrabold text-chili">{formatMMK(item.price)}</span>
                       {blocked ? (
-                        <span className="rounded-full bg-chili-soft px-3.5 py-2 text-sm font-bold text-chili ring-1 ring-chili/20">
+                        <span className="rounded-full bg-chili-soft px-3 py-1.5 text-[13px] font-bold text-chili ring-1 ring-chili/20">
                           {!shop.isOpen ? "ဆိုင်ပိတ်ထား" : "ကုန်ပြီ"}
                         </span>
                       ) : inCartQty > 0 && !(item.options && item.options.length) ? (
@@ -384,7 +410,7 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
                         }} />
                       ) : (
                         <button type="button" data-testid={`add-${item.id}`} onClick={() => requestAdd(item)}
-                          className="gold-grad min-h-[44px] rounded-full px-5 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 transition active:scale-[0.97]">
+                          className="gold-grad min-h-[44px] rounded-full px-4 text-sm font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 transition active:scale-[0.97]">
                           ထည့်ရန်{inCartQty > 0 ? ` (${inCartQty})` : ""}
                         </button>
                       )}
@@ -436,7 +462,7 @@ function OptionSheet({ item, onClose, onAdd }: { item: MenuItem; onClose: () => 
   const [qty, setQty] = useState(1);
   return (
     <Sheet title={item.name} onClose={onClose}>
-      <div className="space-y-5">
+      <div className="space-y-3.5">
         <div>
           <p className="mb-2 font-semibold">ရွေးချယ်စရာ</p>
           <div className="flex flex-wrap gap-2">
@@ -469,8 +495,8 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
 
   if (state.cart.lines.length === 0) {
     return (
-      <div className="rise space-y-4">
-        <h2 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight"><span className="gold-grad h-7 w-1.5 rounded-full" aria-hidden />ခြင်း</h2>
+      <div className="rise space-y-3">
+        <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight"><span className="gold-grad h-5 w-1 rounded-full" aria-hidden />ခြင်း</h2>
         <EmptyState title="ခြင်းထဲမှာ ဘာမှမရှိသေးပါ" body="ဆိုင်တစ်ခုက အစားအစာ ရွေးထည့်လိုက်ပါ။" />
         <PrimaryBtn onClick={onBrowse}>ဆိုင်များ ကြည့်ရန်</PrimaryBtn>
       </div>
@@ -478,22 +504,22 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
   }
 
   return (
-    <div className="rise space-y-4">
+    <div className="rise space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight"><span className="gold-grad h-7 w-1.5 rounded-full" aria-hidden />ခြင်း{shop ? ` · ${shop.name}` : ""}</h2>
+        <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight"><span className="gold-grad h-5 w-1 rounded-full" aria-hidden />ခြင်း{shop ? ` · ${shop.name}` : ""}</h2>
         <button type="button" onClick={() => setConfirmClear(true)}
           className="min-h-[44px] rounded-full bg-white/85 px-4 text-sm font-bold text-chili shadow-sm ring-1 ring-chili/25 active:scale-[0.98]">
           ခြင်းရှင်းရန်
         </button>
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-2">
         {state.cart.lines.map((line) => {
           const item = state.items.find((i) => i.id === line.itemId);
           const key = lineKey(line);
           if (!item) {
             return (
-              <div key={key} className="card-premium flex items-center justify-between gap-3 rounded-[26px] p-4">
+              <div key={key} className="card-premium flex items-center justify-between gap-3 rounded-[16px] p-3">
                 <p className="text-sm text-ink/60">ဒီအစားအစာ မရှိတော့ပါ</p>
                 <button type="button" className="min-h-[44px] rounded-full bg-black/5 px-4 font-semibold"
                   onClick={() => setState((s) => (s ? { ...s, cart: setLineQty(s.cart, key, 0) } : s))}>
@@ -503,10 +529,10 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
             );
           }
           return (
-            <article key={key} className="card-premium rounded-[26px] p-4">
+            <article key={key} className="card-premium rounded-[16px] p-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-bold leading-snug">{item.name}</h3>
+                  <h3 className="font-bold leading-normal">{item.name}</h3>
                   {line.option && <p className="mt-0.5 text-sm text-ink/60">{line.option}</p>}
                   {!item.isAvailable && <p className="mt-1 text-sm font-semibold text-chili">ကုန်သွားပါပြီ — ဖယ်ပေးပါ</p>}
                   <p className="mt-1 text-sm text-ink/60">{formatMMK(item.price)} × {line.qty}</p>
@@ -525,7 +551,7 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
         })}
       </div>
 
-      <section className="hero-dark space-y-2.5 rounded-[28px] p-5 text-white shadow-[0_20px_40px_-20px_rgba(23,13,7,0.8)] ring-1 ring-gold/30" aria-label="စုစုပေါင်း">
+      <section className="hero-dark space-y-2.5 rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(23,13,7,0.6)] ring-1 ring-gold/30" aria-label="စုစုပေါင်း">
         <Row label="အစားအစာ စုစုပေါင်း" value={formatMMK(totals.subtotal)} />
         <Row label={`ပို့ဆောင်ခ (${selectedWard.name})`} value={formatMMK(totals.deliveryFee)} testId="cart-fee" />
         <div className="border-t border-dashed border-gold/40 pt-2.5">
@@ -556,7 +582,7 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
 
 function Row({ label, value, bold, testId }: { label: string; value: string; bold?: boolean; testId?: string }) {
   return (
-    <div className={`flex items-center justify-between gap-3 ${bold ? "text-lg font-extrabold" : ""}`}>
+    <div className={`flex items-center justify-between gap-3 ${bold ? "text-[15px] font-extrabold" : ""}`}>
       <span className={bold ? "text-gold-pale" : "text-white/70"}>{label}</span>
       <span data-testid={testId} className={bold ? "gold-text text-[22px]" : "font-semibold"}>{value}</span>
     </div>
@@ -578,9 +604,9 @@ function Owner({ state, setState, showToast, onOrderAction }: {
   const shopItems = shop ? state.items.filter((i) => i.shopId === shop.id) : [];
 
   return (
-    <div className="rise space-y-5">
+    <div className="rise space-y-3.5">
       <div>
-        <h2 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight"><span className="gold-grad h-7 w-1.5 rounded-full" aria-hidden />ဆိုင်ရှင် အပိုင်း</h2>
+        <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight"><span className="gold-grad h-5 w-1 rounded-full" aria-hidden />ဆိုင်ရှင် အပိုင်း</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink/65">
           Order လက်ခံတာ၊ ပြင်ဆင်တာနဲ့ ကိုယ့်ဆိုင်ရဲ့ menu တင်/ပြင်တာကို ဒီကနေ လုပ်လို့ရပါတယ်။
         </p>
@@ -599,7 +625,7 @@ function Owner({ state, setState, showToast, onOrderAction }: {
         ))}
       </div>
 
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="ဆိုင်ရွေးရန်">
+      <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ဆိုင်ရွေးရန်">
         {state.shops.map((s) => (
           <Chip key={s.id} testId={`owner-shop-${s.id}`} active={!creatingShop && shop?.id === s.id}
             onClick={() => { setShopId(s.id); setCreatingShop(false); }}>
@@ -641,18 +667,18 @@ function Owner({ state, setState, showToast, onOrderAction }: {
             </div>
             {shopItems.length === 0 && <EmptyState title="Menu မရှိသေးပါ" body="“အစားအစာ ထည့်ရန်” ကို နှိပ်ပြီး ပထမဆုံး menu တင်လိုက်ပါ။" />}
             {shopItems.map((item) => (
-              <article key={item.id} className="card-premium rounded-[26px] p-4">
+              <article key={item.id} className="card-premium rounded-[16px] p-3">
                 <div className="flex gap-3">
                   {item.photoDataUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.photoDataUrl} alt={item.name} className="h-16 w-16 shrink-0 rounded-[18px] object-cover shadow ring-1 ring-gold/25" />
+                    <img src={item.photoDataUrl} alt={item.name} className="h-12 w-12 shrink-0 rounded-[12px] object-cover shadow-sm ring-1 ring-gold/25" />
                   ) : (
-                    <div className={`art ${artClass(item.category)} ${item.isAvailable ? "" : "art-dim"} flex h-16 w-16 shrink-0 items-center justify-center rounded-[18px] shadow`} aria-hidden>
-                      <span className="text-[22px] font-extrabold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]">{item.name.slice(0, 1)}</span>
+                    <div className={`art ${artClass(item.category)} ${item.isAvailable ? "" : "art-dim"} flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] shadow-sm`} aria-hidden>
+                      <span className="text-base font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">{item.name.slice(0, 1)}</span>
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <h4 className="font-bold leading-snug">{item.name}</h4>
+                    <h4 className="font-bold leading-normal">{item.name}</h4>
                     <p className="mt-0.5 text-sm text-ink/60">{item.category} · {formatMMK(item.price)}</p>
                     <p className={`mt-1 text-sm font-bold ${item.isAvailable ? "text-fresh" : "text-chili"}`}>
                       {item.isAvailable ? "ရောင်းနေသည်" : "ကုန်ပြီ"}
@@ -725,7 +751,7 @@ function ShopForm({ state, initial, submitLabel, onSubmit }: {
   }
 
   return (
-    <section className="space-y-4 card-premium rounded-[28px] p-5" aria-label="ဆိုင်အချက်အလက်">
+    <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="ဆိုင်အချက်အလက်">
       <Field label="ဆိုင်နာမည်">
         <input data-testid="shop-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="ဥပမာ — ရွှေတောင် စားသောက်ဆိုင်" />
       </Field>
@@ -804,7 +830,7 @@ function ItemFormSheet({ shop, initial, existingCategories, onClose, onSubmit }:
 
   return (
     <Sheet title={initial ? "Menu ပြင်ရန်" : "Menu အသစ် တင်ရန်"} onClose={onClose}>
-      <div className="space-y-4">
+      <div className="space-y-3">
         <Field label="အစားအစာ နာမည်">
           <input data-testid="item-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="ဥပမာ — ကြက်သားဟင်း + ထမင်း" />
         </Field>
@@ -831,9 +857,9 @@ function ItemFormSheet({ shop, initial, existingCategories, onClose, onSubmit }:
           <div className="flex items-center gap-3">
             {photo ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={photo} alt="ရွေးထားသော ပုံ" className="h-20 w-20 rounded-[20px] object-cover shadow ring-1 ring-gold/25" />
+              <img src={photo} alt="ရွေးထားသော ပုံ" className="h-16 w-16 rounded-[14px] object-cover shadow ring-1 ring-gold/25" />
             ) : (
-              <div className="art art-burmese flex h-20 w-20 items-center justify-center rounded-[20px] text-2xl text-white shadow" aria-hidden><span className="drop-shadow">◍</span></div>
+              <div className="art art-burmese flex h-16 w-16 items-center justify-center rounded-[14px] text-2xl text-white shadow" aria-hidden><span className="drop-shadow">◍</span></div>
             )}
             <div className="space-y-2">
               <button type="button" onClick={() => fileRef.current?.click()}
@@ -866,7 +892,7 @@ function Admin({ state, setState, showToast }: {
   const [cityName, setCityName] = useState(state.cityName);
   const [editingWard, setEditingWard] = useState<Ward | "new" | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [tab, setTab] = useState<"orders" | "settings">("orders");
+  const [tab, setTab] = useState<"orders" | "riders" | "settlement" | "settings">("orders");
 
   function tryDeleteWard(ward: Ward) {
     const result = deleteWard(state, ward.id);
@@ -885,31 +911,35 @@ function Admin({ state, setState, showToast }: {
   }
 
   return (
-    <div className="rise space-y-5">
+    <div className="rise space-y-3.5">
       <div>
-        <h2 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight"><span className="gold-grad h-7 w-1.5 rounded-full" aria-hidden />စီမံခန့်ခွဲမှု</h2>
+        <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight"><span className="gold-grad h-5 w-1 rounded-full" aria-hidden />စီမံခန့်ခွဲမှု</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink/65">
-          Order အားလုံးကို စောင့်ကြည့်တာနဲ့ မြို့/ရပ်ကွက် သတ်မှတ်တာကို ဒီကနေ လုပ်လို့ရပါတယ်။
+          Order စောင့်ကြည့်တာ၊ rider ပေးတာ၊ ငွေရှင်းတမ်းနဲ့ မြို့/ရပ်ကွက် သတ်မှတ်တာကို ဒီကနေ လုပ်လို့ရပါတယ်။
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-1 rounded-full bg-espresso p-1 shadow-lg" role="tablist" aria-label="စီမံခန့်ခွဲမှု ရွေးရန်">
+      <div className="grid grid-cols-4 gap-1 rounded-full bg-espresso p-1 shadow-lg" role="tablist" aria-label="စီမံခန့်ခွဲမှု ရွေးရန်">
         {([
-          ["orders", "Order စောင့်ကြည့်"],
-          ["settings", "မြို့/ရပ်ကွက်"],
-        ] as ["orders" | "settings", string][]).map(([value, label]) => (
+          ["orders", "Order"],
+          ["riders", "Rider"],
+          ["settlement", "ငွေရှင်း"],
+          ["settings", "မြို့/ရပ်"],
+        ] as ["orders" | "riders" | "settlement" | "settings", string][]).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value} data-testid={`admin-tab-${value}`}
             onClick={() => setTab(value)}
-            className={`min-h-[48px] rounded-full px-3 font-extrabold transition active:scale-[0.98] ${tab === value ? "gold-grad text-espresso-deep shadow-gold" : "text-white/60"}`}>
+            className={`min-h-[48px] rounded-full px-1 text-sm font-extrabold transition active:scale-[0.98] ${tab === value ? "gold-grad text-espresso-deep shadow-gold" : "text-white/60"}`}>
             {label}
           </button>
         ))}
       </div>
 
       {tab === "orders" && <AdminOrders state={state} setState={setState} showToast={showToast} />}
+      {tab === "riders" && <AdminRiders state={state} setState={setState} showToast={showToast} />}
+      {tab === "settlement" && <Settlement state={state} setState={setState} showToast={showToast} />}
       {tab === "settings" && (<>
 
-      <section className="space-y-4 card-premium rounded-[28px] p-5" aria-label="မြို့နာမည်">
+      <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="မြို့နာမည်">
         <Field label="မြို့နာမည်">
           <input data-testid="city-name" value={cityName} onChange={(e) => setCityName(e.target.value)} className={inputCls} placeholder="မြို့နာမည် ထည့်ပါ" />
         </Field>
@@ -933,7 +963,7 @@ function Admin({ state, setState, showToast }: {
         {state.wards.map((ward) => {
           const shopCount = state.shops.filter((s) => s.wardId === ward.id).length;
           return (
-            <article key={ward.id} className="card-premium rounded-[26px] p-4">
+            <article key={ward.id} className="card-premium rounded-[16px] p-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h4 className="font-bold">{ward.name}{ward.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>}</h4>
@@ -953,7 +983,7 @@ function Admin({ state, setState, showToast }: {
         })}
       </section>
 
-      <section className="card-premium rounded-[28px] p-5">
+      <section className="card-premium rounded-[18px] p-4">
         <h3 className="font-bold">နမူနာ အချက်အလက်</h3>
         <p className="mt-1 text-sm leading-relaxed text-ink/65">
           အခုအဆင့်မှာ အချက်အလက်တွေက ဒီဖုန်း/စက်ထဲမှာပဲ သိမ်းထားပါတယ်။ နမူနာအတိုင်း ပြန်စချင်ရင် ပြန်လည်စတင်လို့ရပါတယ်။
@@ -1009,7 +1039,7 @@ function WardFormSheet({ initial, onClose, onSubmit }: {
 
   return (
     <Sheet title={initial ? "ရပ်ကွက် ပြင်ရန်" : "ရပ်ကွက် အသစ် ထည့်ရန်"} onClose={onClose}>
-      <div className="space-y-4">
+      <div className="space-y-3">
         <Field label="ရပ်ကွက် နာမည်">
           <input data-testid="ward-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="ဥပမာ — ရပ်ကွက် (၁)" />
         </Field>

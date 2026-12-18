@@ -1,4 +1,4 @@
-import type { AppState, Order } from "./types";
+import type { AppState, Order, Rider } from "./types";
 import { orderCode } from "./order-logic";
 
 /**
@@ -30,6 +30,7 @@ export function seedState(): AppState {
     { id: "item-mohinga", shopId: "shop-tea", name: "မုန့်ဟင်းခါး", price: 3000, category: "မုန့်ဟင်းခါး", description: "ငါးခူ မုန့်ဟင်းခါး", isAvailable: true, isDemo: true },
   ];
   return {
+    schemaVersion: 3,
     cityName: "မိုင်းဆတ်",
     wards,
     shops,
@@ -37,14 +38,27 @@ export function seedState(): AppState {
     cart: { shopId: null, lines: [] },
     selectedWardId: "ward-1",
     orders: demoOrders(),
-    settings: { acceptTimeoutMinutes: 10 },
+    riders: demoRiders(),
+    currentRiderId: null,
+    // Commission rate deliberately unset — model not decided yet.
+    settings: { acceptTimeoutMinutes: 10, commissionPercent: null },
   };
 }
 
+/** Clearly-labelled demo riders (own staff), editable in Admin. */
+export function demoRiders(): Rider[] {
+  return [
+    { id: "rider-demo-1", name: "နမူနာ Rider ကိုအောင်", phone: "09111111111", vehicleNote: "ဆိုင်ကယ်", isActive: true, isDemo: true },
+    { id: "rider-demo-2", name: "နမူနာ Rider မသီတာ", phone: "09222222222", vehicleNote: "ဆိုင်ကယ်", isActive: true, isDemo: true },
+    { id: "rider-demo-3", name: "နမူနာ Rider ကိုဇော်", phone: "09333333333", vehicleNote: "စက်ဘီး", isActive: false, isDemo: true },
+  ];
+}
+
 /**
- * Two clearly-labelled demo orders so the order flow is testable at once:
- * one waiting for shop acceptance, one being prepared. Times are relative
- * to first load so neither is already timed out / overdue.
+ * Clearly-labelled demo orders so every flow is testable at once:
+ * pending, preparing, ready-without-rider (admin assigns), and
+ * rider-assigned (rider picks up). Times are relative to first load so
+ * none is already timed out / overdue.
  */
 export function demoOrders(now = Date.now()): Order[] {
   const min = 60_000;
@@ -107,5 +121,81 @@ export function demoOrders(now = Date.now()): Order[] {
     history: [{ status: "pending", at: now - 2 * min }],
     isDemo: true,
   };
-  return [pending, preparing];
+  const ready: Order = {
+    id: "order-demo-ready",
+    code: orderCode(now, 3),
+    shopId: "shop-grill",
+    shopName: "ညဈေး အကင်ဆိုင်",
+    customerName: "နမူနာ customer",
+    phone: "09444444444",
+    wardId: "ward-1",
+    wardName: "ရပ်ကွက် (၁)",
+    address: "နမူနာ လိပ်စာ — ညဈေးအနီး အိမ်နံပါတ် ၅",
+    landmark: "ညဈေး ဝင်ပေါက်",
+    note: "",
+    paymentMethod: "cod",
+    items: [
+      { itemId: "item-grill-chicken", name: "ကြက်တောင်ပံကင် (၅ ချောင်း)", unitPrice: 6000, qty: 1 },
+    ],
+    subtotal: 6000,
+    deliveryFee: 1000,
+    total: 7000,
+    etaMinutes: 45,
+    placedAt: now - 20 * min,
+    etaDeadline: now + 25 * min,
+    acceptDeadline: now - 10 * min,
+    status: "ready",
+    readyAt: now - 2 * min,
+    history: [
+      { status: "pending", at: now - 20 * min },
+      { status: "accepted", at: now - 18 * min },
+      { status: "preparing", at: now - 17 * min },
+      { status: "ready", at: now - 2 * min },
+    ],
+    isDemo: true,
+  };
+  const assigned: Order = {
+    id: "order-demo-assigned",
+    code: orderCode(now, 4),
+    shopId: "shop-shwe",
+    shopName: "ရွှေတောင် စားသောက်ဆိုင်",
+    customerName: "နမူနာ customer",
+    phone: "09555555555",
+    wardId: "ward-2",
+    wardName: "ရပ်ကွက် (၂)",
+    address: "နမူနာ လိပ်စာ — ကျောင်းလမ်း အိမ်နံပါတ် ၉",
+    landmark: "ကျောင်းရှေ့",
+    note: "ဂိတ်မှာ ဖုန်းခေါ်ပေးပါ",
+    paymentMethod: "cod",
+    items: [
+      { itemId: "item-pork", name: "ဝက်သားဟင်း + ထမင်း", unitPrice: 5000, qty: 1 },
+    ],
+    subtotal: 5000,
+    deliveryFee: 1500,
+    total: 6500,
+    etaMinutes: 45,
+    placedAt: now - 18 * min,
+    etaDeadline: now + 27 * min,
+    acceptDeadline: now - 8 * min,
+    status: "assigned",
+    readyAt: now - 3 * min,
+    riderId: "rider-demo-1",
+    riderName: "နမူနာ Rider ကိုအောင်",
+    riderPhone: "09111111111",
+    assignedAt: now - 3 * min,
+    history: [
+      { status: "pending", at: now - 18 * min },
+      { status: "accepted", at: now - 16 * min },
+      { status: "preparing", at: now - 15 * min },
+      { status: "ready", at: now - 3 * min },
+      { status: "assigned", at: now - 3 * min, reason: "နမူနာ Rider ကိုအောင်" },
+    ],
+    isDemo: true,
+  };
+  return [pending, preparing, ready, assigned];
+}
+
+/** Demo orders added by the M3 migration to existing M1/M2 devices. */
+export function demoOrdersM3(now = Date.now()): Order[] {
+  return demoOrders(now).filter((o) => o.id === "order-demo-ready" || o.id === "order-demo-assigned");
 }

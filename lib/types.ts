@@ -42,12 +42,26 @@ export interface Cart {
 }
 
 export type OrderStatus =
-  | "pending"     // placed, waiting for shop to accept
-  | "accepted"    // shop accepted
-  | "preparing"   // shop is preparing
-  | "ready"       // ready for pickup (rider delivery is Milestone 3)
-  | "rejected"    // shop rejected
-  | "cancelled";  // customer cancelled, or auto-cancelled on accept timeout
+  | "pending"         // placed, waiting for shop to accept
+  | "accepted"        // shop accepted
+  | "preparing"       // shop is preparing
+  | "ready"           // ready for pickup, no rider assigned yet
+  | "assigned"        // ready + rider assigned, heading to / waiting at shop
+  | "picked_up"       // rider picked up, on the way to customer
+  | "delivered"       // handed to customer
+  | "delivery_failed" // rider could not deliver; needs admin attention
+  | "rejected"        // shop rejected
+  | "cancelled";      // customer/admin cancelled, or auto-cancelled on timeout
+
+/** Own-staff rider managed by admin (Milestone 3). */
+export interface Rider {
+  id: string;
+  name: string;
+  phone: string;
+  vehicleNote: string; // e.g. ဆိုင်ကယ် — optional free text
+  isActive: boolean;
+  isDemo?: boolean;
+}
 
 export type PaymentMethod = "cod" | "kbzpay" | "wave";
 
@@ -60,7 +74,10 @@ export interface OrderItem {
 }
 
 export interface OrderStatusEvent {
-  status: OrderStatus;
+  // "unassigned" is a history-only event (rider removed before pickup);
+  // every other value is an OrderStatus the order entered (or, for an
+  // early assignment while preparing, will enter once ready).
+  status: OrderStatus | "unassigned";
   at: number; // epoch ms
   reason?: string;
 }
@@ -90,14 +107,36 @@ export interface Order {
   history: OrderStatusEvent[];
   endReason?: string; // reject / cancel reason shown to customer
   isDemo?: boolean;
+  /* --- Milestone 3: rider delivery (all optional for M1/M2 data) --- */
+  riderId?: string;
+  riderName?: string;  // snapshot at assignment time
+  riderPhone?: string; // snapshot at assignment time
+  assignedAt?: number;
+  readyAt?: number;
+  pickedUpAt?: number;
+  deliveredAt?: number;
+  /** Cash actually collected on delivery (COD only; 0 for KBZPay/Wave). */
+  codCollected?: number;
+  codNote?: string; // required when codCollected differs from total
+  deliveryFailReason?: string;
+  failedAt?: number;
 }
 
 export interface AppSettings {
   /** Minutes a shop has to accept before the order auto-cancels. */
   acceptTimeoutMinutes: number;
+  /**
+   * Shop commission percent for settlement. null = not set yet (the
+   * commission / delivery-fee ownership model is not decided); the
+   * settlement report then shows no commission instead of inventing one.
+   * An explicit 0 is a real setting and is shown as 0%.
+   */
+  commissionPercent: number | null;
 }
 
 export interface AppState {
+  /** Store schema version for migration-safe upgrades (M3 = 3). */
+  schemaVersion: number;
   cityName: string;
   wards: Ward[];
   shops: Shop[];
@@ -105,5 +144,8 @@ export interface AppState {
   cart: Cart;
   selectedWardId: string;
   orders: Order[];
+  riders: Rider[];
+  /** On-device rider role preview selection (no real auth yet). */
+  currentRiderId: string | null;
   settings: AppSettings;
 }
