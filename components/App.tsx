@@ -1,0 +1,884 @@
+"use client";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import type { AppState, MenuItem, Shop, Ward } from "@/lib/types";
+import {
+  addToCart, cartTotals, clearCart, deleteItem, deleteWard, etaMinutes,
+  formatMMK, lineKey, setLineQty, uid, upsertItem, upsertShop, upsertWard,
+} from "@/lib/logic";
+import { loadState, resetState, saveState } from "@/lib/store";
+import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Stepper, Toggle, inputCls } from "./ui";
+
+type View = "home" | "cart" | "owner" | "admin";
+
+const SHOP_CATEGORIES = ["မြန်မာစာ", "ရှမ်းစာ", "အကင်", "လက်ဖက်ရည်ဆိုင်", "အချိုပွဲ", "အခြား"];
+
+export default function App() {
+  const [state, setState] = useState<AppState | null>(null);
+  const [view, setView] = useState<View>("home");
+  const [shopDetailId, setShopDetailId] = useState<string | null>(null);
+  const [toast, setToast] = useState("");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => { setState(loadState()); }, []);
+  useEffect(() => { if (state) saveState(state); }, [state]);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 2600);
+  }
+
+  if (!state) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-2xl items-center justify-center px-6">
+        <p className="text-ink/60">ဖွင့်နေပါသည်…</p>
+      </main>
+    );
+  }
+
+  const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0];
+  const cartShop = state.shops.find((s) => s.id === state.cart.shopId);
+  const totals = cartTotals(state.cart, state.items, cartShop, selectedWard);
+
+  return (
+    <div className="mx-auto min-h-dvh max-w-2xl pb-32">
+      <header className="sticky top-0 z-30 bg-pine-dark text-white shadow-md">
+        <div className="px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))]">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h1 className="text-xl font-bold leading-snug">ရွှေမောင်ဆတ်</h1>
+              <p className="mt-0.5 text-sm text-white/75">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
+            </div>
+            <span className="shrink-0 rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-pine-dark">Milestone 1</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="px-4 pt-4 sm:px-5">
+        {view === "home" && !shopDetailId && (
+          <Home state={state} setState={setState} selectedWard={selectedWard}
+            onOpenShop={(id) => setShopDetailId(id)} showToast={showToast} />
+        )}
+        {view === "home" && shopDetailId && (
+          <ShopDetail state={state} setState={setState} shopId={shopDetailId} selectedWard={selectedWard}
+            onBack={() => setShopDetailId(null)} showToast={showToast} />
+        )}
+        {view === "cart" && (
+          <CartView state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
+            onBrowse={() => { setView("home"); setShopDetailId(null); }} />
+        )}
+        {view === "owner" && <Owner state={state} setState={setState} showToast={showToast} />}
+        {view === "admin" && <Admin state={state} setState={setState} showToast={showToast} />}
+      </main>
+
+      {totals.itemCount > 0 && view === "home" && (
+        <button
+          type="button" data-testid="cart-bar"
+          onClick={() => setView("cart")}
+          className="fixed inset-x-4 bottom-24 z-40 mx-auto flex min-h-[60px] max-w-xl items-center justify-between rounded-2xl bg-pine px-5 font-semibold text-white shadow-xl active:scale-[0.99]"
+        >
+          <span>ခြင်း · {totals.itemCount} မျိုး</span>
+          <span>{formatMMK(totals.total)} · ကြည့်ရန် ›</span>
+        </button>
+      )}
+
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white/95 backdrop-blur" aria-label="အဓိက မီနူး">
+        <div className="mx-auto grid max-w-2xl grid-cols-4 pb-[env(safe-area-inset-bottom)]">
+          {([
+            ["home", "ဆိုင်များ", "⌂"],
+            ["cart", `ခြင်း${totals.itemCount ? ` (${totals.itemCount})` : ""}`, "▦"],
+            ["owner", "ဆိုင်ရှင်", "✎"],
+            ["admin", "စီမံခန့်ခွဲ", "⚙"],
+          ] as [View, string, string][]).map(([v, label, icon]) => (
+            <button
+              key={v} type="button" data-testid={`nav-${v}`}
+              onClick={() => { setView(v); if (v !== "home") setShopDetailId(null); }}
+              aria-current={view === v ? "page" : undefined}
+              className={`flex min-h-[64px] flex-col items-center justify-center gap-0.5 text-sm font-medium ${view === v ? "text-pine" : "text-ink/55"}`}
+            >
+              <span className="text-xl leading-none" aria-hidden>{icon}</span>
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {toast && (
+        <div role="status" className="fixed inset-x-4 bottom-40 z-50 mx-auto max-w-md rounded-2xl bg-ink px-5 py-3.5 text-center font-medium text-white shadow-xl">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------ Home ------------------------------ */
+
+function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
+  state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>;
+  selectedWard: Ward; onOpenShop: (id: string) => void; showToast: (m: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("အားလုံး");
+  const [wardOnly, setWardOnly] = useState(false);
+  const categories = useMemo(() => ["အားလုံး", ...Array.from(new Set(state.shops.map((s) => s.category)))], [state.shops]);
+
+  const q = search.trim().toLowerCase();
+  const shops = state.shops.filter((s) => {
+    if (category !== "အားလုံး" && s.category !== category) return false;
+    if (wardOnly && s.wardId !== selectedWard.id) return false;
+    if (q) {
+      const inShop = `${s.name} ${s.category} ${s.description}`.toLowerCase().includes(q);
+      const inMenu = state.items.some((i) => i.shopId === s.id && i.name.toLowerCase().includes(q));
+      if (!inShop && !inMenu) return false;
+    }
+    return true;
+  });
+
+  return (
+    <div className="rise space-y-5">
+      <section aria-label="ပို့ဆောင်မည့် ရပ်ကွက်">
+        <h2 className="mb-2 font-bold">ပို့ဆောင်မည့် ရပ်ကွက် ရွေးပါ</h2>
+        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          {state.wards.map((w) => (
+            <Chip key={w.id} testId={`ward-${w.id}`} active={w.id === selectedWard.id}
+              onClick={() => { setState((s) => (s ? { ...s, selectedWardId: w.id } : s)); showToast(`${w.name} · ပို့ဆောင်ခ ${formatMMK(w.deliveryFee)}`); }}>
+              {w.name}
+            </Chip>
+          ))}
+        </div>
+        <p className="mt-2 text-sm text-ink/65" data-testid="ward-fee-info">
+          {selectedWard.name} သို့ ပို့ဆောင်ခ <b className="text-ink">{formatMMK(selectedWard.deliveryFee)}</b> · ပို့ဆောင်ချိန် ခန့်မှန်း <b className="text-ink">{selectedWard.deliveryMinutes} မိနစ်</b>
+        </p>
+      </section>
+
+      <div>
+        <input data-testid="search" value={search} onChange={(e) => setSearch(e.target.value)}
+          placeholder="ဆိုင် သို့မဟုတ် အစားအစာ ရှာရန်" className={inputCls} type="search" aria-label="ရှာရန်" />
+      </div>
+
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="အမျိုးအစား">
+        {categories.map((c) => (
+          <Chip key={c} active={category === c} onClick={() => setCategory(c)}>{c}</Chip>
+        ))}
+        <Chip testId="ward-only" active={wardOnly} onClick={() => setWardOnly(!wardOnly)}>ဒီရပ်ကွက်က ဆိုင်များသာ</Chip>
+      </div>
+
+      <section aria-label="ဆိုင်စာရင်း" className="space-y-3">
+        {shops.length === 0 && <EmptyState title="ဆိုင် မတွေ့ပါ" body="ရှာထားတာ သို့မဟုတ် ရွေးထားတဲ့ အမျိုးအစားနဲ့ ကိုက်ညီတဲ့ ဆိုင် မရှိသေးပါ။" />}
+        {shops.map((shop) => {
+          const ward = state.wards.find((w) => w.id === shop.wardId);
+          return (
+            <button key={shop.id} type="button" data-testid={`shop-${shop.id}`} onClick={() => onOpenShop(shop.id)}
+              className="block w-full rounded-3xl bg-white p-5 text-left shadow-sm ring-1 ring-black/5 transition active:scale-[0.995]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="truncate text-lg font-bold">{shop.name}</h3>
+                  <p className="mt-0.5 text-sm text-ink/60">{shop.category} · {ward?.name ?? ""}</p>
+                </div>
+                <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${shop.isOpen ? "bg-pine-soft text-pine-dark" : "bg-black/10 text-ink/60"}`}>
+                  {shop.isOpen ? "ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+                </span>
+              </div>
+              {shop.description && <p className="mt-2 text-sm leading-relaxed text-ink/70">{shop.description}</p>}
+              <p className="mt-3 text-sm font-medium text-pine-dark">
+                ပြင်ဆင် {shop.prepMinutes} မိနစ် + ပို့ဆောင် {selectedWard.deliveryMinutes} မိနစ် = ခန့်မှန်း {etaMinutes(shop, selectedWard)} မိနစ်
+                {shop.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold">နမူနာ</span>}
+              </p>
+            </button>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+/* --------------------------- Shop detail --------------------------- */
+
+function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }: {
+  state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>;
+  shopId: string; selectedWard: Ward; onBack: () => void; showToast: (m: string) => void;
+}) {
+  const shop = state.shops.find((s) => s.id === shopId);
+  const [optionItem, setOptionItem] = useState<MenuItem | null>(null);
+  const [pendingOtherShop, setPendingOtherShop] = useState<{ item: MenuItem; qty: number; option?: string } | null>(null);
+
+  if (!shop) {
+    return (
+      <div className="rise space-y-4">
+        <BackBtn onBack={onBack} />
+        <EmptyState title="ဆိုင် မတွေ့တော့ပါ" body="ဒီဆိုင်ကို ဖယ်ရှားလိုက်ပြီ ဖြစ်နိုင်ပါတယ်။" />
+      </div>
+    );
+  }
+
+  const items = state.items.filter((i) => i.shopId === shop.id);
+  const cats = Array.from(new Set(items.map((i) => i.category || "အခြား")));
+
+  function doAdd(item: MenuItem, qty: number, option?: string) {
+    const result = addToCart(state.cart, shop!, item, qty, option);
+    if (result.ok) {
+      setState((s) => (s ? { ...s, cart: result.cart } : s));
+      showToast(`${item.name} ကို ခြင်းထဲ ထည့်ပြီးပါပြီ`);
+    } else if (result.reason === "other-shop") {
+      setPendingOtherShop({ item, qty, option });
+    } else if (result.reason === "sold-out") {
+      showToast("ဒီအစားအစာ ကုန်နေပါတယ်");
+    } else {
+      showToast("ဆိုင် ပိတ်ထားပါတယ်");
+    }
+  }
+
+  function requestAdd(item: MenuItem) {
+    if (!shop!.isOpen) { showToast("ဆိုင် ပိတ်ထားပါတယ်"); return; }
+    if (!item.isAvailable) { showToast("ဒီအစားအစာ ကုန်နေပါတယ်"); return; }
+    if (item.options && item.options.length > 0) setOptionItem(item);
+    else doAdd(item, 1);
+  }
+
+  return (
+    <div className="rise space-y-5">
+      <BackBtn onBack={onBack} />
+      <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">{shop.name}</h2>
+            <p className="mt-1 text-sm text-ink/60">
+              {shop.category} · {state.wards.find((w) => w.id === shop.wardId)?.name ?? ""}
+            </p>
+          </div>
+          <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${shop.isOpen ? "bg-pine-soft text-pine-dark" : "bg-black/10 text-ink/60"}`}>
+            {shop.isOpen ? "ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+          </span>
+        </div>
+        {shop.description && <p className="mt-2 text-sm leading-relaxed text-ink/70">{shop.description}</p>}
+        <p className="mt-3 rounded-2xl bg-gold-soft px-4 py-3 text-sm font-medium text-ink">
+          {selectedWard.name} သို့ ခန့်မှန်း <b>{etaMinutes(shop, selectedWard)} မိနစ်</b> (ပြင်ဆင် {shop.prepMinutes} + ပို့ဆောင် {selectedWard.deliveryMinutes}) · ပို့ဆောင်ခ {formatMMK(selectedWard.deliveryFee)}
+        </p>
+      </section>
+
+      {items.length === 0 && <EmptyState title="Menu မရှိသေးပါ" body="ဆိုင်ရှင်က menu မတင်ရသေးပါ။ ဆိုင်ရှင် အပိုင်းကနေ တင်လို့ရပါတယ်။" />}
+
+      {cats.map((cat) => (
+        <section key={cat} aria-label={cat}>
+          <h3 className="mb-2 font-bold">{cat}</h3>
+          <div className="space-y-3">
+            {items.filter((i) => (i.category || "အခြား") === cat).map((item) => {
+              const inCartQty = state.cart.lines.filter((l) => l.itemId === item.id).reduce((a, l) => a + l.qty, 0);
+              const blocked = !shop.isOpen || !item.isAvailable;
+              return (
+                <article key={item.id} className="flex gap-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+                  {item.photoDataUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.photoDataUrl} alt={item.name} className="h-20 w-20 shrink-0 rounded-2xl object-cover" />
+                  ) : (
+                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-pine-soft text-2xl text-pine" aria-hidden>◍</div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-bold leading-snug">{item.name}</h4>
+                    {item.description && <p className="mt-0.5 text-sm leading-relaxed text-ink/60">{item.description}</p>}
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-pine-dark">{formatMMK(item.price)}</span>
+                      {blocked ? (
+                        <span className="rounded-full bg-black/10 px-3 py-2 text-sm font-semibold text-ink/55">
+                          {!shop.isOpen ? "ဆိုင်ပိတ်ထား" : "ကုန်ပြီ"}
+                        </span>
+                      ) : inCartQty > 0 && !(item.options && item.options.length) ? (
+                        <Stepper small qty={inCartQty} onChange={(q) => {
+                          setState((s) => (s ? { ...s, cart: setLineQty(s.cart, lineKey({ itemId: item.id }), q) } : s));
+                        }} />
+                      ) : (
+                        <button type="button" data-testid={`add-${item.id}`} onClick={() => requestAdd(item)}
+                          className="min-h-[44px] rounded-full bg-pine px-5 font-semibold text-white active:scale-[0.98]">
+                          ထည့်ရန်{inCartQty > 0 ? ` (${inCartQty})` : ""}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+
+      {optionItem && (
+        <OptionSheet item={optionItem} onClose={() => setOptionItem(null)}
+          onAdd={(qty, option) => { setOptionItem(null); doAdd(optionItem, qty, option); }} />
+      )}
+
+      {pendingOtherShop && (
+        <ConfirmDialog
+          title="ခြင်းထဲမှာ တခြားဆိုင်က ပစ္စည်း ရှိနေပါတယ်"
+          body="တစ်ခါမှာရင် ဆိုင်တစ်ဆိုင်ကပဲ မှာလို့ရပါတယ်။ ခြင်းအဟောင်းကို ရှင်းပြီး ဒီဆိုင်က စထည့်မလား?"
+          confirmLabel="ရှင်းပြီး ထည့်မယ်"
+          onCancel={() => setPendingOtherShop(null)}
+          onConfirm={() => {
+            const { item, qty, option } = pendingOtherShop;
+            setPendingOtherShop(null);
+            const result = addToCart(clearCart(), shop, item, qty, option);
+            if (result.ok) {
+              setState((s) => (s ? { ...s, cart: result.cart } : s));
+              showToast(`${item.name} ကို ခြင်းထဲ ထည့်ပြီးပါပြီ`);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function BackBtn({ onBack }: { onBack: () => void }) {
+  return (
+    <button type="button" onClick={onBack} className="min-h-[44px] rounded-full bg-white px-4 font-semibold ring-1 ring-black/10">
+      ‹ ဆိုင်စာရင်းသို့ ပြန်ရန်
+    </button>
+  );
+}
+
+function OptionSheet({ item, onClose, onAdd }: { item: MenuItem; onClose: () => void; onAdd: (qty: number, option?: string) => void }) {
+  const [option, setOption] = useState(item.options?.[0]);
+  const [qty, setQty] = useState(1);
+  return (
+    <Sheet title={item.name} onClose={onClose}>
+      <div className="space-y-5">
+        <div>
+          <p className="mb-2 font-semibold">ရွေးချယ်စရာ</p>
+          <div className="flex flex-wrap gap-2">
+            {(item.options ?? []).map((o) => (
+              <Chip key={o} active={option === o} onClick={() => setOption(o)}>{o}</Chip>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-semibold">အရေအတွက်</span>
+          <Stepper qty={qty} onChange={(q) => setQty(Math.max(1, q))} />
+        </div>
+        <PrimaryBtn testId="option-add" onClick={() => onAdd(qty, option)}>
+          ခြင်းထဲ ထည့်ရန် · {formatMMK(item.price * qty)}
+        </PrimaryBtn>
+      </div>
+    </Sheet>
+  );
+}
+
+/* ------------------------------- Cart ------------------------------- */
+
+function CartView({ state, setState, selectedWard, showToast, onBrowse }: {
+  state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>;
+  selectedWard: Ward; showToast: (m: string) => void; onBrowse: () => void;
+}) {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const shop = state.shops.find((s) => s.id === state.cart.shopId);
+  const totals = cartTotals(state.cart, state.items, shop, selectedWard);
+
+  if (state.cart.lines.length === 0) {
+    return (
+      <div className="rise space-y-4">
+        <h2 className="text-lg font-bold">ခြင်း</h2>
+        <EmptyState title="ခြင်းထဲမှာ ဘာမှမရှိသေးပါ" body="ဆိုင်တစ်ခုက အစားအစာ ရွေးထည့်လိုက်ပါ။" />
+        <PrimaryBtn onClick={onBrowse}>ဆိုင်များ ကြည့်ရန်</PrimaryBtn>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rise space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-bold">ခြင်း{shop ? ` · ${shop.name}` : ""}</h2>
+        <button type="button" onClick={() => setConfirmClear(true)}
+          className="min-h-[44px] rounded-full bg-white px-4 text-sm font-semibold text-red-700 ring-1 ring-black/10">
+          ခြင်းရှင်းရန်
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        {state.cart.lines.map((line) => {
+          const item = state.items.find((i) => i.id === line.itemId);
+          const key = lineKey(line);
+          if (!item) {
+            return (
+              <div key={key} className="flex items-center justify-between gap-3 rounded-3xl bg-white p-4 ring-1 ring-black/5">
+                <p className="text-sm text-ink/60">ဒီအစားအစာ မရှိတော့ပါ</p>
+                <button type="button" className="min-h-[44px] rounded-full bg-black/5 px-4 font-semibold"
+                  onClick={() => setState((s) => (s ? { ...s, cart: setLineQty(s.cart, key, 0) } : s))}>
+                  ဖယ်ရန်
+                </button>
+              </div>
+            );
+          }
+          return (
+            <article key={key} className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-bold leading-snug">{item.name}</h3>
+                  {line.option && <p className="mt-0.5 text-sm text-ink/60">{line.option}</p>}
+                  {!item.isAvailable && <p className="mt-1 text-sm font-semibold text-red-700">ကုန်သွားပါပြီ — ဖယ်ပေးပါ</p>}
+                  <p className="mt-1 text-sm text-ink/60">{formatMMK(item.price)} × {line.qty}</p>
+                </div>
+                <span className="shrink-0 font-bold text-pine-dark">{formatMMK(item.price * line.qty)}</span>
+              </div>
+              <div className="mt-3 flex items-center justify-between">
+                <Stepper small qty={line.qty} onChange={(q) => setState((s) => (s ? { ...s, cart: setLineQty(s.cart, key, q) } : s))} />
+                <button type="button" className="min-h-[44px] rounded-full px-4 font-semibold text-red-700 active:bg-red-50"
+                  onClick={() => { setState((s) => (s ? { ...s, cart: setLineQty(s.cart, key, 0) } : s)); showToast("ခြင်းထဲက ဖယ်ပြီးပါပြီ"); }}>
+                  ဖယ်ရန်
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      <section className="space-y-2 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5" aria-label="စုစုပေါင်း">
+        <Row label="အစားအစာ စုစုပေါင်း" value={formatMMK(totals.subtotal)} />
+        <Row label={`ပို့ဆောင်ခ (${selectedWard.name})`} value={formatMMK(totals.deliveryFee)} testId="cart-fee" />
+        <div className="border-t border-dashed border-black/15 pt-2">
+          <Row label="စုစုပေါင်း" value={formatMMK(totals.total)} bold testId="cart-total" />
+        </div>
+        {totals.etaMinutes !== null && (
+          <p className="pt-1 text-sm text-ink/65">ခန့်မှန်း ရောက်မည့်အချိန် · <b className="text-ink">{totals.etaMinutes} မိနစ်</b> အတွင်း</p>
+        )}
+      </section>
+
+      <p className="rounded-2xl bg-gold-soft px-4 py-3 text-sm leading-relaxed text-ink/80">
+        Order တင်သည့်စနစ်က နောက်အဆင့် (Milestone 2) မှာ ပါလာမှာပါ။ အခုအဆင့်မှာ menu ကြည့်တာ၊ ခြင်းထည့်တာနဲ့ စုစုပေါင်း တွက်တာကို စမ်းလို့ရပါတယ်။
+      </p>
+
+      {confirmClear && (
+        <ConfirmDialog title="ခြင်းရှင်းမလား?" body="ခြင်းထဲက ပစ္စည်းအားလုံး ပျောက်သွားပါမယ်။" confirmLabel="ရှင်းမယ်"
+          onCancel={() => setConfirmClear(false)}
+          onConfirm={() => { setConfirmClear(false); setState((s) => (s ? { ...s, cart: clearCart() } : s)); showToast("ခြင်းရှင်းပြီးပါပြီ"); }} />
+      )}
+    </div>
+  );
+}
+
+function Row({ label, value, bold, testId }: { label: string; value: string; bold?: boolean; testId?: string }) {
+  return (
+    <div className={`flex items-center justify-between gap-3 ${bold ? "text-lg font-bold" : ""}`}>
+      <span className={bold ? "" : "text-ink/70"}>{label}</span>
+      <span data-testid={testId}>{value}</span>
+    </div>
+  );
+}
+
+/* ------------------------------ Owner ------------------------------ */
+
+function Owner({ state, setState, showToast }: {
+  state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>; showToast: (m: string) => void;
+}) {
+  const [shopId, setShopId] = useState(state.shops[0]?.id ?? "");
+  const [creatingShop, setCreatingShop] = useState(state.shops.length === 0);
+  const [editingItem, setEditingItem] = useState<MenuItem | "new" | null>(null);
+  const [deleteItemId, setDeleteItemId] = useState<string | null>(null);
+  const shop = state.shops.find((s) => s.id === shopId) ?? state.shops[0];
+  const shopItems = shop ? state.items.filter((i) => i.shopId === shop.id) : [];
+
+  return (
+    <div className="rise space-y-5">
+      <div>
+        <h2 className="text-lg font-bold">ဆိုင်ရှင် အပိုင်း</h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink/65">
+          ကိုယ့်ဆိုင်ရဲ့ menu ကို ကိုယ်တိုင်တင်ပြီး ပြင်လို့ရပါတယ်။ ပြင်လိုက်တာနဲ့ customer ဘက်မှာ ချက်ချင်းပေါ်ပါတယ်။
+        </p>
+      </div>
+
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="ဆိုင်ရွေးရန်">
+        {state.shops.map((s) => (
+          <Chip key={s.id} testId={`owner-shop-${s.id}`} active={!creatingShop && shop?.id === s.id}
+            onClick={() => { setShopId(s.id); setCreatingShop(false); }}>
+            {s.name}
+          </Chip>
+        ))}
+        <Chip testId="owner-new-shop" active={creatingShop} onClick={() => setCreatingShop(true)}>+ ဆိုင်အသစ်</Chip>
+      </div>
+
+      {creatingShop ? (
+        <ShopForm state={state} initial={null} submitLabel="ဆိုင်အသစ် ဖွင့်ရန်"
+          onSubmit={(s) => {
+            setState((st) => (st ? { ...st, shops: upsertShop(st.shops, s) } : st));
+            setShopId(s.id); setCreatingShop(false);
+            showToast("ဆိုင်အသစ် ဖွင့်ပြီးပါပြီ");
+          }} />
+      ) : shop ? (
+        <>
+          <ShopForm key={shop.id} state={state} initial={shop} submitLabel="ဆိုင်အချက်အလက် သိမ်းရန်"
+            onSubmit={(s) => {
+              setState((st) => (st ? { ...st, shops: upsertShop(st.shops, s) } : st));
+              showToast("ဆိုင်အချက်အလက် သိမ်းပြီးပါပြီ");
+            }} />
+
+          <section aria-label="Menu စာရင်း" className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-bold">Menu ({shopItems.length} မျိုး)</h3>
+              <button type="button" data-testid="owner-add-item" onClick={() => setEditingItem("new")}
+                className="min-h-[44px] rounded-full bg-pine px-5 font-semibold text-white">
+                + အစားအစာ ထည့်ရန်
+              </button>
+            </div>
+            {shopItems.length === 0 && <EmptyState title="Menu မရှိသေးပါ" body="“အစားအစာ ထည့်ရန်” ကို နှိပ်ပြီး ပထမဆုံး menu တင်လိုက်ပါ။" />}
+            {shopItems.map((item) => (
+              <article key={item.id} className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+                <div className="flex gap-3">
+                  {item.photoDataUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.photoDataUrl} alt={item.name} className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
+                  ) : (
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-pine-soft text-xl text-pine" aria-hidden>◍</div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-bold leading-snug">{item.name}</h4>
+                    <p className="mt-0.5 text-sm text-ink/60">{item.category} · {formatMMK(item.price)}</p>
+                    <p className={`mt-1 text-sm font-semibold ${item.isAvailable ? "text-pine" : "text-red-700"}`}>
+                      {item.isAvailable ? "ရောင်းနေသည်" : "ကုန်ပြီ"}
+                    </p>
+                  </div>
+                  <Toggle label={`${item.name} ရောင်း/ကုန်`} on={item.isAvailable}
+                    onChange={(v) => {
+                      setState((st) => (st ? { ...st, items: upsertItem(st.items, { ...item, isAvailable: v }) } : st));
+                      showToast(v ? `${item.name} ပြန်ရောင်းပါပြီ` : `${item.name} ကုန်ပြီလို့ မှတ်ပြီးပါပြီ`);
+                    }} />
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => setEditingItem(item)}
+                    className="min-h-[44px] rounded-full bg-pine-soft font-semibold text-pine-dark">ပြင်ရန်</button>
+                  <button type="button" onClick={() => setDeleteItemId(item.id)}
+                    className="min-h-[44px] rounded-full bg-red-50 font-semibold text-red-700">ဖျက်ရန်</button>
+                </div>
+              </article>
+            ))}
+          </section>
+        </>
+      ) : (
+        <EmptyState title="ဆိုင် မရှိသေးပါ" body="“ဆိုင်အသစ်” ကို နှိပ်ပြီး ဆိုင်ဖွင့်လိုက်ပါ။" />
+      )}
+
+      {editingItem && shop && (
+        <ItemFormSheet shop={shop} initial={editingItem === "new" ? null : editingItem}
+          existingCategories={Array.from(new Set(shopItems.map((i) => i.category)))}
+          onClose={() => setEditingItem(null)}
+          onSubmit={(item) => {
+            setState((st) => (st ? { ...st, items: upsertItem(st.items, item) } : st));
+            setEditingItem(null);
+            showToast(editingItem === "new" ? "Menu အသစ် တင်ပြီးပါပြီ" : "Menu ပြင်ပြီးပါပြီ");
+          }} />
+      )}
+
+      {deleteItemId && (
+        <ConfirmDialog title="Menu ဖျက်မလား?" body="ဒီအစားအစာကို menu ကနေ ဖျက်လိုက်ပါမယ်။" confirmLabel="ဖျက်မယ်"
+          onCancel={() => setDeleteItemId(null)}
+          onConfirm={() => {
+            setState((st) => (st ? { ...st, items: deleteItem(st.items, deleteItemId) } : st));
+            setDeleteItemId(null);
+            showToast("Menu ဖျက်ပြီးပါပြီ");
+          }} />
+      )}
+    </div>
+  );
+}
+
+function ShopForm({ state, initial, submitLabel, onSubmit }: {
+  state: AppState; initial: Shop | null; submitLabel: string; onSubmit: (s: Shop) => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [wardId, setWardId] = useState(initial?.wardId ?? state.wards[0]?.id ?? "");
+  const [category, setCategory] = useState(initial?.category ?? SHOP_CATEGORIES[0]);
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [prep, setPrep] = useState(String(initial?.prepMinutes ?? 15));
+  const [isOpen, setIsOpen] = useState(initial?.isOpen ?? true);
+  const [error, setError] = useState("");
+
+  function submit() {
+    if (!name.trim()) { setError("ဆိုင်နာမည် ထည့်ပေးပါ"); return; }
+    const prepNum = Number(prep);
+    if (!Number.isFinite(prepNum) || prepNum < 0 || prepNum > 240) { setError("ပြင်ဆင်ချိန်ကို ၀–၂၄၀ မိနစ်အတွင်း ထည့်ပေးပါ"); return; }
+    if (!wardId) { setError("ရပ်ကွက် ရွေးပေးပါ"); return; }
+    onSubmit({
+      id: initial?.id ?? uid("shop"), name: name.trim(), wardId, category,
+      description: description.trim(), prepMinutes: Math.round(prepNum), isOpen, isDemo: initial?.isDemo,
+    });
+  }
+
+  return (
+    <section className="space-y-4 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5" aria-label="ဆိုင်အချက်အလက်">
+      <Field label="ဆိုင်နာမည်">
+        <input data-testid="shop-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="ဥပမာ — ရွှေမောင် စားသောက်ဆိုင်" />
+      </Field>
+      <div>
+        <span className="mb-1.5 block text-sm font-medium text-ink/80">ဆိုင်တည်ရှိရာ ရပ်ကွက်</span>
+        <div className="flex flex-wrap gap-2">
+          {state.wards.map((w) => (
+            <Chip key={w.id} active={wardId === w.id} onClick={() => setWardId(w.id)}>{w.name}</Chip>
+          ))}
+        </div>
+      </div>
+      <div>
+        <span className="mb-1.5 block text-sm font-medium text-ink/80">ဆိုင်အမျိုးအစား</span>
+        <div className="flex flex-wrap gap-2">
+          {SHOP_CATEGORIES.map((c) => (
+            <Chip key={c} active={category === c} onClick={() => setCategory(c)}>{c}</Chip>
+          ))}
+        </div>
+      </div>
+      <Field label="ဆိုင်အကြောင်း အကျဉ်း">
+        <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} placeholder="ဘာတွေ ရနိုင်လဲ" />
+      </Field>
+      <Field label="ပြင်ဆင်ချိန် (မိနစ်)">
+        <input data-testid="shop-prep" value={prep} onChange={(e) => setPrep(e.target.value)} className={inputCls} inputMode="numeric" type="number" min={0} max={240} />
+      </Field>
+      <div className="flex items-center justify-between gap-3">
+        <span className="font-medium">{isOpen ? "ဆိုင် ဖွင့်ထားသည်" : "ဆိုင် ပိတ်ထားသည်"}</span>
+        <Toggle label="ဆိုင် ဖွင့်/ပိတ်" on={isOpen} onChange={setIsOpen} />
+      </div>
+      {error && <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 font-medium text-red-700">{error}</p>}
+      <PrimaryBtn testId="shop-save" onClick={submit}>{submitLabel}</PrimaryBtn>
+    </section>
+  );
+}
+
+function ItemFormSheet({ shop, initial, existingCategories, onClose, onSubmit }: {
+  shop: Shop; initial: MenuItem | null; existingCategories: string[];
+  onClose: () => void; onSubmit: (i: MenuItem) => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [price, setPrice] = useState(initial ? String(initial.price) : "");
+  const [category, setCategory] = useState(initial?.category ?? existingCategories[0] ?? "အဓိက");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [photo, setPhoto] = useState<string | undefined>(initial?.photoDataUrl);
+  const [isAvailable, setIsAvailable] = useState(initial?.isAvailable ?? true);
+  const [error, setError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function onPhoto(file: File) {
+    try {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => { img.onload = () => resolve(); img.onerror = () => reject(new Error("bad image")); img.src = url; });
+      const scale = Math.min(1, 800 / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      setPhoto(canvas.toDataURL("image/jpeg", 0.82));
+    } catch {
+      setError("ပုံကို ဖတ်လို့မရပါ။ တခြားပုံ ရွေးကြည့်ပါ");
+    }
+  }
+
+  function submit() {
+    if (!name.trim()) { setError("အစားအစာ နာမည် ထည့်ပေးပါ"); return; }
+    const priceNum = Number(price);
+    if (!Number.isFinite(priceNum) || priceNum <= 0) { setError("ဈေးနှုန်းကို မှန်အောင် ထည့်ပေးပါ"); return; }
+    onSubmit({
+      id: initial?.id ?? uid("item"), shopId: shop.id, name: name.trim(), price: Math.round(priceNum),
+      category: category.trim() || "အခြား", description: description.trim(),
+      photoDataUrl: photo, isAvailable, options: initial?.options, isDemo: initial?.isDemo,
+    });
+  }
+
+  return (
+    <Sheet title={initial ? "Menu ပြင်ရန်" : "Menu အသစ် တင်ရန်"} onClose={onClose}>
+      <div className="space-y-4">
+        <Field label="အစားအစာ နာမည်">
+          <input data-testid="item-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="ဥပမာ — ကြက်သားဟင်း + ထမင်း" />
+        </Field>
+        <Field label="ဈေးနှုန်း (ကျပ်)">
+          <input data-testid="item-price" value={price} onChange={(e) => setPrice(e.target.value)} className={inputCls} inputMode="numeric" type="number" min={1} placeholder="4500" />
+        </Field>
+        <Field label="Menu အမျိုးအစား">
+          <input data-testid="item-category" value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls} placeholder="ဥပမာ — ထမင်းဟင်း" />
+        </Field>
+        {existingCategories.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {existingCategories.map((c) => (
+              <Chip key={c} active={category === c} onClick={() => setCategory(c)}>{c}</Chip>
+            ))}
+          </div>
+        )}
+        <Field label="အကြောင်းအရာ အကျဉ်း">
+          <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} placeholder="ဘာတွေ ပါဝင်လဲ" />
+        </Field>
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-ink/80">ပုံ</span>
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="ပုံရွေးရန်"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhoto(f); }} />
+          <div className="flex items-center gap-3">
+            {photo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={photo} alt="ရွေးထားသော ပုံ" className="h-20 w-20 rounded-2xl object-cover" />
+            ) : (
+              <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-pine-soft text-2xl text-pine" aria-hidden>◍</div>
+            )}
+            <div className="space-y-2">
+              <button type="button" onClick={() => fileRef.current?.click()}
+                className="min-h-[44px] rounded-full bg-pine-soft px-5 font-semibold text-pine-dark">
+                {photo ? "ပုံ ပြောင်းရန်" : "ပုံ တင်ရန်"}
+              </button>
+              {photo && (
+                <button type="button" onClick={() => setPhoto(undefined)}
+                  className="block min-h-[44px] rounded-full px-5 font-semibold text-red-700">ပုံ ဖယ်ရန်</button>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-medium">{isAvailable ? "ရောင်းနေသည်" : "ကုန်ပြီ"}</span>
+          <Toggle label="ရောင်း/ကုန်" on={isAvailable} onChange={setIsAvailable} />
+        </div>
+        {error && <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 font-medium text-red-700">{error}</p>}
+        <PrimaryBtn testId="item-save" onClick={submit}>{initial ? "ပြင်ထားတာ သိမ်းရန်" : "Menu တင်ရန်"}</PrimaryBtn>
+      </div>
+    </Sheet>
+  );
+}
+
+/* ------------------------------ Admin ------------------------------ */
+
+function Admin({ state, setState, showToast }: {
+  state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>; showToast: (m: string) => void;
+}) {
+  const [cityName, setCityName] = useState(state.cityName);
+  const [editingWard, setEditingWard] = useState<Ward | "new" | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  function tryDeleteWard(ward: Ward) {
+    const result = deleteWard(state, ward.id);
+    if (!result.ok) {
+      showToast(result.reason === "in-use"
+        ? `${ward.name} မှာ ဆိုင်တွေ ရှိနေလို့ ဖျက်လို့မရပါ`
+        : "နောက်ဆုံး ရပ်ကွက်ကို ဖျက်လို့မရပါ");
+      return;
+    }
+    setState((st) => st ? {
+      ...st,
+      wards: result.wards,
+      selectedWardId: st.selectedWardId === ward.id ? result.wards[0].id : st.selectedWardId,
+    } : st);
+    showToast(`${ward.name} ကို ဖျက်ပြီးပါပြီ`);
+  }
+
+  return (
+    <div className="rise space-y-5">
+      <div>
+        <h2 className="text-lg font-bold">စီမံခန့်ခွဲမှု</h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink/65">
+          မြို့နာမည်၊ ရပ်ကွက်၊ ပို့ဆောင်ခနဲ့ ပို့ဆောင်ချိန်ကို ဒီကနေ သတ်မှတ်လို့ရပါတယ်။
+        </p>
+      </div>
+
+      <section className="space-y-4 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5" aria-label="မြို့နာမည်">
+        <Field label="မြို့နာမည်">
+          <input data-testid="city-name" value={cityName} onChange={(e) => setCityName(e.target.value)} className={inputCls} placeholder="မြို့နာမည် ထည့်ပါ" />
+        </Field>
+        <PrimaryBtn testId="city-save" onClick={() => {
+          if (!cityName.trim()) { showToast("မြို့နာမည် ထည့်ပေးပါ"); return; }
+          setState((st) => (st ? { ...st, cityName: cityName.trim() } : st));
+          showToast("မြို့နာမည် သိမ်းပြီးပါပြီ");
+        }}>
+          မြို့နာမည် သိမ်းရန်
+        </PrimaryBtn>
+      </section>
+
+      <section aria-label="ရပ်ကွက်စာရင်း" className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-bold">ရပ်ကွက်များ ({state.wards.length})</h3>
+          <button type="button" data-testid="admin-add-ward" onClick={() => setEditingWard("new")}
+            className="min-h-[44px] rounded-full bg-pine px-5 font-semibold text-white">
+            + ရပ်ကွက် ထည့်ရန်
+          </button>
+        </div>
+        {state.wards.map((ward) => {
+          const shopCount = state.shops.filter((s) => s.wardId === ward.id).length;
+          return (
+            <article key={ward.id} className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h4 className="font-bold">{ward.name}{ward.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold">နမူနာ</span>}</h4>
+                  <p className="mt-1 text-sm text-ink/65">
+                    ပို့ဆောင်ခ {formatMMK(ward.deliveryFee)} · ပို့ဆောင်ချိန် {ward.deliveryMinutes} မိနစ် · ဆိုင် {shopCount} ဆိုင်
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setEditingWard(ward)}
+                  className="min-h-[44px] rounded-full bg-pine-soft font-semibold text-pine-dark">ပြင်ရန်</button>
+                <button type="button" data-testid={`ward-delete-${ward.id}`} onClick={() => tryDeleteWard(ward)}
+                  className="min-h-[44px] rounded-full bg-red-50 font-semibold text-red-700">ဖျက်ရန်</button>
+              </div>
+            </article>
+          );
+        })}
+      </section>
+
+      <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5">
+        <h3 className="font-bold">နမူနာ အချက်အလက်</h3>
+        <p className="mt-1 text-sm leading-relaxed text-ink/65">
+          အခုအဆင့်မှာ အချက်အလက်တွေက ဒီဖုန်း/စက်ထဲမှာပဲ သိမ်းထားပါတယ်။ နမူနာအတိုင်း ပြန်စချင်ရင် ပြန်လည်စတင်လို့ရပါတယ်။
+        </p>
+        <button type="button" onClick={() => setConfirmReset(true)}
+          className="mt-3 min-h-[48px] w-full rounded-2xl bg-black/5 font-semibold">
+          နမူနာအတိုင်း ပြန်စရန်
+        </button>
+      </section>
+
+      {editingWard && (
+        <WardFormSheet initial={editingWard === "new" ? null : editingWard}
+          onClose={() => setEditingWard(null)}
+          onSubmit={(ward) => {
+            setState((st) => (st ? { ...st, wards: upsertWard(st.wards, ward) } : st));
+            setEditingWard(null);
+            showToast(editingWard === "new" ? "ရပ်ကွက် အသစ် ထည့်ပြီးပါပြီ" : "ရပ်ကွက် ပြင်ပြီးပါပြီ");
+          }} />
+      )}
+
+      {confirmReset && (
+        <ConfirmDialog title="နမူနာအတိုင်း ပြန်စမလား?"
+          body="ထည့်ထားတဲ့ ဆိုင်၊ menu၊ ရပ်ကွက်တွေနဲ့ ခြင်းထဲက ပစ္စည်းတွေ ပျောက်ပြီး နမူနာအချက်အလက် ပြန်ပေါ်လာပါမယ်။"
+          confirmLabel="ပြန်စမယ်"
+          onCancel={() => setConfirmReset(false)}
+          onConfirm={() => { setConfirmReset(false); setState(resetState()); setCityName("မြို့အမည် မသတ်မှတ်ရသေး"); showToast("နမူနာအတိုင်း ပြန်စပြီးပါပြီ"); }} />
+      )}
+    </div>
+  );
+}
+
+function WardFormSheet({ initial, onClose, onSubmit }: {
+  initial: Ward | null; onClose: () => void; onSubmit: (w: Ward) => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [fee, setFee] = useState(initial ? String(initial.deliveryFee) : "");
+  const [minutes, setMinutes] = useState(initial ? String(initial.deliveryMinutes) : "");
+  const [error, setError] = useState("");
+
+  function submit() {
+    if (!name.trim()) { setError("ရပ်ကွက် နာမည် ထည့်ပေးပါ"); return; }
+    const feeNum = Number(fee);
+    const minNum = Number(minutes);
+    if (!Number.isFinite(feeNum) || feeNum < 0) { setError("ပို့ဆောင်ခကို မှန်အောင် ထည့်ပေးပါ"); return; }
+    if (!Number.isFinite(minNum) || minNum <= 0 || minNum > 240) { setError("ပို့ဆောင်ချိန်ကို ၁–၂၄၀ မိနစ်အတွင်း ထည့်ပေးပါ"); return; }
+    onSubmit({
+      id: initial?.id ?? uid("ward"), name: name.trim(),
+      deliveryFee: Math.round(feeNum), deliveryMinutes: Math.round(minNum), isDemo: initial?.isDemo,
+    });
+  }
+
+  return (
+    <Sheet title={initial ? "ရပ်ကွက် ပြင်ရန်" : "ရပ်ကွက် အသစ် ထည့်ရန်"} onClose={onClose}>
+      <div className="space-y-4">
+        <Field label="ရပ်ကွက် နာမည်">
+          <input data-testid="ward-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="ဥပမာ — ရပ်ကွက် (၁)" />
+        </Field>
+        <Field label="ပို့ဆောင်ခ (ကျပ်)">
+          <input data-testid="ward-fee" value={fee} onChange={(e) => setFee(e.target.value)} className={inputCls} inputMode="numeric" type="number" min={0} placeholder="1000" />
+        </Field>
+        <Field label="ပို့ဆောင်ချိန် (မိနစ်)">
+          <input data-testid="ward-minutes" value={minutes} onChange={(e) => setMinutes(e.target.value)} className={inputCls} inputMode="numeric" type="number" min={1} max={240} placeholder="20" />
+        </Field>
+        {error && <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 font-medium text-red-700">{error}</p>}
+        <PrimaryBtn testId="ward-save" onClick={submit}>{initial ? "ပြင်ထားတာ သိမ်းရန်" : "ရပ်ကွက် ထည့်ရန်"}</PrimaryBtn>
+      </div>
+    </Sheet>
+  );
+}
