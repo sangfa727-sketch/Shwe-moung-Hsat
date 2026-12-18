@@ -16,7 +16,7 @@ import { ensureShopCategories } from "./shop-categories";
  * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
  */
 const KEY = "shwe-moung-hsat-m1-v1";
-export const CURRENT_SCHEMA_VERSION = 9;
+export const CURRENT_SCHEMA_VERSION = 10;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
 export function migrateState(parsed: AppState): AppState {
@@ -106,6 +106,32 @@ export function migrateState(parsed: AppState): AppState {
   // shops already use, so nothing a customer could tap disappears.
   if (version < 9) {
     parsed.shopCategories = ensureShopCategories(parsed.shopCategories, parsed.shops);
+    parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
+  }
+  // Shared-category + owner-page migration (v10):
+  // 1) Menu-item categories join the one Admin-managed list, so an
+  //    owner's category is never disconnected from Admin/customer.
+  // 2) The shipped demo shops other than the first belonged to the demo
+  //    owner, so the owner page showed other shops' name buttons. They
+  //    now belong to their own labelled demo owners; the owner page
+  //    shows only the signed-in owner's shop(s). User-applied shops and
+  //    edited data are untouched (exact shipped demo ids only).
+  if (version < 10) {
+    parsed.shopCategories = ensureShopCategories(
+      parsed.shopCategories, parsed.shops, parsed.items,
+    );
+    const demoOwners: Record<string, { id: string; name: string }> = {
+      "shop-shan": { id: "owner-demo-shan", name: "နမူနာ ဆိုင်ရှင် (ရှမ်းဆိုင်)" },
+      "shop-grill": { id: "owner-demo-grill", name: "နမူနာ ဆိုင်ရှင် (အကင်ဆိုင်)" },
+      "shop-tea": { id: "owner-demo-tea", name: "နမူနာ ဆိုင်ရှင် (လက်ဖက်ရည်ဆိုင်)" },
+    };
+    for (const shop of parsed.shops) {
+      const demo = demoOwners[shop.id];
+      if (demo && shop.isDemo && shop.ownerId === DEMO_OWNER_ID) {
+        shop.ownerId = demo.id;
+        shop.ownerName = demo.name;
+      }
+    }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
   // Defensive defaults for partially-shaped stored data.

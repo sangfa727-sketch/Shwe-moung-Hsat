@@ -106,14 +106,17 @@ invisible to customers, not orderable — until admin approves it in
 §2.3. Rejection carries a reason the owner sees, with re-apply.
 The owner section only ever lists/manages **their own shops**
 (`shop.ownerId`); the switcher chips show pending/rejected state.
-Demo mode uses a labelled demo owner who owns the seed shops.
+Demo mode uses a labelled demo owner who owns **one** seed shop
+(ရွှေတောင်); the other seed shops belong to their own labelled demo
+owners, so the owner page shows only the owner's own shop info —
+never other shops' name buttons.
 Four tabs: **Order · Menu · အရောင်း (Sales) · Setting**.
 
 ### 1.0 Owner header (always visible above the tabs)
 
 | Element | Behaviour / data |
 |---|---|
-| Shop switcher chips | Own shops only, always shown. Switching re-scopes every tab. Pending/rejected suffix on the chip. “+ ဆိုင်ဖွင့်ရန် လျှောက်ထားရန်” opens the application form (Setting tab); submitting creates a **pending** shop, not a live one. |
+| Shop switcher chips | Shown **only when the owner owns more than one shop**, labelled “ကိုယ့်ဆိုင်ခွဲများ” (own branches). One shop = no name chips, just that shop's info. Switching re-scopes every tab. Pending/rejected suffix on the chip. “+ ဆိုင်ခွဲအသစ် ဖွင့်ရန် လျှောက်ထားရန်” opens the application form (Setting tab); submitting creates a **pending** shop, not a live one. |
 | Cover thumb / art initial | `shop.coverPhotoDataUrl` if set, else category art + first letter. Dimmed when effectively closed. |
 | Shop name + နမူနာ badge | `shop.name`, `shop.isDemo`. |
 | Meta line | `shop.category · ward.name · openTime–closeTime` (hours only when set). |
@@ -175,26 +178,27 @@ empty groups hidden, count badge per group:
 
 - Header: `Menu (N မျိုး · ကုန်နေ M)` + **+ အစားအစာ ထည့်ရန်**.
 - **Search** own menu (name/description/category) + **category filter
-  chips** (အားလုံး + categories in owner order) + **⚙ အမျိုးအစား စီမံရန်**.
+  chips** (အားလုံး + this shop's categories in shared-list order) +
+  **အမျိုးအစားများ** sheet.
 - **Bulk actions** (confirm dialog, shop-wide): အားလုံး ကုန်ပြီ မှတ်ရန် /
   အားလုံး ပြန်ရောင်းရန် → sets `isAvailable` on every item of the shop.
-- Items **grouped by category** in owner category order (popular first
+- Items **grouped by category** in shared-list order (popular first
   within a group) when unfiltered; flat list when searching/filtering.
 - **Item row:** photo or category art, name (+ ★ လူကြိုက်များ badge),
   category · price · option count, ရောင်းနေသည်/ကုန်ပြီ, availability
   **toggle** (immediate + toast), actions **ပြင်ရန် / မိတ္တူ / ဖျက်ရန်**
   (44px targets). Duplicate creates “name (မိတ္တူ)”, copies options/prices,
   never demo-flagged. Delete asks confirm; past orders keep their snapshot.
-- **Category manager sheet:** each category with item count, **↑ ↓ reorder**
-  (this order is the customer menu order), **rename** (updates saved order
-  + every item using it), **delete guarded** — a category still holding
-  items cannot be deleted (toast explains; move/delete items first),
-  **add** new (empty categories persist so items can be added into them).
-  Duplicate/empty names rejected with Burmese toasts.
+- **Category sheet (shared list):** the one Admin/customer category
+  list with this shop's item count per category. Owner may **add** a
+  new category — it joins the Admin list immediately. Rename, delete,
+  icon, colour and photo are Admin-only (§2.3b), so one owner cannot
+  rewrite another shop's categories.
 - **Item add/edit sheet fields:**
   - name (required), price MMK (required, > 0)
-  - category (free text + existing-category chips; a new name is appended
-    to the shop's category order on save)
+  - category (shared-list chips + free text; a new name joins the
+    shared Admin category list in the same save and appears as a
+    customer circle; “အားလုံး” is reserved)
   - description
   - **options editor:** rows of option name + **price delta** (+ကျပ်,
     ≥ 0, max 8, duplicates rejected). Customer picks one option; the delta
@@ -346,14 +350,31 @@ glass header/nav only; every control performs on-device.
 
 ### 2.3b Shop categories (အမျိုးအစား)
 - Admin CRUD for the shop category list (`shopCategories`: name,
-  icon key, colour key) with live preview; this one list drives the
-  customer category circles and the category chips in owner
-  application / owner settings / admin shop forms.
-- Rename rewrites every shop using the old name. Delete moves its
-  shops to the fallback category (“အခြား” when present, else the
-  first remaining) with a confirm naming the count — shops are never
-  orphaned; the last remaining category cannot be deleted. Duplicate
-  names and the reserved “အားလုံး” are rejected.
+  icon key, colour key, optional uploaded `photoDataUrl`) with live
+  preview; 24 filled food icons are selectable, or the admin can
+  upload a photo (centre-cropped square on-device) that fills the
+  category circle instead — removing the photo returns to the icon.
+  This **one list** drives the customer category circles, shop
+  category chips (owner application / owner settings / admin shop
+  forms) **and owner menu-item categories**. An owner creating a
+  category while adding a menu item (or in the owner category sheet)
+  adds it to this list immediately; Admin then manages its
+  icon/colour/photo/rename/delete. Legacy menu-item categories join
+  the list on migration (schema v10) — there is no disconnected
+  per-shop category list. Customer circle filtering matches a shop
+  whose shop category **or any menu item's category** equals the
+  tapped circle.
+- Rename rewrites every shop **and menu item** using the old name.
+  Delete moves its shops and menu items to the fallback category
+  (“အခြား” when present, else the first remaining) with a confirm
+  naming both counts — nothing is orphaned; the last remaining
+  category cannot be deleted. Duplicate names and the reserved
+  “အားလုံး” are rejected.
+- App entry must show the latest deployed UI without a manual refresh:
+  `public/sw.js` is network-first (`no-store`) for the HTML shell,
+  cache-first only for hashed `/_next/static/` assets, activates via
+  skipWaiting/clients.claim, and registration checks for updates on
+  entry/foreground/online. Demo data in localStorage is untouched.
 
 ### 2.4 Riders
 - **Assign board** on top: ready-unassigned orders with one-tap rider

@@ -91,7 +91,7 @@ describe("shop registration: owner applies, admin approves", () => {
     legacy.currentOwnerName = undefined;
     legacy.shops = legacy.shops.map((s) => ({ ...s, ownerId: undefined, approvalStatus: undefined }));
     const migrated = migrateState(legacy);
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(10);
     expect(migrated.currentOwnerId).toBe(DEMO_OWNER_ID);
     expect(migrated.shops.every((s) => s.ownerId === DEMO_OWNER_ID && s.approvalStatus === "approved")).toBe(true);
   });

@@ -185,7 +185,17 @@ export function EmptyState({ title, body }: { title: string; body: string }) {
  *  artwork on a soft tinted circle (customer row), never thin scribble
  *  line icons. `icon` is an admin-chosen key; without one we guess
  *  from the category name so legacy shops still look right. */
-export function CategoryIcon({ category, icon, size = 34 }: { category?: string; icon?: string; size?: number }) {
+export function CategoryIcon({ category, icon, photoDataUrl, size = 34 }: {
+  category?: string; icon?: string; photoDataUrl?: string; size?: number;
+}) {
+  if (photoDataUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={photoDataUrl} alt="" aria-hidden width={size} height={size}
+        className="rounded-full object-cover shadow-inner ring-1 ring-black/10"
+        style={{ width: size, height: size }} />
+    );
+  }
   const key = icon ?? iconForCategoryName(category ?? "");
   const common = { width: size, height: size, viewBox: "0 0 48 48", "aria-hidden": true } as const;
   switch (key) {
@@ -271,6 +281,203 @@ export function CategoryIcon({ category, icon, size = 34 }: { category?: string;
           <circle cx="21" cy="30" r="2" fill="#fbe3a1" /><circle cx="27" cy="35" r="1.6" fill="#fbe3a1" />
           <circle cx="25" cy="26.5" r="1.3" fill="#fff3d6" />
           <path d="M14 15h20l-.4 4.4H14.4Z" fill="#fffdf6" opacity="0.75" />
+        </svg>
+      );
+    case "coffee":
+      return (
+        <svg {...common}>
+          <ellipse cx="23" cy="41.5" rx="14" ry="2.8" fill="rgba(90,52,20,0.20)" />
+          <path d="M17 12c-1.8-2.2 1.8-3.4 0-5.6M25 12c-1.8-2.2 1.8-3.4 0-5.6" fill="none" stroke="#b07a45" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M9 18h25v8c0 6.6-4.8 11-12.5 11S9 32.6 9 26Z" fill="#fffdf6" />
+          <path d="M9 18h25v5H9Z" fill="#6f421f" />
+          <ellipse cx="21.5" cy="20.5" rx="8" ry="2" fill="#a9713d" />
+          <path d="M34 20.5h2.4a5.2 5.2 0 0 1 0 10.4H34" fill="none" stroke="#6f421f" strokeWidth="3" />
+          <ellipse cx="21.5" cy="40.2" rx="13" ry="2.6" fill="#d9b98c" />
+        </svg>
+      );
+    case "pizza":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="42" rx="13" ry="2.5" fill="rgba(163,77,12,0.20)" />
+          <path d="M8 13c10-4.4 22-4.4 32 0L24 42Z" fill="#f5c04e" />
+          <path d="M8 13c10-4.4 22-4.4 32 0l-2.2 5.2c-8.8-3.6-18.8-3.6-27.6 0Z" fill="#c46a10" />
+          <circle cx="19" cy="20" r="3.6" fill="#c0392b" /><circle cx="29" cy="24" r="3.4" fill="#c0392b" />
+          <circle cx="23.5" cy="31" r="3" fill="#c0392b" />
+          <circle cx="27" cy="17.5" r="2" fill="#2e8b57" /><circle cx="17" cy="27" r="2" fill="#2e8b57" />
+          <path d="M15 17c3 2 5 5 6 9M33 17c-2.6 2.4-4.4 5.6-5.4 9.4" fill="none" stroke="#fbe3a1" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      );
+    case "burger":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="14" ry="2.7" fill="rgba(138,74,8,0.20)" />
+          <path d="M9 21c1.2-7.4 7.2-12 15-12s13.8 4.6 15 12Z" fill="#eda92e" />
+          <circle cx="18" cy="15" r="1.4" fill="#fff3d6" /><circle cx="25" cy="12.8" r="1.4" fill="#fff3d6" /><circle cx="31" cy="16" r="1.4" fill="#fff3d6" />
+          <path d="M8 23c3-2.6 5.4 1.8 8.4 0s5.4 1.8 8.4 0 5.4 1.8 8.4 0 4 1.2 6.8-.4l-1.6 5H10Z" fill="#57a773" />
+          <rect x="9" y="27.5" width="30" height="5" rx="2.5" fill="#8a4a08" />
+          <path d="M10 32.5h28l-3.4 4.6H18l-2.4 3.2-2.8-3.2H13Z" fill="#f5be3c" />
+          <path d="M10 37h28c-.8 2.8-3.4 4.4-7 4.4H17c-3.6 0-6.2-1.6-7-4.4Z" fill="#d98e1a" />
+        </svg>
+      );
+    case "sushi":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="14" ry="2.7" fill="rgba(12,74,72,0.20)" />
+          <rect x="7" y="34" width="34" height="5" rx="2.5" fill="#0c4a48" />
+          <g>
+            <rect x="10" y="20" width="13" height="14" rx="4" fill="#173f3d" />
+            <rect x="12.4" y="22.4" width="8.2" height="9.2" rx="3" fill="#fffdf6" />
+            <circle cx="16.5" cy="27" r="3" fill="#f08a4b" /><circle cx="16.5" cy="27" r="1.4" fill="#c0392b" />
+          </g>
+          <g>
+            <rect x="25" y="20" width="13" height="14" rx="4" fill="#173f3d" />
+            <rect x="27.4" y="22.4" width="8.2" height="9.2" rx="3" fill="#fffdf6" />
+            <circle cx="31.5" cy="27" r="3" fill="#57a773" /><circle cx="31.5" cy="27" r="1.4" fill="#f5be3c" />
+          </g>
+          <path d="M15 17c2.4-3.4 6-5 10-4.6-1 3.6-3.4 6-7 7.2Z" fill="#f6a15c" />
+          <path d="M27 15.4c3.4-2.4 7.2-2.8 10.6-1.2-1.8 3.2-4.8 5-8.6 5.4Z" fill="#e8873a" />
+        </svg>
+      );
+    case "salad":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="13" ry="2.6" fill="rgba(61,107,30,0.20)" />
+          <path d="M14 22c-4.8-1.4-7-6-5.4-11 5 .4 8.4 3.8 9.4 8.8Z" fill="#57a773" />
+          <path d="M24 20c-2-5.4.8-10.6 6-13 1.8 5.2-.4 10.4-4.8 13Z" fill="#2e8b57" />
+          <path d="M33 22c1.2-4.8 5.2-7.6 10-7.6-.2 5-3.2 8.8-8 10Z" fill="#7fbf6a" />
+          <path d="M8 24h32c-.9 9.2-7.2 15-16 15S8.9 33.2 8 24Z" fill="#0f5e5c" />
+          <ellipse cx="24" cy="24" rx="16" ry="3.4" fill="#d9ecc8" />
+          <circle cx="17" cy="23.4" r="3" fill="#c0392b" /><circle cx="27" cy="22.8" r="3.2" fill="#f08a4b" />
+          <circle cx="32.5" cy="24.2" r="2.2" fill="#f5be3c" /><circle cx="22" cy="25" r="2" fill="#fffdf6" />
+          <rect x="17" y="38.8" width="14" height="2.8" rx="1.4" fill="#0c4a48" />
+        </svg>
+      );
+    case "bakery":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="14" ry="2.7" fill="rgba(163,77,12,0.20)" />
+          <path d="M10 35c-3.8-7.8 1.8-17.4 11-20.4 8-2.6 16.6 1.4 19 9.4 1.8 6-1.4 11-7.4 11Z" fill="#e8a34c" />
+          <path d="M14 31c-1.6-6.4 2.8-12.8 9.6-14.6 6-1.6 12 1.6 13.8 7.4" fill="none" stroke="#fbe3a1" strokeWidth="3" strokeLinecap="round" />
+          <path d="M19 35.4c-.6-6.8 3.4-13 9.6-15.4M28 35.4c.8-6.2 4.6-11 10-13" fill="none" stroke="#c46a10" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="18" cy="24" r="1.5" fill="#fff3d6" /><circle cx="27" cy="20" r="1.5" fill="#fff3d6" /><circle cx="33" cy="27" r="1.5" fill="#fff3d6" />
+        </svg>
+      );
+    case "fruit":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="42" rx="13" ry="2.5" fill="rgba(156,43,62,0.18)" />
+          <path d="M24 15c1-4.4 4.2-7.2 9-8-.4 4.8-3.2 8-8 9Z" fill="#2e8b57" />
+          <path d="M24 16c.2-3 1.2-5.4 3-7.4" fill="none" stroke="#8a5a2b" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M24 17c-2.8-3-8.4-3.4-12 .2-4.4 4.4-3.4 12.4 1.4 18.2 3.2 3.8 7.4 5.4 10.6 3.4 3.2 2 7.4.4 10.6-3.4 4.8-5.8 5.8-13.8 1.4-18.2-3.6-3.6-9.2-3.2-12-.2Z" fill="#d94f5c" />
+          <ellipse cx="17" cy="25" rx="3.2" ry="5" fill="#f2a49b" opacity="0.75" transform="rotate(-18 17 25)" />
+        </svg>
+      );
+    case "seafood":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="14" ry="2.7" fill="rgba(29,90,134,0.20)" />
+          <path d="M7 27c5.8-7.4 13.4-11 21.6-10.2 5 .5 9.4 3 12.4 7-3 4.4-7.4 7.2-12.6 7.8C20.2 32.4 12.8 31.4 7 27Z" fill="#5b93ad" />
+          <path d="M8 27l-3.4-7.6c4.8.8 8.6 3.4 10.8 7.6-2.2 4.2-6 6.8-10.8 7.6Z" fill="#40708c" />
+          <path d="M20 19.4c3.4 3.4 5 8.4 4.6 13.8M28 18.8c3 3.8 4.2 8.8 3.6 14" fill="none" stroke="#cfe8f5" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="35" cy="23.6" r="2" fill="#173f3d" />
+          <path d="M14 36c4.4 2.2 9.8 2.2 15 0M12 39.4c6.4 2.8 14.8 2.8 22 0" fill="none" stroke="#17807a" strokeWidth="2.8" strokeLinecap="round" />
+        </svg>
+      );
+    case "chicken":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="42" rx="13" ry="2.5" fill="rgba(163,77,12,0.20)" />
+          <path d="M31 8c6.8 2.2 10.6 8.8 9.4 16.2C39.2 32 32.8 37.4 25 37.4c-8.4 0-14.6-5.8-15-13.4C9.6 15.8 15.4 9.4 23 8.8c2.8-.2 5.6-.2 8-.8Z" fill="#d97b2f" />
+          <circle cx="20" cy="19" r="4.4" fill="#eda92e" /><circle cx="30" cy="16" r="3.6" fill="#f5be3c" />
+          <circle cx="28" cy="27" r="4.8" fill="#c46a10" /><circle cx="17" cy="29" r="3.4" fill="#b85c1e" />
+          <path d="M15 36l-4.6 4.8M10.4 40.8a3.2 3.2 0 1 1 4.4 4.4 3.2 3.2 0 0 1-4.4-4.4Z" fill="#fffdf6" stroke="#e3d3ae" strokeWidth="1.6" />
+        </svg>
+      );
+    case "soup":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="13" ry="2.6" fill="rgba(163,77,12,0.20)" />
+          <path d="M17 13c-1.8-2.2 1.8-3.4 0-5.6M25 13c-1.8-2.2 1.8-3.4 0-5.6M33 13c-1.8-2.2 1.8-3.4 0-5.6" fill="none" stroke="#e8873a" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M8 23h32c-.9 9.2-7.2 15-16 15S8.9 32.2 8 23Z" fill="#c46a10" />
+          <ellipse cx="24" cy="23" rx="16" ry="3.6" fill="#f0a832" />
+          <circle cx="17" cy="22.6" r="2.6" fill="#2e8b57" /><circle cx="27" cy="22" r="3" fill="#c0392b" />
+          <circle cx="32" cy="23.4" r="2" fill="#fbe3a1" />
+          <path d="M34 14l7-6" stroke="#8a5a2b" strokeWidth="3" strokeLinecap="round" />
+          <ellipse cx="33" cy="16" rx="4" ry="2.6" fill="#d9b98c" transform="rotate(-38 33 16)" />
+          <rect x="17" y="38" width="14" height="2.8" rx="1.4" fill="#8a4a08" />
+        </svg>
+      );
+    case "curry":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="14" ry="2.7" fill="rgba(156,43,62,0.18)" />
+          <path d="M7 25h34c-.8 8.8-6.8 14.6-17 14.6S7.8 33.8 7 25Z" fill="#9c2b3e" />
+          <ellipse cx="24" cy="25" rx="17" ry="3.8" fill="#e8873a" />
+          <path d="M13 24.4c3.4-2.6 7 1.6 10.6 0s7 1.6 10.4 0" fill="none" stroke="#fbe3a1" strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="18" cy="23.4" r="3" fill="#c0392b" /><circle cx="29" cy="23" r="2.6" fill="#2e8b57" />
+          <path d="M20 17c-1.6-2 1.6-3.2 0-5.2M28 17c-1.6-2 1.6-3.2 0-5.2" fill="none" stroke="#e8873a" strokeWidth="2.5" strokeLinecap="round" />
+          <rect x="16" y="39.4" width="16" height="2.8" rx="1.4" fill="#6e1f2d" />
+        </svg>
+      );
+    case "sandwich":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="14" ry="2.7" fill="rgba(138,74,8,0.20)" />
+          <path d="M8 17c10.6-4.8 21.4-4.8 32 0l-3 6H11Z" fill="#f0c46c" />
+          <path d="M9 24c3.4-2.8 6 1.8 9.4 0s6 1.8 9.4 0 6 1.8 9.4 0l-1.8 5H11Z" fill="#57a773" />
+          <rect x="10" y="28.6" width="28" height="4.6" rx="2.3" fill="#c0392b" />
+          <path d="M10 33.4h28l-4 4.8H20l-2.6 3-2.8-3H13Z" fill="#f5be3c" />
+          <path d="M11 38.4h26c-.8 2.2-3 3.4-6.2 3.4H17.2c-3.2 0-5.4-1.2-6.2-3.4Z" fill="#d98e1a" />
+        </svg>
+      );
+    case "icecream":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="43" rx="11" ry="2.3" fill="rgba(156,43,62,0.18)" />
+          <path d="M15 23h18l-7.4 19a2 2 0 0 1-3.2 0Z" fill="#d9a05b" />
+          <path d="M17.5 27l9 8M30.5 27l-9 8M19.6 34l6.8 5M28.4 34l-6.8 5" stroke="#b07a45" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="17" cy="19" r="7" fill="#f3b8c6" /><circle cx="31" cy="19" r="7" fill="#fff3f6" />
+          <circle cx="24" cy="13.5" r="7.5" fill="#f8d7dc" />
+          <circle cx="24" cy="7.5" r="3.2" fill="#c0392b" />
+          <circle cx="20" cy="15" r="1.5" fill="#fffdf6" /><circle cx="29" cy="17" r="1.4" fill="#f2a49b" />
+        </svg>
+      );
+    case "hotpot":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="42.5" rx="14" ry="2.6" fill="rgba(156,43,62,0.20)" />
+          <path d="M16 12c-1.8-2.2 1.8-3.4 0-5.6M24 12c-1.8-2.2 1.8-3.4 0-5.6M32 12c-1.8-2.2 1.8-3.4 0-5.6" fill="none" stroke="#e8873a" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M7 22h34l-2.4 12.4A6 6 0 0 1 32.8 39H15.2a6 6 0 0 1-5.8-4.6Z" fill="#173f3d" />
+          <ellipse cx="24" cy="22" rx="17" ry="4" fill="#c0392b" />
+          <path d="M24 18.2v7.6" stroke="#fbe3a1" strokeWidth="3" />
+          <circle cx="16" cy="21.6" r="2.8" fill="#f08a4b" /><circle cx="32" cy="21.6" r="2.8" fill="#57a773" />
+          <circle cx="20" cy="23.4" r="1.8" fill="#fbe3a1" /><circle cx="29" cy="23.4" r="1.8" fill="#fffdf6" />
+          <path d="M14 40h20" stroke="#e8873a" strokeWidth="3.4" strokeLinecap="round" />
+        </svg>
+      );
+    case "egg":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41.5" rx="14" ry="2.7" fill="rgba(217,142,26,0.20)" />
+          <circle cx="24" cy="25" r="14" fill="#fff9ee" />
+          <circle cx="24" cy="25" r="14" fill="none" stroke="#d98e1a" strokeWidth="2.4" />
+          <path d="M15 23c-2.4-4.8 2-9.6 7.4-9.8 4.8-.2 8.8 3 9.8 7.6.8 4-1.8 7.8-5.8 8.8-4.6 1.2-9.4-1.6-11.4-6.6Z" fill="#fffdf6" />
+          <circle cx="24" cy="22.5" r="5.6" fill="#f5a623" />
+          <circle cx="22" cy="20.5" r="1.8" fill="#fbe3a1" />
+          <path d="M13 33c3.4 2.2 7.2 3.2 11 3.2s7.6-1 11-3.2" fill="none" stroke="#57a773" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      );
+    case "juice":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="42.5" rx="11" ry="2.4" fill="rgba(232,135,58,0.22)" />
+          <path d="M30 5l-5 13" stroke="#c0392b" strokeWidth="3.4" strokeLinecap="round" />
+          <path d="M14 15h20l-2.2 24a3 3 0 0 1-3 2.7h-9.6a3 3 0 0 1-3-2.7Z" fill="#ffe9c9" />
+          <path d="M15.3 22h17.4l-1.5 17a3 3 0 0 1-3 2.7h-8.4a3 3 0 0 1-3-2.7Z" fill="#f08a2e" />
+          <circle cx="35" cy="17" r="6" fill="#f5a623" />
+          <circle cx="35" cy="17" r="4.2" fill="#fbe3a1" />
+          <path d="M35 12.8v8.4M30.8 17h8.4M32 14l6 6M38 14l-6 6" stroke="#e8873a" strokeWidth="1.6" />
+          <circle cx="21" cy="31" r="2" fill="#fbe3a1" /><circle cx="27" cy="36" r="1.6" fill="#fbe3a1" />
         </svg>
       );
     default:

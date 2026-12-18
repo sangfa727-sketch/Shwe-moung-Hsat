@@ -21,7 +21,8 @@ import { CategoryIcon, Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet
 import {
   CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, addShopCategory, categoryColor,
   categoryDeleteFallback, deleteShopCategory, ensureShopCategories,
-  shopCountForCategory, updateShopCategory, type CategoryDraft, type CategoryIconKey,
+  itemCountForCategory, shopCountForCategory, updateShopCategory,
+  type CategoryDraft, type CategoryIconKey,
 } from "@/lib/shop-categories";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
@@ -467,46 +468,85 @@ function AdminShops({ state, setState, showToast, now }: {
 /** Admin-managed shop categories: add / edit / delete with icon +
  *  colour. Customer category row and shop forms read this same list.
  *  Deleting moves its shops to the fallback category (never orphan). */
+
+/** Centre-crop an uploaded category photo to a small square data URL,
+ *  so it fills the customer category circle and localStorage stays light. */
+async function categoryPhotoToDataUrl(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("bad image"));
+      img.src = url;
+    });
+    const side = Math.min(img.width, img.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("canvas unavailable");
+    ctx.drawImage(
+      img,
+      (img.width - side) / 2, (img.height - side) / 2, side, side,
+      0, 0, 256, 256,
+    );
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function AdminCategories({ state, setState, showToast }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
 }) {
-  const categories = ensureShopCategories(state.shopCategories, state.shops);
+  const categories = ensureShopCategories(state.shopCategories, state.shops, state.items);
   const [editing, setEditing] = useState<ShopCategory | "new" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ShopCategory | null>(null);
   const fallback = deleteTarget ? categoryDeleteFallback(categories, deleteTarget.id) : null;
   const deleteCount = deleteTarget ? shopCountForCategory(state.shops, deleteTarget.name) : 0;
+  const deleteItemCount = deleteTarget ? itemCountForCategory(state.items, deleteTarget.name) : 0;
 
-  function apply(next: { categories: ShopCategory[]; shops: Shop[] }, msg: string) {
-    setState((st) => (st ? { ...st, shopCategories: next.categories, shops: next.shops } : st));
+  function apply(
+    next: { categories: ShopCategory[]; shops: Shop[]; items?: AppState["items"] },
+    msg: string,
+  ) {
+    setState((st) => (st ? {
+      ...st,
+      shopCategories: next.categories,
+      shops: next.shops,
+      items: next.items ?? st.items,
+    } : st));
     showToast(msg);
   }
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-extrabold">ဆိုင်အမျိုးအစားများ ({categories.length})</h3>
+        <h3 className="font-extrabold">အမျိုးအစားများ ({categories.length})</h3>
         <button type="button" data-testid="admin-add-category" onClick={() => setEditing("new")}
           className="primary-grad min-h-[44px] rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.97]">
           + အမျိုးအစား ထည့်ရန်
         </button>
       </div>
       <p className="text-[13px] leading-relaxed text-ink/60">
-        ဒီစာရင်းက Customer ဆိုင်စာရင်း အပေါ်က အမျိုးအစား စက်ဝိုင်းတွေနဲ့
-        ဆိုင်ရှင် လျှောက်ထား/ပြင်ရာမှာ ရွေးရတဲ့ အမျိုးအစားတွေပါ။
+        ဒီစာရင်းတစ်ခုတည်းကို Customer စက်ဝိုင်း၊ ဆိုင်အမျိုးအစားနဲ့
+        ဆိုင်ရှင် menu အမျိုးအစားအားလုံး သုံးပါတယ်။ ဆိုင်ရှင် အသစ်ထည့်ရင်လည်း ဒီထဲ တန်းရောက်ပါတယ်။
       </p>
 
       {categories.map((cat) => {
         const col = categoryColor(cat.color);
         const count = shopCountForCategory(state.shops, cat.name);
+        const itemCount = itemCountForCategory(state.items, cat.name);
         return (
           <article key={cat.id} className="card-premium flex items-center gap-3 rounded-[16px] p-3" data-testid={`admin-category-${cat.id}`}>
-            <span className="cat-circle flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full"
+            <span className="cat-circle flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-full"
               style={{ background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)` }} aria-hidden>
-              <CategoryIcon category={cat.name} icon={cat.icon} size={36} />
+              <CategoryIcon category={cat.name} icon={cat.icon} photoDataUrl={cat.photoDataUrl} size={cat.photoDataUrl ? 52 : 36} />
             </span>
             <div className="min-w-0 flex-1">
               <h4 className="truncate font-extrabold leading-normal">{cat.name}</h4>
-              <p className="text-[13px] font-semibold text-ink/55">ဆိုင် {count} ဆိုင်</p>
+              <p className="text-[13px] font-semibold text-ink/55">ဆိုင် {count} ဆိုင် · menu {itemCount} မျိုး</p>
             </div>
             <button type="button" data-testid={`admin-category-edit-${cat.id}`} onClick={() => setEditing(cat)}
               className="min-h-[44px] shrink-0 rounded-full bg-white px-4 text-sm font-extrabold text-teal ring-1 ring-primary/35 active:scale-[0.98]">
@@ -535,7 +575,7 @@ function AdminCategories({ state, setState, showToast }: {
                 if (!r.ok) { showToast(r.error); return false; }
                 apply({ categories: r.categories, shops: state.shops }, `“${draft.name.trim()}” အမျိုးအစား ထည့်ပြီးပါပြီ`);
               } else {
-                const r = updateShopCategory(categories, state.shops, editing.id, draft);
+                const r = updateShopCategory(categories, state.shops, editing.id, draft, state.items);
                 if (!r.ok) { showToast(r.error); return false; }
                 apply(r, `“${draft.name.trim()}” ပြင်ပြီးပါပြီ`);
               }
@@ -547,15 +587,15 @@ function AdminCategories({ state, setState, showToast }: {
 
       {deleteTarget && fallback && (
         <ConfirmDialog title="အမျိုးအစား ဖျက်မလား?"
-          body={deleteCount > 0
-            ? `“${deleteTarget.name}” ကို ဖျက်လိုက်ရင် အဲဒီအမျိုးအစားက ဆိုင် ${deleteCount} ဆိုင်ကို “${fallback.name}” ထဲ ရွှေ့ပေးပါမယ်။ ဆိုင်တွေ မပျောက်ပါ။`
-            : `“${deleteTarget.name}” အမျိုးအစားကို ဖျက်ပါမယ်။ ဒီအမျိုးအစားမှာ ဆိုင် မရှိပါ။`}
+          body={deleteCount + deleteItemCount > 0
+            ? `“${deleteTarget.name}” ကို ဖျက်လိုက်ရင် ဆိုင် ${deleteCount} ဆိုင်နဲ့ menu ${deleteItemCount} မျိုးကို “${fallback.name}” ထဲ ရွှေ့ပေးပါမယ်။ ဘာမှ မပျောက်ပါ။`
+            : `“${deleteTarget.name}” အမျိုးအစားကို ဖျက်ပါမယ်။ ဒီအမျိုးအစားမှာ ဆိုင်/menu မရှိပါ။`}
           confirmLabel="ဖျက်မယ်" onCancel={() => setDeleteTarget(null)}
           onConfirm={() => {
-            const r = deleteShopCategory(categories, state.shops, deleteTarget.id);
+            const r = deleteShopCategory(categories, state.shops, deleteTarget.id, state.items);
             if (!r.ok) { showToast(r.error); setDeleteTarget(null); return; }
-            apply(r, r.movedCount > 0
-              ? `“${deleteTarget.name}” ဖျက်ပြီး ဆိုင် ${r.movedCount} ဆိုင်ကို “${r.movedTo}” ထဲ ရွှေ့ပြီးပါပြီ`
+            apply(r, r.movedCount + r.movedItemCount > 0
+              ? `“${deleteTarget.name}” ဖျက်ပြီး ဆိုင် ${r.movedCount} ဆိုင်၊ menu ${r.movedItemCount} မျိုးကို “${r.movedTo}” ထဲ ရွှေ့ပြီးပါပြီ`
               : `“${deleteTarget.name}” ဖျက်ပြီးပါပြီ`);
             setDeleteTarget(null);
           }} />
@@ -572,21 +612,38 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
   const [name, setName] = useState(initial?.name ?? "");
   const [icon, setIcon] = useState<CategoryIconKey>((initial?.icon as CategoryIconKey) ?? "bowl");
   const [color, setColor] = useState(initial?.color ?? "turmeric");
+  const [photoDataUrl, setPhotoDataUrl] = useState(initial?.photoDataUrl ?? "");
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState("");
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  async function pickPhoto(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { setError("ဓာတ်ပုံဖိုင်ပဲ ရွေးပေးပါ"); return; }
+    setPhotoBusy(true);
+    try {
+      setPhotoDataUrl(await categoryPhotoToDataUrl(file));
+      setError("");
+    } catch {
+      setError("ပုံ ဖတ်လို့မရပါ — တခြားပုံ ရွေးပေးပါ");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
   const col = categoryColor(color);
 
   function submit() {
     if (!name.trim()) { setError("အမျိုးအစား နာမည် ထည့်ပေးပါ"); return; }
-    if (onSubmit({ name, icon, color })) setError("");
+    if (onSubmit({ name, icon, color, photoDataUrl: photoDataUrl || undefined })) setError("");
     else setError("သိမ်းလို့မရပါ — နာမည် ထပ်နေလား စစ်ပေးပါ");
   }
 
   return (
     <div className="space-y-3.5">
       <div className="flex items-center gap-3">
-        <span className="cat-circle flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-full"
+        <span className="cat-circle flex h-[60px] w-[60px] shrink-0 items-center justify-center overflow-hidden rounded-full"
           style={{ background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)` }} aria-hidden>
-          <CategoryIcon category={name} icon={icon} size={42} />
+          <CategoryIcon category={name} icon={icon} photoDataUrl={photoDataUrl || undefined} size={photoDataUrl ? 60 : 42} />
         </span>
         <div className="min-w-0">
           <p className="truncate text-[15px] font-extrabold leading-normal">{name.trim() || "အမျိုးအစား နာမည်"}</p>
@@ -597,6 +654,30 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
         <input data-testid="category-name" value={name} onChange={(e) => setName(e.target.value)}
           className={inputCls} placeholder="ဥပမာ — ပင်လယ်စာ" />
       </Field>
+
+      <div>
+        <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">အဝိုင်းထဲ ထည့်မယ့် ဓာတ်ပုံ (မထည့်လည်းရ)</span>
+        <input ref={photoInputRef} data-testid="category-photo-input" type="file" accept="image/*" className="hidden"
+          onChange={(e) => { void pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+        <div className="flex flex-wrap gap-2">
+          <button type="button" data-testid="category-photo-upload" disabled={photoBusy}
+            onClick={() => photoInputRef.current?.click()}
+            className="min-h-[46px] rounded-full bg-teal px-4 text-sm font-extrabold text-primary-pale shadow transition active:scale-[0.98] disabled:opacity-50">
+            {photoBusy ? "ပုံ ပြင်နေပါသည်…" : photoDataUrl ? "ဓာတ်ပုံ ပြောင်းရန်" : "ဓာတ်ပုံ ရွေးရန်"}
+          </button>
+          {photoDataUrl && (
+            <button type="button" data-testid="category-photo-remove" disabled={photoBusy}
+              onClick={() => setPhotoDataUrl("")}
+              className="min-h-[46px] rounded-full bg-white px-4 text-sm font-extrabold text-danger ring-1 ring-danger/25 transition active:scale-[0.98] disabled:opacity-50">
+              ပုံ ဖယ်ပြီး ပုံသင်္ကေတ သုံးရန်
+            </button>
+          )}
+        </div>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-ink/55">
+          ဓာတ်ပုံ ထည့်ထားရင် အဝိုင်းထဲမှာ ပုံ ပေါ်ပါမယ်။ ပုံ ဖယ်လိုက်ရင် အောက်က ပုံသင်္ကေတ ပြန်ပေါ်ပါမယ်။
+        </p>
+      </div>
+
       <div>
         <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">ပုံသင်္ကေတ</span>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="ပုံသင်္ကေတ ရွေးရန်">
