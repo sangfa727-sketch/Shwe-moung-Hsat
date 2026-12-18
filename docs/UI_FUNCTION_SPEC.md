@@ -552,8 +552,14 @@ completed functions only. No fake promo/discount/rating/calories.
   by the next toast. Taps pass through to cards beneath.
 - Floating bars (cart bar, bottom nav) are compact pills and the page
   always carries enough bottom scroll padding for the last card to
-  clear them. Banners/alerts are in-flow. Sheets are modal by design
-  with a close button and backdrop tap.
+  clear them. Banners/alerts are in-flow.
+- **Sheets/forms (all sections):** rendered through a portal to
+  `<body>` at z-80 — above bottom nav, cart bar and header (previously
+  the animated page container's stacking context trapped sheets under
+  the nav, which floated over form fields). Bottom-anchored on phone
+  (centred ≥sm), max-height 92dvh with internal scroll, safe-area
+  padding, backdrop tap / × / Escape closes, body scroll locked while
+  open, dim+light blur backdrop with no tap leak to cards beneath.
 
 ### 4.8 Entities & fields this section adds (backend build list)
 - ★ `customer_profiles(user_id, name, phone)` — or columns on

@@ -385,7 +385,7 @@ export default function App() {
 
       {toast && (
         <div role="status" data-testid="toast"
-          className="toast-in glass-toast pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+8px)] z-50 mx-auto w-fit max-w-[min(300px,calc(100%-48px))] rounded-full px-4 py-2 text-center text-[13px] font-semibold leading-snug text-primary-pale shadow-lg sm:max-w-[340px]">
+          className="toast-in glass-toast pointer-events-none fixed inset-x-0 z-[90] top-[calc(env(safe-area-inset-top)+8px)] mx-auto w-fit max-w-[min(300px,calc(100%-48px))] rounded-full px-4 py-2 text-center text-[13px] font-semibold leading-snug text-primary-pale shadow-lg sm:max-w-[340px]">
           {toast}
         </div>
       )}
