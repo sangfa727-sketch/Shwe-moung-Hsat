@@ -38,3 +38,18 @@ npm run build   # production build
 ```
 
 Stack: Next.js + React + Tailwind CSS၊ မြန်မာဘာသာ အရင်ဆုံး၊ ဖုန်းအဓိက၊ PWA manifest ပါပါတယ်။
+
+## GitHub Pages မှာ ကြည့်ရန်
+
+ဒီ app ကို GitHub Pages နဲ့ deploy လုပ်ပါတယ် (Vercel မသုံးပါ)။
+Live URL: https://sangfa727-sketch.github.io/Shwe-moung-Hsat/
+
+ပထမဆုံးအကြိမ်မှာ repo ပိုင်ရှင်က တစ်ခါပဲ သတ်မှတ်ရပါမယ်:
+**Settings → Pages → Build and deployment → Source: GitHub Actions**
+
+ပြီးရင် deploy လုပ်ဖို့: **Actions → Deploy to GitHub Pages → Run workflow**
+(branch: `main`)။ `main` ထဲ push/merge လုပ်တိုင်းလည်း အလိုအလျောက် deploy ဖြစ်ပါတယ်။
+
+Local မှာ Pages ပုံစံအတိုင်း စမ်းချင်ရင် `npm run build:pages` လို့ run ပြီး
+`out/` folder ကို `/Shwe-moung-Hsat/` subpath အောက်မှာ serve လုပ်ကြည့်ပါ။
+ပုံမှန် `npm run dev` ကတော့ root (`/`) မှာပဲ အလုပ်လုပ်ပါတယ်။
