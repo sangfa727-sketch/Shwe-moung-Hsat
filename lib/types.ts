@@ -54,6 +54,17 @@ export interface Shop {
   reviewedAt?: number;
 }
 
+/** Admin-managed shop category (အမျိုးအစား). Shops reference it by
+ *  name (Shop.category); icon/color drive the customer category row. */
+export interface ShopCategory {
+  id: string;
+  name: string;
+  /** Icon key from lib/shop-categories CATEGORY_ICON_OPTIONS. */
+  icon: string;
+  /** Colour key from lib/shop-categories CATEGORY_COLOR_OPTIONS. */
+  color: string;
+}
+
 export interface MenuItem {
   id: string;
   shopId: string;
@@ -232,4 +243,6 @@ export interface AppState {
   settlementMarks?: Record<string, { paidAt: number }>;
   /** Section 4: customer profile / saved addresses / favourites. */
   customer?: CustomerProfile;
+  /** Admin-managed shop categories (add/edit/delete in Admin). */
+  shopCategories?: ShopCategory[];
 }

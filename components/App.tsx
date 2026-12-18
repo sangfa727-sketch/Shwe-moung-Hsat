@@ -29,7 +29,8 @@ import {
   syncStateDiff, visibleTabs, type Profile,
 } from "@/lib/supabase";
 import { RiderView } from "./Rider";
-import { CategoryIcon, Chip, ConfirmDialog, EmptyState, LogoMark, PinIcon, PrimaryBtn, Sheet, Stepper, artClass, inputCls } from "./ui";
+import { CategoryIcon, Chip, ConfirmDialog, EmptyState, LogoMark, PinIcon, PrimaryBtn, Sheet, SplashScreen, Stepper, artClass, inputCls } from "./ui";
+import { ALL_CATEGORY_NAME, categoryColor, ensureShopCategories } from "@/lib/shop-categories";
 
 type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider" | "profile";
 
@@ -171,11 +172,7 @@ export default function App() {
   }
 
   if (!state || (connected && !authChecked)) {
-    return (
-      <main className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] items-center justify-center px-6">
-        <div className="text-center"><div className="mb-2 flex justify-center"><LogoMark size={52} /></div><p className="font-bold">ရွှေမိုင်းဆတ်</p><p className="mt-1 text-sm text-ink/60">ဖွင့်နေပါသည်…</p></div>
-      </main>
-    );
+    return <SplashScreen />;
   }
 
   const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0];
@@ -408,7 +405,13 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
   const [favOnly, setFavOnly] = useState(false);
   const [sort, setSort] = useState<ShopSort>("open");
   const visibleShops = useMemo(() => customerVisibleShops(state.shops), [state.shops]);
-  const categories = useMemo(() => ["အားလုံး", ...Array.from(new Set(visibleShops.map((s) => s.category)))], [visibleShops]);
+  const categories = useMemo(
+    () => [
+      { id: "cat-all", name: ALL_CATEGORY_NAME, icon: "plate", color: "turmeric" },
+      ...ensureShopCategories(state.shopCategories, visibleShops),
+    ],
+    [state.shopCategories, visibleShops],
+  );
   const customer = ensureCustomer(state.customer);
   const recentShops = useMemo(
     () => recentlyOrderedShops(state.orders, visibleShops),
@@ -450,15 +453,27 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
       </div>
 
       <div className="no-scrollbar -mx-3.5 flex items-start gap-1 overflow-x-auto px-3.5 pb-1" aria-label="အမျိုးအစား">
-        {categories.map((c) => (
-          <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}
-            className="flex min-h-[44px] w-[70px] shrink-0 flex-col items-center gap-1 rounded-3xl px-1 py-1.5 transition active:scale-[0.96]">
-            <span className={`cat-circle flex h-[52px] w-[52px] items-center justify-center rounded-full transition ${category === c ? "primary-grad text-primary-ink shadow-primary" : "glass-chip text-teal"}`} aria-hidden>
-              <CategoryIcon category={c} size={26} />
+        {categories.map((c) => {
+          const col = categoryColor(c.color);
+          const active = category === c.name;
+          return (
+          <button key={c.id} type="button" data-testid={`home-category-${c.name}`} aria-pressed={active} onClick={() => setCategory(c.name)}
+            className="flex min-h-[44px] w-[72px] shrink-0 flex-col items-center gap-1.5 rounded-3xl px-1 py-1.5 transition active:scale-[0.96]">
+            <span className="cat-circle flex h-[56px] w-[56px] items-center justify-center rounded-full transition"
+              style={{
+                background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)`,
+                boxShadow: active
+                  ? `0 0 0 2.5px ${col.ink}, 0 12px 22px -12px ${col.ink}`
+                  : undefined,
+                transform: active ? "scale(1.06)" : undefined,
+              }} aria-hidden>
+              <CategoryIcon category={c.name} icon={c.icon} size={38} />
             </span>
-            <span className={`w-full text-center text-xs leading-snug ${category === c ? "font-extrabold text-teal" : "font-semibold text-ink/65"}`}>{c}</span>
+            <span className={`w-full text-center text-xs leading-snug ${active ? "font-extrabold" : "font-semibold text-ink/65"}`}
+              style={active ? { color: col.ink } : undefined}>{c.name}</span>
           </button>
-        ))}
+          );
+        })}
         <span className="mt-2 shrink-0">
           <Chip testId="ward-only" active={wardOnly} onClick={() => setWardOnly(!wardOnly)}>ဒီရပ်ကွက်က ဆိုင်များသာ</Chip>
         </span>
@@ -514,37 +529,75 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
         {shops.map((shop, shopIdx) => {
           const ward = state.wards.find((w) => w.id === shop.wardId);
           const openNow = isShopOpenNow(shop);
+          const openBadge = (
+            <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${openNow ? "bg-success-soft text-success ring-1 ring-success/25" : "bg-black/10 text-ink/55"}`}>
+              {openNow ? "● ဖွင့်ထားသည်" : shopClosedLabel(shop) ?? "ပိတ်ထားသည်"}
+            </span>
+          );
+          const metaChips = (
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-teal">
+              <span className="rounded-full bg-primary-soft px-2 py-0.5 ring-1 ring-primary/30">ခန့်မှန်း {etaMinutes(shop, selectedWard)} မိနစ်</span>
+              <span className="text-ink/55">ပို့ခ {formatMMK(selectedWard.deliveryFee)}</span>
+              {shop.minOrder ? <span className="text-ink/55">အနည်းဆုံး {formatMMK(shop.minOrder)}</span> : null}
+            </span>
+          );
+          const demoBadge = shop.isDemo ? (
+            <span className="ml-1.5 rounded-full bg-primary-soft px-1.5 py-px text-[11px] font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>
+          ) : null;
+
+          /* Shop photo = full-card cover (owner/Admin upload). Without a
+             photo the card keeps the compact gradient-initial row. */
+          if (shop.coverPhotoDataUrl) {
+            return (
+              <article key={shop.id} className="card-premium relative overflow-hidden !rounded-[20px]">
+                <button type="button" data-testid={`shop-${shop.id}`} onClick={() => onOpenShop(shop.id)}
+                  className="block w-full text-left transition active:scale-[0.995]" aria-label={`${shop.name} ဆိုင်ဖွင့်ရန်`}>
+                  <span className="relative block">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={shop.coverPhotoDataUrl} alt="" data-testid={`shop-cover-${shop.id}`}
+                      className={`h-[150px] w-full object-cover ${openNow ? "" : "art-dim"}`} />
+                    <span className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/70 via-black/30 to-transparent" aria-hidden />
+                    <span className="absolute left-3 top-3">{openBadge}</span>
+                    <span className="absolute inset-x-3 bottom-2.5 text-white">
+                      <span className="block text-[17px] font-extrabold leading-normal tracking-tight drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]">{shop.name}</span>
+                      <span className="block text-xs font-bold text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+                        {shop.category} · {ward?.name ?? ""}{demoBadge}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="block px-3.5 pb-3 pt-2">
+                    {shop.description && <span className="block truncate text-[13px] text-ink/65">{shop.description}</span>}
+                    {metaChips}
+                  </span>
+                </button>
+                <span className="absolute right-2.5 top-2.5">
+                  <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
+                    active={isFavourite(customer, shop.id)}
+                    onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
+                </span>
+              </article>
+            );
+          }
+
           return (
             <div key={shop.id} className={`card-premium ${shopIdx % 2 === 1 ? "card-tint-teal" : ""} flex w-full items-center gap-1 p-3 pr-2`}>
             <button type="button" data-testid={`shop-${shop.id}`} onClick={() => onOpenShop(shop.id)}
               className="flex min-w-0 flex-1 items-center gap-3 text-left transition active:scale-[0.99]">
-              {shop.coverPhotoDataUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={shop.coverPhotoDataUrl} alt="" className={`h-14 w-14 shrink-0 rounded-[14px] object-cover shadow-sm ring-1 ring-primary/25 ${openNow ? "" : "art-dim"}`} />
-              ) : (
-                <span className={`art ${artClass(shop.category)} ${openNow ? "" : "art-dim"} flex h-14 w-14 shrink-0 items-center justify-center rounded-[14px] shadow-sm`} aria-hidden>
-                  <span className="text-lg font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">{shop.name.slice(0, 1)}</span>
-                </span>
-              )}
+              <span className={`art ${artClass(shop.category)} ${openNow ? "" : "art-dim"} flex h-14 w-14 shrink-0 items-center justify-center rounded-[14px] shadow-sm`} aria-hidden>
+                <span className="text-lg font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">{shop.name.slice(0, 1)}</span>
+              </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-start justify-between gap-2">
                   <span className="min-w-0">
                     <span className="block text-[15px] font-extrabold leading-normal tracking-tight">{shop.name}</span>
                     <span className="block text-xs font-semibold text-ink/55">
-                      {shop.category} · {ward?.name ?? ""}
-                      {shop.isDemo && <span className="ml-1.5 rounded-full bg-primary-soft px-1.5 py-px text-[11px] font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
+                      {shop.category} · {ward?.name ?? ""}{demoBadge}
                     </span>
                   </span>
-                  <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${openNow ? "bg-success-soft text-success ring-1 ring-success/25" : "bg-black/10 text-ink/55"}`}>
-                    {openNow ? "● ဖွင့်ထားသည်" : shopClosedLabel(shop) ?? "ပိတ်ထားသည်"}
-                  </span>
+                  {openBadge}
                 </span>
                 {shop.description && <span className="mt-0.5 block truncate text-[13px] text-ink/65">{shop.description}</span>}
-                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-teal">
-                  <span className="rounded-full bg-primary-soft px-2 py-0.5 ring-1 ring-primary/30">ခန့်မှန်း {etaMinutes(shop, selectedWard)} မိနစ်</span>
-                  <span className="text-ink/55">ပို့ခ {formatMMK(selectedWard.deliveryFee)}</span>
-                  {shop.minOrder ? <span className="text-ink/55">အနည်းဆုံး {formatMMK(shop.minOrder)}</span> : null}
-                </span>
+                {metaChips}
               </span>
             </button>
             <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
@@ -614,11 +667,22 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
   return (
     <div className="rise space-y-3.5">
       <BackBtn onBack={onBack} />
+      {shop.coverPhotoDataUrl && (
+        <div className="card-premium relative overflow-hidden !rounded-[20px]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={shop.coverPhotoDataUrl} alt="" data-testid="shop-detail-cover"
+            className={`h-[176px] w-full object-cover ${openNow ? "" : "art-dim"}`} />
+          <span className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/70 via-black/30 to-transparent" aria-hidden />
+          <span className="absolute inset-x-3.5 bottom-3 text-white">
+            <span className="block text-[19px] font-extrabold leading-normal tracking-tight drop-shadow-[0_1px_6px_rgba(0,0,0,0.6)]">{shop.name}</span>
+            <span className="block text-xs font-bold text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+              {shop.category} · {state.wards.find((w) => w.id === shop.wardId)?.name ?? ""}
+            </span>
+          </span>
+        </div>
+      )}
       <section className="card-premium flex items-center gap-3 rounded-[16px] p-3">
-        {shop.coverPhotoDataUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={shop.coverPhotoDataUrl} alt="" className={`h-14 w-14 shrink-0 rounded-[14px] object-cover shadow-sm ring-1 ring-primary/25 ${openNow ? "" : "art-dim"}`} />
-        ) : (
+        {!shop.coverPhotoDataUrl && (
           <span className={`art ${artClass(shop.category)} ${openNow ? "" : "art-dim"} flex h-14 w-14 shrink-0 items-center justify-center rounded-[14px] shadow-sm`} aria-hidden>
             <span className="text-lg font-extrabold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">{shop.name.slice(0, 1)}</span>
           </span>

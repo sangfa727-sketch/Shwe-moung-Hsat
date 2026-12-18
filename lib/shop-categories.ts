@@ -1,0 +1,193 @@
+import type { Shop, ShopCategory } from "./types";
+
+/**
+ * Admin-managed shop categories (အမျိုးအစား).
+ *
+ * Shops reference a category by NAME (Shop.category), so renaming a
+ * category rewrites its shops, and deleting one moves its shops to a
+ * fallback category — a shop is never left pointing at a category that
+ * no longer exists. Pure functions, unit-tested; the Admin UI is a thin
+ * shell over these.
+ */
+
+export type CategoryIconKey =
+  | "plate" | "rice" | "noodle" | "grill" | "tea" | "dessert" | "drink" | "bowl";
+
+export const CATEGORY_ICON_OPTIONS: { key: CategoryIconKey; label: string }[] = [
+  { key: "plate", label: "ပန်းကန်" },
+  { key: "rice", label: "ထမင်းပန်းကန်" },
+  { key: "noodle", label: "ခေါက်ဆွဲ" },
+  { key: "grill", label: "အကင်တုတ်" },
+  { key: "tea", label: "လက်ဖက်ရည်" },
+  { key: "dessert", label: "အချိုပွဲ" },
+  { key: "drink", label: "အချိုရည်" },
+  { key: "bowl", label: "ဟင်းပန်းကန်" },
+];
+
+export interface CategoryColor {
+  key: string;
+  label: string;
+  /** Soft filled circle background (customer category row). */
+  bg: string;
+  /** Stronger tone for the active ring / label. */
+  ink: string;
+}
+
+export const CATEGORY_COLOR_OPTIONS: CategoryColor[] = [
+  { key: "turmeric", label: "နနွင်း", bg: "#fbe3a1", ink: "#9a6508" },
+  { key: "cream", label: "ခရင်မ်", bg: "#fdf0d3", ink: "#a06a10" },
+  { key: "mint", label: "ပူဒီနာ", bg: "#cdeadd", ink: "#0f5e5c" },
+  { key: "peach", label: "မက်မွန်", bg: "#fbd9c2", ink: "#a34d0c" },
+  { key: "leaf", label: "အစိမ်း", bg: "#d9ecc8", ink: "#3d6b1e" },
+  { key: "rose", label: "ပန်းရောင်", bg: "#f8d7dc", ink: "#9c2b3e" },
+  { key: "sky", label: "အပြာ", bg: "#d3e6f5", ink: "#1d5a86" },
+  { key: "sand", label: "သဲရောင်", bg: "#eee3cf", ink: "#6e5a33" },
+];
+
+export function categoryColor(key: string | undefined): CategoryColor {
+  return CATEGORY_COLOR_OPTIONS.find((c) => c.key === key) ?? CATEGORY_COLOR_OPTIONS[0];
+}
+
+export const ALL_CATEGORY_NAME = "အားလုံး";
+export const FALLBACK_CATEGORY_NAME = "အခြား";
+
+/** The categories the app shipped with — now the seed for admin CRUD. */
+export function defaultShopCategories(): ShopCategory[] {
+  return [
+    { id: "cat-burmese", name: "မြန်မာစာ", icon: "rice", color: "cream" },
+    { id: "cat-shan", name: "ရှမ်းစာ", icon: "noodle", color: "mint" },
+    { id: "cat-grill", name: "အကင်", icon: "grill", color: "peach" },
+    { id: "cat-tea", name: "လက်ဖက်ရည်ဆိုင်", icon: "tea", color: "leaf" },
+    { id: "cat-dessert", name: "အချိုပွဲ", icon: "dessert", color: "rose" },
+    { id: "cat-other", name: FALLBACK_CATEGORY_NAME, icon: "bowl", color: "sand" },
+  ];
+}
+
+/**
+ * The category list to render/use: the stored admin list when present,
+ * otherwise the defaults — plus any category name a shop already uses
+ * that is missing from the list (legacy data), appended so those shops
+ * stay reachable and selectable. Never mutates its inputs.
+ */
+export function ensureShopCategories(
+  stored: ShopCategory[] | undefined,
+  shops: Pick<Shop, "category">[],
+): ShopCategory[] {
+  const base = Array.isArray(stored) && stored.length > 0
+    ? stored.map((c) => ({ ...c }))
+    : defaultShopCategories();
+  const names = new Set(base.map((c) => c.name));
+  for (const shop of shops) {
+    const name = (shop.category || "").trim();
+    if (name && !names.has(name)) {
+      names.add(name);
+      base.push({ id: `cat-legacy-${name}`, name, icon: iconForCategoryName(name), color: "sand" });
+    }
+  }
+  return base;
+}
+
+/** Best-guess icon for a category name (legacy shops / quick adds). */
+export function iconForCategoryName(name: string): CategoryIconKey {
+  if (name === ALL_CATEGORY_NAME) return "plate";
+  if (name.includes("ရှမ်း") || name.includes("ခေါက်ဆွဲ") || name.includes("တိုဟူး")) return "noodle";
+  if (name.includes("အကင်")) return "grill";
+  if (name.includes("လက်ဖက်")) return "tea";
+  if (name.includes("အချိုရည်") || name.includes("ဖျော်ရည်")) return "drink";
+  if (name.includes("အချိုပွဲ") || name.includes("မုန့်")) return "dessert";
+  if (name.includes("မြန်မာ") || name.includes("ထမင်း") || name.includes("အသုပ်")) return "rice";
+  return "bowl";
+}
+
+export function validateCategoryName(
+  name: string,
+  categories: ShopCategory[],
+  excludeId?: string,
+): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "အမျိုးအစား နာမည် ထည့်ပေးပါ";
+  if (trimmed === ALL_CATEGORY_NAME) return "“အားလုံး” ဆိုတဲ့ နာမည် သုံးလို့မရပါ";
+  if (categories.some((c) => c.id !== excludeId && c.name === trimmed)) {
+    return "ဒီနာမည်နဲ့ အမျိုးအစား ရှိပြီးသားပါ";
+  }
+  return null;
+}
+
+export interface CategoryDraft {
+  name: string;
+  icon: CategoryIconKey;
+  color: string;
+}
+
+export function addShopCategory(
+  categories: ShopCategory[],
+  draft: CategoryDraft,
+  id: string,
+): { ok: true; categories: ShopCategory[] } | { ok: false; error: string } {
+  const error = validateCategoryName(draft.name, categories);
+  if (error) return { ok: false, error };
+  return {
+    ok: true,
+    categories: [...categories, { id, name: draft.name.trim(), icon: draft.icon, color: draft.color }],
+  };
+}
+
+/** Edit a category; a rename rewrites every shop using the old name. */
+export function updateShopCategory(
+  categories: ShopCategory[],
+  shops: Shop[],
+  id: string,
+  draft: CategoryDraft,
+): { ok: true; categories: ShopCategory[]; shops: Shop[] } | { ok: false; error: string } {
+  const existing = categories.find((c) => c.id === id);
+  if (!existing) return { ok: false, error: "အမျိုးအစား မတွေ့တော့ပါ" };
+  const error = validateCategoryName(draft.name, categories, id);
+  if (error) return { ok: false, error };
+  const name = draft.name.trim();
+  return {
+    ok: true,
+    categories: categories.map((c) => (c.id === id ? { ...c, name, icon: draft.icon, color: draft.color } : c)),
+    shops: name === existing.name
+      ? shops
+      : shops.map((s) => (s.category === existing.name ? { ...s, category: name } : s)),
+  };
+}
+
+/** Where shops land when their category is deleted. */
+export function categoryDeleteFallback(
+  categories: ShopCategory[],
+  deleteId: string,
+): ShopCategory | null {
+  const remaining = categories.filter((c) => c.id !== deleteId);
+  if (remaining.length === 0) return null;
+  return remaining.find((c) => c.name === FALLBACK_CATEGORY_NAME) ?? remaining[0];
+}
+
+/**
+ * Delete a category. Its shops move to the fallback category
+ * (“အခြား” when present, otherwise the first remaining one) so no
+ * shop is ever orphaned. The last remaining category cannot go.
+ */
+export function deleteShopCategory(
+  categories: ShopCategory[],
+  shops: Shop[],
+  id: string,
+): { ok: true; categories: ShopCategory[]; shops: Shop[]; movedTo: string; movedCount: number }
+  | { ok: false; error: string } {
+  const existing = categories.find((c) => c.id === id);
+  if (!existing) return { ok: false, error: "အမျိုးအစား မတွေ့တော့ပါ" };
+  const fallback = categoryDeleteFallback(categories, id);
+  if (!fallback) return { ok: false, error: "နောက်ဆုံး အမျိုးအစားတစ်ခုကို ဖျက်လို့မရပါ" };
+  const movedCount = shops.filter((s) => s.category === existing.name).length;
+  return {
+    ok: true,
+    categories: categories.filter((c) => c.id !== id),
+    shops: shops.map((s) => (s.category === existing.name ? { ...s, category: fallback.name } : s)),
+    movedTo: fallback.name,
+    movedCount,
+  };
+}
+
+export function shopCountForCategory(shops: Pick<Shop, "category">[], name: string): number {
+  return shops.filter((s) => s.category === name).length;
+}

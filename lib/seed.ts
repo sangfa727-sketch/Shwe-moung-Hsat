@@ -1,6 +1,7 @@
 import type { AppState, Order, Rider } from "./types";
 import { orderCode } from "./order-logic";
 import { DEMO_OWNER_ID, DEMO_OWNER_NAME } from "./shop-registration";
+import { defaultShopCategories } from "./shop-categories";
 
 /**
  * Clearly-labelled demo data so Milestone 1 is phone-testable before real
@@ -31,7 +32,7 @@ export function seedState(): AppState {
     { id: "item-mohinga", shopId: "shop-tea", name: "မုန့်ဟင်းခါး", price: 3000, category: "မုန့်ဟင်းခါး", description: "ငါးခူ မုန့်ဟင်းခါး", isAvailable: true, isDemo: true },
   ];
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
     cityName: "မိုင်းဆတ်",
     wards,
     shops,
@@ -47,6 +48,7 @@ export function seedState(): AppState {
     settings: { acceptTimeoutMinutes: 10, commissionPercent: null },
     settlementMarks: {},
     customer: { name: "", phone: "", addresses: [], favouriteShopIds: [] },
+    shopCategories: defaultShopCategories(),
   };
 }
 
