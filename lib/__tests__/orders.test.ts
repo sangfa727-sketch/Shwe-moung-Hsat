@@ -145,13 +145,16 @@ describe("auto-cancel and overdue", () => {
     expect(applyAutoCancel([accepted], NOW + 60 * 60_000).timedOut).toHaveLength(0);
   });
 
-  it("overdue only while active and past ETA", () => {
+  it("overdue while active (incl. ready/assigned/on-the-way) and past ETA", () => {
     const r = makeOrder();
     if (!r.ok) throw new Error("order");
     expect(isOverdue(r.order, NOW + 34 * 60_000)).toBe(false);
     expect(isOverdue(r.order, NOW + 36 * 60_000)).toBe(true);
+    // M3: ready-unassigned past ETA is overdue too (customer still waiting).
     const ready = transitionOrder(transitionOrder(r.order, "accept", NOW).order, "ready", NOW).order;
-    expect(isOverdue(ready, NOW + 90 * 60_000)).toBe(false);
+    expect(isOverdue(ready, NOW + 90 * 60_000)).toBe(true);
+    const delivered = { ...ready, status: "delivered" as const, deliveredAt: NOW + 90 * 60_000 };
+    expect(isOverdue(delivered, NOW + 120 * 60_000)).toBe(false);
   });
 });
 
@@ -196,10 +199,13 @@ describe("filterOrders", () => {
     expect(filterOrders([r.order], { status: "overdue" }, NOW)).toHaveLength(0);
   });
 
-  it("seed has labelled demo orders in pending and preparing", () => {
-    expect(seed.orders).toHaveLength(2);
+  it("seed has labelled demo orders incl. ready-unassigned and assigned", () => {
+    expect(seed.orders).toHaveLength(4);
     expect(seed.orders.every((o) => o.isDemo)).toBe(true);
-    expect(seed.orders.map((o) => o.status).sort()).toEqual(["pending", "preparing"]);
+    expect(seed.orders.map((o) => o.status).sort()).toEqual(["assigned", "pending", "preparing", "ready"]);
     expect(seed.settings.acceptTimeoutMinutes).toBe(10);
+    expect(seed.settings.commissionPercent).toBeNull();
+    expect(seed.riders).toHaveLength(3);
+    expect(seed.riders.every((r) => r.isDemo)).toBe(true);
   });
 });

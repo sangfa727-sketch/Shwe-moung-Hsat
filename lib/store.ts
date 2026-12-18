@@ -1,16 +1,53 @@
 import type { AppState } from "./types";
-import { demoOrders, seedState } from "./seed";
+import { demoOrders, demoOrdersM3, demoRiders, seedState } from "./seed";
 
 /**
- * Data layer (Milestone 1-2).
+ * Data layer (Milestone 1-3).
  *
  * Planned backend is Supabase (see supabase/schema.sql), but no Supabase
  * project/keys exist yet, so the app persists on-device in localStorage.
  * Every visible action really works and survives reload on this device;
  * nothing here fakes sync or auth. When Supabase is connected, swap this
- * repository implementation — the UI only talks to these two functions.
+ * repository implementation — the UI only talks to these functions.
+ *
+ * Migrations are additive and versioned (schemaVersion) so existing
+ * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
  */
 const KEY = "shwe-moung-hsat-m1-v1";
+export const CURRENT_SCHEMA_VERSION = 3;
+
+/** Upgrade a parsed stored state in place; pure enough to unit-test. */
+export function migrateState(parsed: AppState): AppState {
+  if (!parsed.cityName || parsed.cityName === "မြို့အမည် မသတ်မှတ်ရသေး") parsed.cityName = "မိုင်းဆတ်";
+  if (!parsed.wards.some((w) => w.id === parsed.selectedWardId)) {
+    parsed.selectedWardId = parsed.wards[0]?.id ?? "";
+  }
+  // Milestone 2 migration: existing M1 data gains orders + settings
+  // without losing shops/menu/cart already stored on this device.
+  if (!Array.isArray(parsed.orders)) parsed.orders = demoOrders();
+  if (!parsed.settings || !Number.isFinite(parsed.settings.acceptTimeoutMinutes)) {
+    parsed.settings = { acceptTimeoutMinutes: 10, commissionPercent: null };
+  }
+  // Milestone 3 migration (one-time, gated by schemaVersion so demo
+  // riders/orders the user deletes do not come back): riders, commission
+  // setting (unset), rider role-preview selection, and two labelled demo
+  // orders (ready-unassigned + rider-assigned) if not already present.
+  const version = Number.isFinite(parsed.schemaVersion) ? parsed.schemaVersion : 2;
+  if (version < 3) {
+    if (!Array.isArray(parsed.riders)) parsed.riders = demoRiders();
+    if (parsed.settings.commissionPercent === undefined) parsed.settings.commissionPercent = null;
+    if (parsed.currentRiderId === undefined) parsed.currentRiderId = null;
+    const existingIds = new Set(parsed.orders.map((o) => o.id));
+    const additions = demoOrdersM3().filter((o) => !existingIds.has(o.id));
+    if (additions.length) parsed.orders = [...additions, ...parsed.orders];
+    parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
+  }
+  // Defensive defaults for partially-shaped stored data.
+  if (!Array.isArray(parsed.riders)) parsed.riders = [];
+  if (parsed.currentRiderId === undefined) parsed.currentRiderId = null;
+  if (parsed.settings.commissionPercent === undefined) parsed.settings.commissionPercent = null;
+  return parsed;
+}
 
 export function loadState(): AppState {
   try {
@@ -20,17 +57,7 @@ export function loadState(): AppState {
     if (!parsed || !Array.isArray(parsed.wards) || !Array.isArray(parsed.shops) || !Array.isArray(parsed.items)) {
       return seedState();
     }
-    if (!parsed.cityName || parsed.cityName === "မြို့အမည် မသတ်မှတ်ရသေး") parsed.cityName = "မိုင်းဆတ်";
-    if (!parsed.wards.some((w) => w.id === parsed.selectedWardId)) {
-      parsed.selectedWardId = parsed.wards[0]?.id ?? "";
-    }
-    // Milestone 2 migration: existing M1 data gains orders + settings
-    // without losing shops/menu/cart already stored on this device.
-    if (!Array.isArray(parsed.orders)) parsed.orders = demoOrders();
-    if (!parsed.settings || !Number.isFinite(parsed.settings.acceptTimeoutMinutes)) {
-      parsed.settings = { acceptTimeoutMinutes: 10 };
-    }
-    return parsed;
+    return migrateState(parsed);
   } catch {
     return seedState();
   }

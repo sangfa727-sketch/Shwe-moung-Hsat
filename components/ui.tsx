@@ -48,7 +48,7 @@ export function Chip({ active, onClick, children, testId }: { active?: boolean; 
       data-testid={testId}
       aria-pressed={!!active}
       onClick={onClick}
-      className={`min-h-[44px] shrink-0 rounded-full px-4 text-sm font-semibold transition active:scale-[0.97] ${
+      className={`min-h-[44px] shrink-0 rounded-full px-3.5 text-[13px] font-semibold transition active:scale-[0.97] ${
         active
           ? "gold-grad text-espresso-deep shadow-gold ring-1 ring-gold/60"
           : "bg-white/85 text-ink/75 shadow-sm ring-1 ring-gold/25 backdrop-blur active:bg-gold-soft"
@@ -84,7 +84,7 @@ export function Field({ label, children }: { label: string; children: React.Reac
 }
 
 export const inputCls =
-  "min-h-[52px] w-full rounded-2xl bg-white/90 px-4 py-3 text-base text-ink shadow-sm ring-1 ring-gold/25 outline-none transition placeholder:text-ink/35 focus:bg-white focus:ring-2 focus:ring-gold";
+  "min-h-[48px] w-full rounded-xl bg-white/90 px-3.5 py-2.5 text-base text-ink shadow-sm ring-1 ring-gold/25 outline-none transition placeholder:text-ink/35 focus:bg-white focus:ring-2 focus:ring-gold";
 
 export function PrimaryBtn({ onClick, children, disabled, testId }: { onClick: () => void; children: React.ReactNode; disabled?: boolean; testId?: string }) {
   return (
@@ -93,7 +93,7 @@ export function PrimaryBtn({ onClick, children, disabled, testId }: { onClick: (
       data-testid={testId}
       disabled={disabled}
       onClick={onClick}
-      className="gold-grad min-h-[54px] w-full rounded-2xl px-5 text-base font-bold text-espresso-deep shadow-gold ring-1 ring-gold/50 transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-none disabled:bg-black/20 disabled:text-white disabled:shadow-none disabled:ring-0"
+      className="gold-grad min-h-[50px] w-full rounded-xl px-5 text-[15px] font-bold text-espresso-deep shadow-gold ring-1 ring-gold/50 transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-none disabled:bg-black/20 disabled:text-white disabled:shadow-none disabled:ring-0"
     >
       {children}
     </button>
@@ -104,12 +104,12 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-espresso-deep/60 backdrop-blur-[2px] sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
       <div
-        className="sheet-up max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-[28px] bg-gradient-to-b from-[#fffdf7] to-[#fdf3df] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl ring-1 ring-gold/30 sm:rounded-[28px]"
+        className="sheet-up max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[18px] bg-gradient-to-b from-[#fffdf7] to-[#fdf3df] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl ring-1 ring-gold/30 sm:rounded-[18px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-gold/40 sm:hidden" aria-hidden />
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-extrabold tracking-tight">{title}</h2>
+          <h2 className="text-[15px] font-extrabold tracking-tight">{title}</h2>
           <button type="button" onClick={onClose} aria-label="ပိတ်ရန်" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-espresso text-xl text-gold-pale shadow active:scale-95">
             ×
           </button>
@@ -127,10 +127,10 @@ export function ConfirmDialog({
     <Sheet title={title} onClose={onCancel}>
       <p className="mb-5 leading-relaxed text-ink/80">{body}</p>
       <div className="grid grid-cols-2 gap-3">
-        <button type="button" onClick={onCancel} className="min-h-[52px] rounded-2xl bg-white font-semibold ring-1 ring-gold/30 active:scale-[0.98]">
+        <button type="button" onClick={onCancel} className="min-h-[48px] rounded-2xl bg-white font-semibold ring-1 ring-gold/30 active:scale-[0.98]">
           မလုပ်တော့ပါ
         </button>
-        <button type="button" data-testid="confirm-yes" onClick={onConfirm} className="gold-grad min-h-[52px] rounded-2xl font-bold text-espresso-deep shadow-gold active:scale-[0.98]">
+        <button type="button" data-testid="confirm-yes" onClick={onConfirm} className="gold-grad min-h-[48px] rounded-2xl font-bold text-espresso-deep shadow-gold active:scale-[0.98]">
           {confirmLabel}
         </button>
       </div>
@@ -151,8 +151,8 @@ export function Stepper({ qty, onChange, small }: { qty: number; onChange: (q: n
 
 export function EmptyState({ title, body }: { title: string; body: string }) {
   return (
-    <div className="rise card-premium rounded-[28px] px-6 py-10 text-center">
-      <div className="mx-auto mb-3 flex justify-center"><LogoMark size={56} /></div>
+    <div className="rise card-premium rounded-[18px] px-5 py-6 text-center">
+      <div className="mx-auto mb-2 flex justify-center"><LogoMark size={40} /></div>
       <p className="font-extrabold">{title}</p>
       <p className="mt-1 text-sm leading-relaxed text-ink/60">{body}</p>
     </div>

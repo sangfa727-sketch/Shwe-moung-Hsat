@@ -1,0 +1,276 @@
+import { describe, expect, it } from "vitest";
+import type { Order, Rider } from "../types";
+import { transitionOrder } from "../order-logic";
+import {
+  adminCancelFailed, amountToCollect, assignRider, canAssignRider, deliverOrder,
+  deliveredTiming, failDelivery, pickupOrder, riderActiveDeliveries,
+  riderDaySummary, settlementCsv, settlementForDay, settlementText, unassignRider,
+} from "../rider-logic";
+import { demoRiders, seedState } from "../seed";
+import { migrateState } from "../store";
+
+const NOW = new Date("2026-12-19T10:00:00").getTime();
+const riders = demoRiders();
+const riderA = riders[0];
+const riderB = riders[1];
+const inactive = riders[2];
+
+function baseOrder(overrides: Partial<Order> = {}): Order {
+  return {
+    id: "o1", code: "SMH-20261219-001", shopId: "shop-shwe", shopName: "ရွှေတောင် စားသောက်ဆိုင်",
+    customerName: "မောင်မောင်", phone: "09123456789", wardId: "ward-1", wardName: "ရပ်ကွက် (၁)",
+    address: "လမ်းမ ၁၂", landmark: "", note: "", paymentMethod: "cod",
+    items: [{ itemId: "i1", name: "ကြက်သားဟင်း + ထမင်း", unitPrice: 4500, qty: 2 }],
+    subtotal: 9000, deliveryFee: 1000, total: 10000, etaMinutes: 35,
+    placedAt: NOW, etaDeadline: NOW + 35 * 60_000, acceptDeadline: NOW + 10 * 60_000,
+    status: "ready", readyAt: NOW, history: [{ status: "ready", at: NOW }],
+    ...overrides,
+  };
+}
+
+describe("assignment rules", () => {
+  it("assigns an active rider to a ready order -> assigned with snapshot", () => {
+    const r = assignRider(baseOrder(), riderA, NOW);
+    expect(r.ok).toBe(true);
+    expect(r.order.status).toBe("assigned");
+    expect(r.order.riderId).toBe(riderA.id);
+    expect(r.order.riderName).toBe(riderA.name);
+    expect(r.order.riderPhone).toBe(riderA.phone);
+    expect(r.order.assignedAt).toBe(NOW);
+  });
+
+  it("allows early assignment while accepted/preparing, ready then goes to assigned", () => {
+    const preparing = baseOrder({ status: "preparing", readyAt: undefined });
+    const assigned = assignRider(preparing, riderA, NOW);
+    expect(assigned.ok).toBe(true);
+    expect(assigned.order.status).toBe("preparing"); // kitchen state kept
+    expect(assigned.order.riderId).toBe(riderA.id);
+    const ready = transitionOrder(assigned.order, "ready", NOW + 60_000);
+    expect(ready.ok).toBe(true);
+    expect(ready.order.status).toBe("assigned");
+    expect(ready.order.readyAt).toBe(NOW + 60_000);
+  });
+
+  it("blocks assignment for pending/delivered/cancelled and inactive riders", () => {
+    expect(canAssignRider(baseOrder({ status: "pending" }))).toBe(false);
+    expect(assignRider(baseOrder({ status: "pending" }), riderA, NOW)).toMatchObject({ ok: false, reason: "invalid-transition" });
+    expect(assignRider(baseOrder({ status: "delivered" }), riderA, NOW).ok).toBe(false);
+    expect(assignRider(baseOrder({ status: "cancelled" }), riderA, NOW).ok).toBe(false);
+    expect(assignRider(baseOrder({ status: "picked_up" }), riderA, NOW).ok).toBe(false);
+    expect(assignRider(baseOrder(), inactive, NOW)).toMatchObject({ ok: false, reason: "rider-inactive" });
+  });
+
+  it("reassigns before pickup and unassigns back to ready", () => {
+    const assigned = assignRider(baseOrder(), riderA, NOW).order;
+    const reassigned = assignRider(assigned, riderB, NOW + 60_000);
+    expect(reassigned.ok).toBe(true);
+    expect(reassigned.order.riderId).toBe(riderB.id);
+    expect(reassigned.order.status).toBe("assigned");
+    const unassigned = unassignRider(reassigned.order, NOW + 120_000);
+    expect(unassigned.ok).toBe(true);
+    expect(unassigned.order.status).toBe("ready");
+    expect(unassigned.order.riderId).toBeUndefined();
+    // Cannot unassign after pickup.
+    const picked = pickupOrder(assigned, NOW).order;
+    expect(unassignRider(picked, NOW).ok).toBe(false);
+    expect(unassignRider(baseOrder(), NOW).ok).toBe(false); // no rider
+  });
+});
+
+describe("pickup / deliver / COD", () => {
+  it("pickup only from assigned; deliver only from picked_up", () => {
+    expect(pickupOrder(baseOrder(), NOW).ok).toBe(false); // ready, no rider
+    const assigned = assignRider(baseOrder(), riderA, NOW).order;
+    expect(deliverOrder(assigned, {}, NOW).ok).toBe(false);
+    const picked = pickupOrder(assigned, NOW + 60_000);
+    expect(picked.ok).toBe(true);
+    expect(picked.order.status).toBe("picked_up");
+    expect(picked.order.pickedUpAt).toBe(NOW + 60_000);
+    expect(pickupOrder(picked.order, NOW).ok).toBe(false);
+  });
+
+  it("COD collected defaults to total; different amount needs a note", () => {
+    const picked = pickupOrder(assignRider(baseOrder(), riderA, NOW).order, NOW).order;
+    const exact = deliverOrder(picked, {}, NOW + 600_000);
+    expect(exact.ok).toBe(true);
+    expect(exact.order.status).toBe("delivered");
+    expect(exact.order.codCollected).toBe(10000);
+    expect(exact.order.deliveredAt).toBe(NOW + 600_000);
+
+    expect(deliverOrder(picked, { codCollected: 9500 }, NOW))
+      .toMatchObject({ ok: false, reason: "cod-note-required" });
+    const short = deliverOrder(picked, { codCollected: 9500, codNote: "အကြွေ မရှိလို့" }, NOW);
+    expect(short.ok).toBe(true);
+    expect(short.order.codCollected).toBe(9500);
+    expect(short.order.codNote).toBe("အကြွေ မရှိလို့");
+    expect(deliverOrder(picked, { codCollected: -1, codNote: "x" }, NOW))
+      .toMatchObject({ ok: false, reason: "cod-invalid" });
+  });
+
+  it("KBZPay/Wave collect 0 cash; amountToCollect reflects that", () => {
+    const kbz = baseOrder({ paymentMethod: "kbzpay" });
+    expect(amountToCollect(kbz)).toBe(0);
+    expect(amountToCollect(baseOrder())).toBe(10000);
+    const picked = pickupOrder(assignRider(kbz, riderA, NOW).order, NOW).order;
+    const done = deliverOrder(picked, { codCollected: 10000 }, NOW);
+    expect(done.ok).toBe(true);
+    expect(done.order.codCollected).toBe(0);
+  });
+
+  it("delivered timing is honest about on-time vs late", () => {
+    const picked = pickupOrder(assignRider(baseOrder(), riderA, NOW).order, NOW).order;
+    const early = deliverOrder(picked, {}, NOW + 20 * 60_000).order;
+    expect(deliveredTiming(early)).toEqual({ onTime: true, minutes: 15 });
+    const late = deliverOrder(picked, {}, NOW + 50 * 60_000).order;
+    expect(deliveredTiming(late)).toEqual({ onTime: false, minutes: 15 });
+    expect(deliveredTiming(picked)).toBeNull();
+  });
+});
+
+describe("failed delivery + retry / admin cancel", () => {
+  it("fails from assigned/picked_up with a required reason", () => {
+    const assigned = assignRider(baseOrder(), riderA, NOW).order;
+    expect(failDelivery(assigned, "  ", NOW)).toMatchObject({ ok: false, reason: "reason-required" });
+    expect(failDelivery(baseOrder(), "x", NOW).ok).toBe(false); // ready, not with rider
+    const failed = failDelivery(pickupOrder(assigned, NOW).order, "Customer ဖုန်းမကိုင်ပါ", NOW + 60_000);
+    expect(failed.ok).toBe(true);
+    expect(failed.order.status).toBe("delivery_failed");
+    expect(failed.order.deliveryFailReason).toBe("Customer ဖုန်းမကိုင်ပါ");
+  });
+
+  it("admin reassigns a failed order (retry) clearing the failure", () => {
+    const assigned = assignRider(baseOrder(), riderA, NOW).order;
+    const failed = failDelivery(assigned, "လိပ်စာ ရှာမတွေ့ပါ", NOW).order;
+    const retry = assignRider(failed, riderB, NOW + 60_000);
+    expect(retry.ok).toBe(true);
+    expect(retry.order.status).toBe("assigned");
+    expect(retry.order.riderId).toBe(riderB.id);
+    expect(retry.order.deliveryFailReason).toBeUndefined();
+    // History still records the failure.
+    expect(retry.order.history.some((h) => h.status === "delivery_failed")).toBe(true);
+  });
+
+  it("admin cancels a failed order with reason; not other states", () => {
+    const assigned = assignRider(baseOrder(), riderA, NOW).order;
+    const failed = failDelivery(assigned, "Customer က ငြင်းလိုက်ပါတယ်", NOW).order;
+    expect(adminCancelFailed(failed, "", NOW)).toMatchObject({ ok: false, reason: "reason-required" });
+    const cancelled = adminCancelFailed(failed, "Customer က ပယ်ခိုင်းပါတယ်", NOW);
+    expect(cancelled.ok).toBe(true);
+    expect(cancelled.order.status).toBe("cancelled");
+    expect(cancelled.order.endReason).toBe("Customer က ပယ်ခိုင်းပါတယ်");
+    expect(adminCancelFailed(assigned, "x", NOW).ok).toBe(false);
+  });
+});
+
+describe("rider summaries", () => {
+  it("active deliveries sorted by ETA deadline; day summary totals", () => {
+    const late = assignRider(baseOrder({ id: "late", etaDeadline: NOW + 60 * 60_000 }), riderA, NOW).order;
+    const early = assignRider(baseOrder({ id: "early", etaDeadline: NOW + 10 * 60_000 }), riderA, NOW).order;
+    const other = assignRider(baseOrder({ id: "other" }), riderB, NOW).order;
+    expect(riderActiveDeliveries([late, early, other], riderA.id).map((o) => o.id)).toEqual(["early", "late"]);
+
+    const done1 = deliverOrder(pickupOrder(early, NOW).order, {}, NOW + 600_000).order;
+    const done2 = deliverOrder(
+      pickupOrder(assignRider(baseOrder({ id: "d2", subtotal: 5000, deliveryFee: 1500, total: 6500 }), riderA, NOW).order, NOW).order,
+      { codCollected: 6000, codNote: "လျှော့" }, NOW + 900_000,
+    ).order;
+    const summary = riderDaySummary([done1, done2, late], riderA.id, NOW);
+    expect(summary).toEqual({ deliveries: 2, codCollected: 16000, deliveryFees: 2500 });
+    // Another day sees nothing.
+    expect(riderDaySummary([done1], riderA.id, NOW + 24 * 3600_000).deliveries).toBe(0);
+  });
+});
+
+describe("settlement", () => {
+  function delivered(overrides: Partial<Order>): Order {
+    return baseOrder({ status: "delivered", deliveredAt: NOW + 600_000, riderId: riderA.id, riderName: riderA.name, codCollected: 10000, ...overrides });
+  }
+  const orders: Order[] = [
+    delivered({ id: "s1" }), // shop-shwe COD 9000+1000, collected 10000
+    delivered({ id: "s2", paymentMethod: "kbzpay", codCollected: 0 }), // shop-shwe KBZ 10000
+    delivered({
+      id: "s3", shopId: "shop-shan", shopName: "ရှမ်းတောင်တန်း ရှမ်းခေါက်ဆွဲ",
+      subtotal: 6500, deliveryFee: 1500, total: 8000, paymentMethod: "wave", codCollected: 0,
+      riderId: riderB.id, riderName: riderB.name,
+    }),
+    delivered({ id: "s4", deliveredAt: NOW - 24 * 3600_000 }), // yesterday — excluded
+    baseOrder({ id: "s5", status: "assigned", riderId: riderA.id }), // not delivered — excluded
+  ];
+
+  it("per-shop and per-rider figures without a commission rate", () => {
+    const s = settlementForDay(orders, NOW, null);
+    expect(s.commissionPercent).toBeNull();
+    expect(s.totals).toMatchObject({
+      ordersDelivered: 3, itemsSubtotal: 24500, deliveryFees: 3500,
+      codCollected: 10000, kbzpayAmount: 10000, waveAmount: 8000, commission: null,
+    });
+    const shwe = s.shops.find((x) => x.shopId === "shop-shwe")!;
+    expect(shwe).toMatchObject({
+      ordersDelivered: 2, itemsSubtotal: 18000, deliveryFees: 2000,
+      codCollected: 10000, kbzpayAmount: 10000, waveAmount: 0,
+      commission: null, subtotalAfterCommission: null,
+    });
+    const a = s.riders.find((x) => x.riderId === riderA.id)!;
+    expect(a).toMatchObject({ deliveries: 2, deliveryFees: 2000, codToHandIn: 10000 });
+    const b = s.riders.find((x) => x.riderId === riderB.id)!;
+    expect(b).toMatchObject({ deliveries: 1, deliveryFees: 1500, codToHandIn: 0 });
+  });
+
+  it("commission only when a rate is set; fee stays separate; 0% is explicit", () => {
+    const s = settlementForDay(orders, NOW, 10);
+    const shwe = s.shops.find((x) => x.shopId === "shop-shwe")!;
+    expect(shwe.commission).toBe(1800); // 10% of items subtotal only
+    expect(shwe.subtotalAfterCommission).toBe(16200);
+    expect(shwe.deliveryFees).toBe(2000); // untouched by commission
+    expect(s.totals.commission).toBe(2450);
+
+    const zero = settlementForDay(orders, NOW, 0);
+    expect(zero.commissionPercent).toBe(0);
+    expect(zero.totals.commission).toBe(0);
+    expect(zero.shops[0].commission).toBe(0);
+  });
+
+  it("text and CSV exports carry the same figures", () => {
+    const s = settlementForDay(orders, NOW, null);
+    const text = settlementText(s);
+    expect(text).toContain("မသတ်မှတ်ရသေးပါ");
+    expect(text).toContain("24,500 ကျပ်");
+    expect(text).toContain(riderA.name);
+    const csv = settlementCsv(s);
+    expect(csv).toContain("items_subtotal_mmk");
+    expect(csv).toContain("not_set");
+    expect(csv).toContain("24500");
+    const csvRated = settlementCsv(settlementForDay(orders, NOW, 10));
+    expect(csvRated).toContain("commission_percent,10");
+    expect(csvRated).toContain("1800");
+  });
+});
+
+describe("M3 migration", () => {
+  it("preserves M2 data, adds riders + demo orders once", () => {
+    const seed = seedState();
+    const m2 = {
+      ...seed,
+      schemaVersion: undefined,
+      riders: undefined,
+      currentRiderId: undefined,
+      settings: { acceptTimeoutMinutes: 15 },
+      orders: seed.orders.filter((o) => o.status === "pending"),
+      shops: seed.shops,
+    } as unknown as Parameters<typeof migrateState>[0];
+    const migrated = migrateState(m2);
+    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.settings.acceptTimeoutMinutes).toBe(15); // preserved
+    expect(migrated.settings.commissionPercent).toBeNull();
+    expect(migrated.riders).toHaveLength(3);
+    expect(migrated.orders.some((o) => o.id === "order-demo-ready")).toBe(true);
+    expect(migrated.orders.some((o) => o.id === "order-demo-assigned")).toBe(true);
+    expect(migrated.orders.some((o) => o.status === "pending")).toBe(true); // old order kept
+
+    // Second migration does not re-add deleted demo data.
+    const afterDelete = { ...migrated, riders: [], orders: [] };
+    const again = migrateState(afterDelete);
+    expect(again.riders).toHaveLength(0);
+    expect(again.orders).toHaveLength(0);
+  });
+});
