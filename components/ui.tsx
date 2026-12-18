@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { iconForCategoryName } from "@/lib/shop-categories";
 
 /** Turmeric cloche logo mark — နနွင်း over a serving dome, readable at small size. */
 export function LogoMark({ size = 52 }: { size?: number }) {
@@ -180,21 +181,132 @@ export function EmptyState({ title, body }: { title: string; body: string }) {
 }
 
 
-/** Small line icons for food categories (no emoji placeholders).
- *  Drawn in currentColor so active/inactive states stay readable. */
-export function CategoryIcon({ category, size = 26 }: { category: string; size?: number }) {
-  const common = {
-    width: size, height: size, viewBox: "0 0 24 24", fill: "none",
-    stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const, "aria-hidden": true,
-  };
-  if (category === "အားလုံး") return (<svg {...common}><path d="M4 17h16" /><path d="M5 17a7 7 0 0 1 14 0" /><path d="M12 10V8" /><circle cx="12" cy="6.5" r="1" fill="currentColor" stroke="none" /><path d="M3 20h18" /></svg>);
-  if (category.includes("ရှမ်း") || category.includes("ခေါက်ဆွဲ") || category.includes("တိုဟူး")) return (<svg {...common}><path d="M4 13h16a8 8 0 0 1-16 0Z" /><path d="M7 10c1.5-1.6 3.5-1.6 5 0s3.5 1.6 5 0" /><path d="M15 3l4 6M18.5 3L21 8" /></svg>);
-  if (category.includes("အကင်")) return (<svg {...common}><path d="M5 19L19 5" /><circle cx="9" cy="15" r="2.6" /><circle cx="13" cy="11" r="2.6" /><circle cx="16.5" cy="7.5" r="2.2" /></svg>);
-  if (category.includes("လက်ဖက်") || category.includes("အချိုရည်")) return (<svg {...common}><path d="M6 9h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5Z" /><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17" /><path d="M9 5.5c0-1 .8-1.2.8-2.2M13 5.5c0-1 .8-1.2.8-2.2" /></svg>);
-  if (category.includes("အချိုပွဲ")) return (<svg {...common}><path d="M5 20h14" /><path d="M6 20v-5h12v5" /><path d="M6 15c2 1.6 4-1.6 6 0s4-1.6 6 0" /><circle cx="12" cy="9" r="2" /><path d="M12 11v1" /></svg>);
-  if (category.includes("မြန်မာ") || category.includes("ထမင်း") || category.includes("အသုပ်") || category.includes("မုန့်")) return (<svg {...common}><path d="M4 14h16a8 8 0 0 1-16 0Z" /><path d="M7 11a5 5 0 0 1 10 0" /><path d="M9.5 7.5h.01M12 6.8h.01M14.5 7.5h.01" strokeWidth={2.6} /></svg>);
-  return (<svg {...common}><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4" /></svg>);
+/** Rich filled food illustrations for shop categories — full-colour
+ *  artwork on a soft tinted circle (customer row), never thin scribble
+ *  line icons. `icon` is an admin-chosen key; without one we guess
+ *  from the category name so legacy shops still look right. */
+export function CategoryIcon({ category, icon, size = 34 }: { category?: string; icon?: string; size?: number }) {
+  const key = icon ?? iconForCategoryName(category ?? "");
+  const common = { width: size, height: size, viewBox: "0 0 48 48", "aria-hidden": true } as const;
+  switch (key) {
+    case "plate":
+      return (
+        <svg {...common}>
+          <circle cx="24" cy="24" r="13" fill="#fff9ee" />
+          <circle cx="24" cy="24" r="13" fill="none" stroke="#d98e1a" strokeWidth="2.4" />
+          <circle cx="24" cy="24" r="8.6" fill="#fbf0d3" />
+          <path d="M6.5 12v7.2c0 1.5 1 2.4 2.3 2.6V36a2 2 0 0 0 4 0V12h-2.3v6.4H9.2V12Z" fill="#0c4a48" />
+          <path d="M38.6 12c2.4 2.8 3.4 6.6 3 10.6-.2 2-1.4 3-3 3.2V36a2 2 0 0 1-4 0V12Z" fill="#0c4a48" />
+        </svg>
+      );
+    case "rice":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="40" rx="13" ry="2.6" fill="rgba(120,84,20,0.18)" />
+          <path d="M10 25h28c-.8 8.6-6.4 14-14 14S10.8 33.6 10 25Z" fill="#5b93ad" />
+          <path d="M10 25h28c-.2 2.2-.7 4.2-1.6 6H11.6c-.9-1.8-1.4-3.8-1.6-6Z" fill="#7fb3c8" />
+          <path d="M13 25c.6-6.8 5.4-11 11-11s10.4 4.2 11 11Z" fill="#fffdf6" />
+          <circle cx="19" cy="19" r="1.5" fill="#f3e2b8" /><circle cx="25" cy="16.6" r="1.5" fill="#f3e2b8" />
+          <circle cx="29.5" cy="20.5" r="1.5" fill="#f3e2b8" /><circle cx="22.5" cy="21.5" r="1.3" fill="#ecd9ac" />
+          <rect x="17" y="38.6" width="14" height="2.8" rx="1.4" fill="#40708c" />
+        </svg>
+      );
+    case "noodle":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41" rx="13" ry="2.6" fill="rgba(15,94,92,0.20)" />
+          <path d="M30 5l8.5 13M35.5 4.5L42 15" stroke="#8a5a2b" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M8 24h32c-.9 9.4-7.2 15.4-16 15.4S8.9 33.4 8 24Z" fill="#0f5e5c" />
+          <path d="M8 24h32c-.2 2.4-.8 4.6-1.8 6.6H9.8C8.8 28.6 8.2 26.4 8 24Z" fill="#17807a" />
+          <ellipse cx="24" cy="24" rx="16" ry="3.4" fill="#e8873a" />
+          <path d="M13 23.4c2.6-2.4 5.4 1.8 8 0s5.4 1.8 8 0 4.4 1.4 6 .4" fill="none" stroke="#fbe3a1" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="17" cy="22.4" r="3.4" fill="#fffdf6" /><circle cx="17" cy="22.4" r="1.7" fill="#f5be3c" />
+          <circle cx="31" cy="22" r="2.2" fill="#2e8b57" /><circle cx="27.5" cy="20.6" r="1.7" fill="#57a773" />
+          <rect x="17" y="39" width="14" height="2.8" rx="1.4" fill="#0c4a48" />
+        </svg>
+      );
+    case "grill":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="42" rx="12" ry="2.4" fill="rgba(138,74,8,0.20)" />
+          <path d="M9 39L39 9" stroke="#8a5a2b" strokeWidth="2.8" strokeLinecap="round" />
+          <g transform="rotate(45 17 31)"><rect x="11" y="25.5" width="12" height="11" rx="4" fill="#b85c1e" /><rect x="11" y="25.5" width="12" height="4.6" rx="2.3" fill="#d97b2f" /></g>
+          <g transform="rotate(45 24.5 23.5)"><rect x="18.5" y="18" width="12" height="11" rx="4" fill="#8a4a08" /><rect x="18.5" y="18" width="12" height="4.6" rx="2.3" fill="#c46a10" /></g>
+          <g transform="rotate(45 32 16)"><rect x="26" y="10.5" width="12" height="11" rx="4" fill="#c46a10" /><rect x="26" y="10.5" width="12" height="4.6" rx="2.3" fill="#eda92e" /></g>
+          <circle cx="20.5" cy="27.5" r="2.6" fill="#2e8b57" /><circle cx="28" cy="20" r="2.6" fill="#c0392b" />
+        </svg>
+      );
+    case "tea":
+      return (
+        <svg {...common}>
+          <ellipse cx="23" cy="41.5" rx="14" ry="2.8" fill="rgba(61,107,30,0.20)" />
+          <path d="M18 13c-1.8-2.2 1.8-3.4 0-5.6M26 13c-1.8-2.2 1.8-3.4 0-5.6" fill="none" stroke="#57a773" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M10 19h24v7.5c0 6.4-4.6 10.5-12 10.5S10 32.9 10 26.5Z" fill="#fffdf6" />
+          <path d="M10 19h24v4.4H10Z" fill="#d98e1a" />
+          <path d="M34 21.5h2.6a5 5 0 0 1 0 10H34" fill="none" stroke="#0f5e5c" strokeWidth="3" />
+          <path d="M10 30.5c3.4 4.4 7.6 6.5 12 6.5s8.6-2.1 12-6.5c-.8 4-5.4 6.5-12 6.5s-11.2-2.5-12-6.5Z" fill="#cdeadd" />
+          <ellipse cx="22" cy="40.4" rx="13" ry="2.6" fill="#0f5e5c" opacity="0.85" />
+        </svg>
+      );
+    case "dessert":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41" rx="13" ry="2.6" fill="rgba(156,43,62,0.18)" />
+          <path d="M11 38h26l-3.2-15H14.2Z" fill="#f3b8c6" />
+          <path d="M12.6 31.5h22.8l-1-4.6H13.6Z" fill="#fff3f6" />
+          <path d="M14.2 23h19.6c.4-3.8-3.4-6-9.8-6s-10.2 2.2-9.8 6Z" fill="#fffdf6" />
+          <circle cx="24" cy="14.5" r="4" fill="#c0392b" />
+          <circle cx="22.6" cy="13.2" r="1.3" fill="#f2a49b" />
+          <path d="M24 10.8c.6-2 2.2-3.2 4.2-3.6" fill="none" stroke="#2e8b57" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="9" y="38" width="30" height="3" rx="1.5" fill="#d98e1a" />
+        </svg>
+      );
+    case "drink":
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="42" rx="11" ry="2.4" fill="rgba(29,90,134,0.20)" />
+          <path d="M29 6l-4.5 12" stroke="#0f5e5c" strokeWidth="3.4" strokeLinecap="round" />
+          <path d="M14 15h20l-2.2 24a3 3 0 0 1-3 2.7h-9.6a3 3 0 0 1-3-2.7Z" fill="#cfe8f5" />
+          <path d="M15.3 22h17.4l-1.5 17a3 3 0 0 1-3 2.7h-8.4a3 3 0 0 1-3-2.7Z" fill="#f0a832" />
+          <circle cx="21" cy="30" r="2" fill="#fbe3a1" /><circle cx="27" cy="35" r="1.6" fill="#fbe3a1" />
+          <circle cx="25" cy="26.5" r="1.3" fill="#fff3d6" />
+          <path d="M14 15h20l-.4 4.4H14.4Z" fill="#fffdf6" opacity="0.75" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <ellipse cx="24" cy="41" rx="13" ry="2.6" fill="rgba(110,90,51,0.20)" />
+          <path d="M17 14c-1.8-2.2 1.8-3.4 0-5.6M25 14c-1.8-2.2 1.8-3.4 0-5.6M33 14c-1.8-2.2 1.8-3.4 0-5.6" fill="none" stroke="#d98e1a" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M8 23h32c-.9 9.4-7.2 15.4-16 15.4S8.9 32.4 8 23Z" fill="#0f5e5c" />
+          <ellipse cx="24" cy="23" rx="16" ry="3.4" fill="#f0b429" />
+          <circle cx="18" cy="22.4" r="2.4" fill="#2e8b57" /><circle cx="27" cy="21.8" r="2.8" fill="#c0392b" />
+          <circle cx="32" cy="23" r="1.8" fill="#fbe3a1" />
+          <rect x="17" y="38.4" width="14" height="2.8" rx="1.4" fill="#0c4a48" />
+        </svg>
+      );
+  }
+}
+
+/** Branded splash shown while the app opens — current turmeric +
+ *  liquid-glass design (the old brown loading page is gone). It is
+ *  only a first-paint state: state loads from on-device storage, so
+ *  this fades straight into the app without artificial delay. */
+export function SplashScreen() {
+  return (
+    <main className="app-column splash-in mx-auto flex min-h-dvh w-full max-w-[440px] flex-col items-center justify-center px-6" data-testid="splash">
+      <div className="glass-chip flex h-28 w-28 items-center justify-center rounded-[32px]" aria-hidden>
+        <LogoMark size={84} />
+      </div>
+      <p className="mt-5 text-[26px] font-extrabold leading-normal tracking-tight text-teal">ရွှေမိုင်းဆတ်</p>
+      <p className="text-[12px] font-extrabold tracking-[0.22em] text-primary">SHWE MONG HSAT</p>
+      <p className="mt-2 text-sm font-semibold text-ink/60">မိုင်းဆတ် · အစားအစာ ပို့ဆောင်မှု</p>
+      <div className="mt-7 h-1.5 w-36 overflow-hidden rounded-full bg-primary/20" role="progressbar" aria-label="ဖွင့်နေပါသည်">
+        <div className="splash-bar primary-grad h-full w-1/2 rounded-full" />
+      </div>
+      <p className="mt-3 text-[13px] font-semibold text-ink/50">ဖွင့်နေပါသည်…</p>
+    </main>
+  );
 }
 
 /** Location pin for the ward selector. */

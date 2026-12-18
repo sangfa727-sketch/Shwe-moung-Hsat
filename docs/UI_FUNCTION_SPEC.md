@@ -73,9 +73,14 @@ unchanged; utilities in `app/globals.css`):
   sheets (`.glass-sheet`), toast (`.glass-toast`).
 - **Home cues** (from the reference middle screen the user liked):
   ward/location row with a glass pin circle, circular category icon
-  chips with labels underneath (real categories, inline SVG icons in
-  `components/ui.tsx` `CategoryIcon` — no emoji, no fake
-  discount/rating/calorie/heart badges).
+  chips with labels underneath (real admin-managed categories, rich
+  full-colour filled food illustrations in `components/ui.tsx`
+  `CategoryIcon` on soft tinted circles — never thin line icons, no
+  emoji, no fake discount/rating/calorie/heart badges).
+- **Splash / loading:** turmeric + liquid-glass branded splash
+  (logo, ရွှေမိုင်းဆတ်, shimmer bar) for first paint / route loading;
+  ivory `html` background so no old brown page flashes. It is only a
+  first-paint state — no artificial delay before the app.
 - **Solid on purpose:** content cards stay white/pastel with **no blur**
   (Burmese text/prices/statuses crisp, scroll cheap); primary buttons
   stay turmeric gradient pills; owner/admin/rider screens keep calm
@@ -223,7 +228,7 @@ editing after save clears the saved banner. Create-shop uses the same form.
 
 | Group | Fields |
 |---|---|
-| ဆိုင်အချက်အလက် | cover photo (upload/replace/remove), name (required), ward chips (required), shop category chips (မြန်မာစာ/ရှမ်းစာ/အကင်/လက်ဖက်ရည်ဆိုင်/အချိုပွဲ/အခြား), description, **phone** (Myanmar mobile validated + normalised; shown on customer shop detail as `tel:`), **address**, **landmark** |
+| ဆိုင်အချက်အလက် | cover photo (wide preview, upload/replace/remove; shown full-card to customers), name (required), ward chips (required), shop category chips (admin-managed list, §2.3b), description, **phone** (Myanmar mobile validated + normalised; shown on customer shop detail as `tel:`), **address**, **landmark** |
 | ဖွင့်ချိန်နှင့် မှာယူမှု | open/closed toggle, **open time / close time** (`HH:MM`; both or neither; equal rejected; overnight allowed; “အချိန် ရှင်းရန်” clears), **closed days** chips (တနင်္ဂနွေ…စနေ), prep minutes (0–240), **minimum order** MMK (food subtotal; empty = none; enforced in cart + checkout + order creation) |
 
 Customer-visible effects (layout unchanged): cover thumb on shop card/detail,
@@ -338,6 +343,17 @@ glass header/nav only; every control performs on-device.
   suspended banner. In-flight orders continue.
 - **Delete guard**: shop with any order history cannot be deleted
   (suspend instead); never-ordered shop deletes with its menu items.
+
+### 2.3b Shop categories (အမျိုးအစား)
+- Admin CRUD for the shop category list (`shopCategories`: name,
+  icon key, colour key) with live preview; this one list drives the
+  customer category circles and the category chips in owner
+  application / owner settings / admin shop forms.
+- Rename rewrites every shop using the old name. Delete moves its
+  shops to the fallback category (“အခြား” when present, else the
+  first remaining) with a confirm naming the count — shops are never
+  orphaned; the last remaining category cannot be deleted. Duplicate
+  names and the reserved “အားလုံး” are rejected.
 
 ### 2.4 Riders
 - **Assign board** on top: ready-unassigned orders with one-tap rider
@@ -496,7 +512,10 @@ completed functions only. No fake promo/discount/rating/calories.
 - **♥ favourite toggle** on every shop card (persisted), "♥ အကြိုက်ဆုံးသာ"
   filter; **recently-ordered shops** shortcut row from real order
   history (cancelled/rejected skipped).
-- Shop card: cover/art, name, category·ward, demo badge, state pill
+- Shop card: **full-card cover photo** when the shop uploaded one
+  (name/category·ward overlaid on a bottom gradient, open badge +
+  ♥ on the photo, description/ETA below); without a photo, the
+  compact gradient-initial row. State pill
   (ဖွင့်ထားသည် / ပိတ်ထားသည် / ယာယီရပ်ထားသည် / ဖွင့်ချိန် HH:MM–HH:MM /
   ဒီနေ့ ပိတ်ရက်), ETA chip, delivery fee, min-order.
 - **Cart bar (non-blocking):** compact floating pill (max 340px, not
@@ -505,7 +524,8 @@ completed functions only. No fake promo/discount/rating/calories.
   card always scrolls fully clear and stays tappable.
 
 ### 4.2 Shop detail
-- Header card: cover, name, category·ward, state pill, ♥ favourite,
+- Cover banner (full-width photo with name overlay) when uploaded,
+  then header card: name, category·ward, state pill, ♥ favourite,
   description, address/landmark, hours, ETA breakdown, fee, min-order,
   big **call shop** button when a phone exists.
 - **Menu search** within the shop + **sticky category chip nav**

@@ -51,7 +51,7 @@ describe("online / offline (Section 3)", () => {
       riders: state.riders.map((r) => ({ ...r, isOnline: undefined })),
     };
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(8);
+    expect(migrated.schemaVersion).toBe(9);
     expect(migrated.riders[0].isOnline).toBe(true);
     expect(migrated.riders[2].isOnline).toBe(false); // admin-inactive demo rider
     expect(migrated.orders.length).toBe(state.orders.length);

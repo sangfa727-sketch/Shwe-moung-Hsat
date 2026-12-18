@@ -1,6 +1,6 @@
 "use client";
 import React, { useMemo, useRef, useState } from "react";
-import type { AppState, Shop, Ward } from "@/lib/types";
+import type { AppState, Shop, ShopCategory, Ward } from "@/lib/types";
 import { deleteWard, formatMMK, shopOpenState, uid, upsertShop, upsertWard } from "@/lib/logic";
 import {
   adminDashboard, adminSalesByDay, deleteShop, exportStateJson, moveWard,
@@ -17,15 +17,21 @@ import { AdminOrders, formatClock, useNow } from "./Orders";
 import { AdminRiders, Settlement } from "./Rider";
 import { ShopForm } from "./Owner";
 import { ConnectionCard } from "./Auth";
-import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, artClass, inputCls } from "./ui";
+import { CategoryIcon, Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, artClass, inputCls } from "./ui";
+import {
+  CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, addShopCategory, categoryColor,
+  categoryDeleteFallback, deleteShopCategory, ensureShopCategories,
+  shopCountForCategory, updateShopCategory, type CategoryDraft, type CategoryIconKey,
+} from "@/lib/shop-categories";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
-type AdminTab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "settlement" | "reports" | "settings";
+type AdminTab = "dashboard" | "orders" | "shops" | "categories" | "riders" | "wards" | "settlement" | "reports" | "settings";
 
 const TABS: [AdminTab, string][] = [
   ["dashboard", "ပင်မ"],
   ["orders", "Order"],
   ["shops", "ဆိုင်များ"],
+  ["categories", "အမျိုးအစား"],
   ["riders", "Rider"],
   ["wards", "ရပ်ကွက်"],
   ["settlement", "ငွေရှင်း"],
@@ -58,6 +64,7 @@ export function Admin({ state, setState, showToast, connected, profile, onSignOu
       {tab === "dashboard" && <Dashboard state={state} now={now} go={setTab} />}
       {tab === "orders" && <AdminOrders state={state} setState={setState} showToast={showToast} />}
       {tab === "shops" && <AdminShops state={state} setState={setState} showToast={showToast} now={now} />}
+      {tab === "categories" && <AdminCategories state={state} setState={setState} showToast={showToast} />}
       {tab === "riders" && <AdminRiders state={state} setState={setState} showToast={showToast} />}
       {tab === "wards" && <AdminWards state={state} setState={setState} showToast={showToast} />}
       {tab === "settlement" && <Settlement state={state} setState={setState} showToast={showToast} />}
@@ -451,6 +458,184 @@ function AdminShops({ state, setState, showToast, now }: {
             setDeleteTarget(null);
           }} />
       )}
+    </div>
+  );
+}
+
+/* ----------------------------- Categories ----------------------------- */
+
+/** Admin-managed shop categories: add / edit / delete with icon +
+ *  colour. Customer category row and shop forms read this same list.
+ *  Deleting moves its shops to the fallback category (never orphan). */
+function AdminCategories({ state, setState, showToast }: {
+  state: AppState; setState: SetState; showToast: (m: string) => void;
+}) {
+  const categories = ensureShopCategories(state.shopCategories, state.shops);
+  const [editing, setEditing] = useState<ShopCategory | "new" | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ShopCategory | null>(null);
+  const fallback = deleteTarget ? categoryDeleteFallback(categories, deleteTarget.id) : null;
+  const deleteCount = deleteTarget ? shopCountForCategory(state.shops, deleteTarget.name) : 0;
+
+  function apply(next: { categories: ShopCategory[]; shops: Shop[] }, msg: string) {
+    setState((st) => (st ? { ...st, shopCategories: next.categories, shops: next.shops } : st));
+    showToast(msg);
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-extrabold">ဆိုင်အမျိုးအစားများ ({categories.length})</h3>
+        <button type="button" data-testid="admin-add-category" onClick={() => setEditing("new")}
+          className="primary-grad min-h-[44px] rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.97]">
+          + အမျိုးအစား ထည့်ရန်
+        </button>
+      </div>
+      <p className="text-[13px] leading-relaxed text-ink/60">
+        ဒီစာရင်းက Customer ဆိုင်စာရင်း အပေါ်က အမျိုးအစား စက်ဝိုင်းတွေနဲ့
+        ဆိုင်ရှင် လျှောက်ထား/ပြင်ရာမှာ ရွေးရတဲ့ အမျိုးအစားတွေပါ။
+      </p>
+
+      {categories.map((cat) => {
+        const col = categoryColor(cat.color);
+        const count = shopCountForCategory(state.shops, cat.name);
+        return (
+          <article key={cat.id} className="card-premium flex items-center gap-3 rounded-[16px] p-3" data-testid={`admin-category-${cat.id}`}>
+            <span className="cat-circle flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full"
+              style={{ background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)` }} aria-hidden>
+              <CategoryIcon category={cat.name} icon={cat.icon} size={36} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h4 className="truncate font-extrabold leading-normal">{cat.name}</h4>
+              <p className="text-[13px] font-semibold text-ink/55">ဆိုင် {count} ဆိုင်</p>
+            </div>
+            <button type="button" data-testid={`admin-category-edit-${cat.id}`} onClick={() => setEditing(cat)}
+              className="min-h-[44px] shrink-0 rounded-full bg-white px-4 text-sm font-extrabold text-teal ring-1 ring-primary/35 active:scale-[0.98]">
+              ပြင်ရန်
+            </button>
+            <button type="button" data-testid={`admin-category-delete-${cat.id}`}
+              onClick={() => {
+                if (categories.length <= 1) { showToast("နောက်ဆုံး အမျိုးအစားတစ်ခုကို ဖျက်လို့မရပါ"); return; }
+                setDeleteTarget(cat);
+              }}
+              className="min-h-[44px] shrink-0 rounded-full px-3 text-sm font-semibold text-ink/45 active:scale-[0.98]">
+              ဖျက်ရန်
+            </button>
+          </article>
+        );
+      })}
+
+      {editing && (
+        <Sheet title={editing === "new" ? "အမျိုးအစား အသစ် ထည့်ရန်" : "အမျိုးအစား ပြင်ရန်"} onClose={() => setEditing(null)}>
+          <CategoryFormSheet
+            initial={editing === "new" ? null : editing}
+            onClose={() => setEditing(null)}
+            onSubmit={(draft) => {
+              if (editing === "new") {
+                const r = addShopCategory(categories, draft, uid("cat"));
+                if (!r.ok) { showToast(r.error); return false; }
+                apply({ categories: r.categories, shops: state.shops }, `“${draft.name.trim()}” အမျိုးအစား ထည့်ပြီးပါပြီ`);
+              } else {
+                const r = updateShopCategory(categories, state.shops, editing.id, draft);
+                if (!r.ok) { showToast(r.error); return false; }
+                apply(r, `“${draft.name.trim()}” ပြင်ပြီးပါပြီ`);
+              }
+              setEditing(null);
+              return true;
+            }} />
+        </Sheet>
+      )}
+
+      {deleteTarget && fallback && (
+        <ConfirmDialog title="အမျိုးအစား ဖျက်မလား?"
+          body={deleteCount > 0
+            ? `“${deleteTarget.name}” ကို ဖျက်လိုက်ရင် အဲဒီအမျိုးအစားက ဆိုင် ${deleteCount} ဆိုင်ကို “${fallback.name}” ထဲ ရွှေ့ပေးပါမယ်။ ဆိုင်တွေ မပျောက်ပါ။`
+            : `“${deleteTarget.name}” အမျိုးအစားကို ဖျက်ပါမယ်။ ဒီအမျိုးအစားမှာ ဆိုင် မရှိပါ။`}
+          confirmLabel="ဖျက်မယ်" onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            const r = deleteShopCategory(categories, state.shops, deleteTarget.id);
+            if (!r.ok) { showToast(r.error); setDeleteTarget(null); return; }
+            apply(r, r.movedCount > 0
+              ? `“${deleteTarget.name}” ဖျက်ပြီး ဆိုင် ${r.movedCount} ဆိုင်ကို “${r.movedTo}” ထဲ ရွှေ့ပြီးပါပြီ`
+              : `“${deleteTarget.name}” ဖျက်ပြီးပါပြီ`);
+            setDeleteTarget(null);
+          }} />
+      )}
+    </div>
+  );
+}
+
+function CategoryFormSheet({ initial, onClose, onSubmit }: {
+  initial: ShopCategory | null;
+  onClose: () => void;
+  onSubmit: (draft: CategoryDraft) => boolean;
+}) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [icon, setIcon] = useState<CategoryIconKey>((initial?.icon as CategoryIconKey) ?? "bowl");
+  const [color, setColor] = useState(initial?.color ?? "turmeric");
+  const [error, setError] = useState("");
+  const col = categoryColor(color);
+
+  function submit() {
+    if (!name.trim()) { setError("အမျိုးအစား နာမည် ထည့်ပေးပါ"); return; }
+    if (onSubmit({ name, icon, color })) setError("");
+    else setError("သိမ်းလို့မရပါ — နာမည် ထပ်နေလား စစ်ပေးပါ");
+  }
+
+  return (
+    <div className="space-y-3.5">
+      <div className="flex items-center gap-3">
+        <span className="cat-circle flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-full"
+          style={{ background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)` }} aria-hidden>
+          <CategoryIcon category={name} icon={icon} size={42} />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-[15px] font-extrabold leading-normal">{name.trim() || "အမျိုးအစား နာမည်"}</p>
+          <p className="text-[13px] font-semibold text-ink/55">Customer ဘက်မှာ ဒီပုံစံ ပေါ်ပါမယ်</p>
+        </div>
+      </div>
+      <Field label="အမျိုးအစား နာမည်">
+        <input data-testid="category-name" value={name} onChange={(e) => setName(e.target.value)}
+          className={inputCls} placeholder="ဥပမာ — ပင်လယ်စာ" />
+      </Field>
+      <div>
+        <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">ပုံသင်္ကေတ</span>
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="ပုံသင်္ကေတ ရွေးရန်">
+          {CATEGORY_ICON_OPTIONS.map((opt) => (
+            <button key={opt.key} type="button" role="radio" aria-checked={icon === opt.key}
+              data-testid={`category-icon-${opt.key}`} aria-label={opt.label}
+              onClick={() => setIcon(opt.key)}
+              className="cat-circle flex h-[52px] w-[52px] items-center justify-center rounded-full transition active:scale-95"
+              style={{
+                background: `linear-gradient(150deg, #ffffff 0%, ${col.bg} 55%, ${col.bg} 100%)`,
+                boxShadow: icon === opt.key ? `0 0 0 2.5px ${col.ink}` : undefined,
+              }}>
+              <CategoryIcon icon={opt.key} size={36} />
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">အရောင်</span>
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="အရောင် ရွေးရန်">
+          {CATEGORY_COLOR_OPTIONS.map((opt) => (
+            <button key={opt.key} type="button" role="radio" aria-checked={color === opt.key}
+              data-testid={`category-color-${opt.key}`} aria-label={opt.label}
+              onClick={() => setColor(opt.key)}
+              className="h-11 w-11 rounded-full ring-1 ring-black/10 transition active:scale-95"
+              style={{
+                background: opt.bg,
+                boxShadow: color === opt.key ? `0 0 0 2.5px ${opt.ink}` : undefined,
+              }} />
+          ))}
+        </div>
+      </div>
+      {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
+      <div className="grid grid-cols-2 gap-3">
+        <button type="button" onClick={onClose} className="glass-chip min-h-[50px] rounded-full font-bold active:scale-[0.98]">
+          မလုပ်တော့ပါ
+        </button>
+        <PrimaryBtn testId="category-save" onClick={submit}>{initial ? "သိမ်းရန်" : "ထည့်ရန်"}</PrimaryBtn>
+      </div>
     </div>
   );
 }

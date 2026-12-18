@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-html { -webkit-tap-highlight-color: transparent; }
+html { -webkit-tap-highlight-color: transparent; background: #fff9ee; }
 body {
   color: #2e2417;
   font-size: 15px;
@@ -199,4 +199,13 @@ header.hero-dark { border-radius: 0 0 26px 26px; }
   .glass-nav, .glass-chip, .glass-input, .glass-sheet { background: #fffdf6; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .glass-toast { background: #0c4a48; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .app-column { background: linear-gradient(180deg, #fff9ee, #faecd0); }
+}
+
+/* Splash / loading — turmeric + liquid-glass, quick shimmer only */
+@keyframes splash-in { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
+.splash-in { animation: splash-in .35s cubic-bezier(.22,.8,.3,1) both; }
+@keyframes splash-bar { 0% { transform: translateX(-110%); } 100% { transform: translateX(230%); } }
+.splash-bar { animation: splash-bar 1.1s cubic-bezier(.45,.05,.55,.95) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .splash-in, .splash-bar { animation: none; }
 }

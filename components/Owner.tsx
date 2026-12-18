@@ -17,17 +17,17 @@ import {
 } from "@/lib/shop-registration";
 import { OwnerOrders } from "./Orders";
 import {
-  Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Toggle,
+  CategoryIcon, Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Toggle,
   artClass, copyToClipboard, inputCls,
 } from "./ui";
+import { categoryColor, ensureShopCategories } from "@/lib/shop-categories";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 type OwnerTab = "orders" | "menu" | "sales" | "settings";
 
-export const SHOP_CATEGORIES = ["မြန်မာစာ", "ရှမ်းစာ", "အကင်", "လက်ဖက်ရည်ဆိုင်", "အချိုပွဲ", "အခြား"];
-
-/** Downscale a picked photo to an on-device data URL (max 800px). */
-async function photoToDataUrl(file: File): Promise<string> {
+/** Downscale a picked photo to an on-device data URL so localStorage
+ *  stays healthy: menu photos max 800px, shop cover max 1200px. */
+async function photoToDataUrl(file: File, maxPx = 800): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -36,7 +36,7 @@ async function photoToDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error("bad image"));
       img.src = url;
     });
-    const scale = Math.min(1, 800 / Math.max(img.width, img.height));
+    const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(img.width * scale);
     canvas.height = Math.round(img.height * scale);
@@ -835,7 +835,10 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [wardId, setWardId] = useState(initial?.wardId ?? state.wards[0]?.id ?? "");
-  const [category, setCategory] = useState(initial?.category ?? SHOP_CATEGORIES[0]);
+  const shopCategories = ensureShopCategories(state.shopCategories, state.shops);
+  const [category, setCategory] = useState(
+    initial?.category ?? shopCategories[0]?.name ?? "အခြား",
+  );
   const [description, setDescription] = useState(initial?.description ?? "");
   const [phone, setPhone] = useState(initial?.phone ?? "");
   const [address, setAddress] = useState(initial?.address ?? "");
@@ -855,7 +858,7 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
 
   async function onCover(file: File) {
     try {
-      setCover(await photoToDataUrl(file));
+      setCover(await photoToDataUrl(file, 1200));
       touch();
     } catch {
       setError("ပုံကို ဖတ်လို့မရပါ။ တခြားပုံ ရွေးကြည့်ပါ");
@@ -912,25 +915,36 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
     <div className="space-y-3" data-testid="owner-settings">
       <section className="card-premium space-y-3 rounded-[16px] p-3.5" aria-label="ဆိုင်အချက်အလက်">
         <h3 className={groupTitle}>ဆိုင်အချက်အလက်</h3>
-        <div className="flex items-center gap-3">
+        <div>
+          <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">ဆိုင်ပုံ</span>
           {cover ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={cover} alt="ဆိုင်ပုံ" className="h-16 w-16 rounded-[14px] object-cover shadow ring-1 ring-primary/25" />
+            <div className="relative overflow-hidden rounded-[16px] ring-1 ring-primary/25">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={cover} alt="ဆိုင်ပုံ" data-testid="shop-cover-preview" className="h-[140px] w-full object-cover" />
+              <span className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/65 to-transparent" aria-hidden />
+              <span className="absolute inset-x-3 bottom-2 truncate text-[15px] font-extrabold text-white drop-shadow-[0_1px_5px_rgba(0,0,0,0.6)]">
+                {name.trim() || "ဆိုင်နာမည်"}
+              </span>
+            </div>
           ) : (
-            <div className={`art ${artClass(category)} flex h-16 w-16 items-center justify-center rounded-[14px] text-xl font-extrabold text-white shadow`} aria-hidden>
-              <span className="drop-shadow">{(name.trim() || "ဆိုင်").slice(0, 1)}</span>
+            <div className={`art ${artClass(category)} flex h-[104px] w-full flex-col items-center justify-center gap-1 rounded-[16px] text-white shadow`} aria-hidden>
+              <span className="text-2xl font-extrabold drop-shadow">{(name.trim() || "ဆိုင်").slice(0, 1)}</span>
+              <span className="text-xs font-bold text-white/90 drop-shadow">ပုံမရှိသေးပါ — အရောင်ကတ်နဲ့ ပြပါမယ်</span>
             </div>
           )}
-          <div className="space-y-1">
+          <p className="mt-1.5 text-[13px] leading-relaxed text-ink/55">
+            Customer ဆိုင်စာရင်းမှာ ကတ်အပြည့် ဒီပုံ ပေါ်ပါမယ်။ အလျားရှည်တဲ့ ဆိုင်/အစားအစာ ပုံ တင်ရင် အလှဆုံးပါ။
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
             <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="ဆိုင်ပုံ ရွေးရန်"
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) void onCover(f); }} />
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void onCover(f); e.target.value = ""; }} />
             <button type="button" data-testid="shop-cover-upload" onClick={() => fileRef.current?.click()}
               className="min-h-[44px] rounded-full bg-teal-soft px-5 font-bold text-teal ring-1 ring-primary/30 active:scale-[0.98]">
               {cover ? "ဆိုင်ပုံ ပြောင်းရန်" : "ဆိုင်ပုံ တင်ရန်"}
             </button>
             {cover && (
-              <button type="button" onClick={() => { setCover(undefined); touch(); }}
-                className="block min-h-[44px] rounded-full px-5 font-semibold text-danger">ပုံ ဖယ်ရန်</button>
+              <button type="button" data-testid="shop-cover-remove" onClick={() => { setCover(undefined); touch(); }}
+                className="min-h-[44px] rounded-full px-5 font-semibold text-danger">ပုံ ဖယ်ရန်</button>
             )}
           </div>
         </div>
@@ -949,10 +963,18 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
         <div>
           <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">ဆိုင်အမျိုးအစား</span>
           <div className="flex flex-wrap gap-1.5">
-            {SHOP_CATEGORIES.map((c) => (
-              <Chip key={c} active={category === c} onClick={() => { setCategory(c); touch(); }}>{c}</Chip>
+            {shopCategories.map((c) => (
+              <Chip key={c.id} testId={`shop-category-${c.name}`} active={category === c.name}
+                onClick={() => { setCategory(c.name); touch(); }}>
+                <span className="mr-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full align-middle"
+                  style={{ background: categoryColor(c.color).bg }} aria-hidden>
+                  <CategoryIcon category={c.name} icon={c.icon} size={18} />
+                </span>
+                {c.name}
+              </Chip>
             ))}
           </div>
+          <p className="mt-1.5 text-[13px] text-ink/55">အမျိုးအစားတွေကို Admin က စီမံပါတယ်။</p>
         </div>
         <Field label="ဆိုင်အကြောင်း အကျဉ်း">
           <input value={description} onChange={(e) => { setDescription(e.target.value); touch(); }}
