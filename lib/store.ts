@@ -20,6 +20,7 @@ export function loadState(): AppState {
     if (!parsed || !Array.isArray(parsed.wards) || !Array.isArray(parsed.shops) || !Array.isArray(parsed.items)) {
       return seedState();
     }
+    if (!parsed.cityName || parsed.cityName === "မြို့အမည် မသတ်မှတ်ရသေး") parsed.cityName = "မိုင်းဆတ်";
     if (!parsed.wards.some((w) => w.id === parsed.selectedWardId)) {
       parsed.selectedWardId = parsed.wards[0]?.id ?? "";
     }

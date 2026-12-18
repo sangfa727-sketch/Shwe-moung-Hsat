@@ -3,7 +3,7 @@ import type { AppState } from "./types";
 /**
  * Clearly-labelled demo data so Milestone 1 is phone-testable before real
  * shops join. Everything here is editable/deletable in-app (Admin + Owner).
- * City name is intentionally a placeholder: it is not decided yet.
+ * City is မိုင်းဆတ် (Mong Hsat); app brand is ရွှေမိုင်းဆတ် (Shwe Mong Hsat).
  */
 export function seedState(): AppState {
   const wards = [
@@ -12,7 +12,7 @@ export function seedState(): AppState {
     { id: "ward-3", name: "ရပ်ကွက် (၃)", deliveryFee: 2000, deliveryMinutes: 40, isDemo: true },
   ];
   const shops = [
-    { id: "shop-shwe", name: "ရွှေမောင် စားသောက်ဆိုင်", wardId: "ward-1", category: "မြန်မာစာ", description: "နမူနာဆိုင် — ထမင်းဟင်း၊ ကြက်သားဟင်း", prepMinutes: 15, isOpen: true, isDemo: true },
+    { id: "shop-shwe", name: "ရွှေတောင် စားသောက်ဆိုင်", wardId: "ward-1", category: "မြန်မာစာ", description: "နမူနာဆိုင် — ထမင်းဟင်း၊ ကြက်သားဟင်း", prepMinutes: 15, isOpen: true, isDemo: true },
     { id: "shop-shan", name: "ရှမ်းတောင်တန်း ရှမ်းခေါက်ဆွဲ", wardId: "ward-2", category: "ရှမ်းစာ", description: "နမူနာဆိုင် — ရှမ်းခေါက်ဆွဲ၊ တိုဟူးနွေး", prepMinutes: 10, isOpen: true, isDemo: true },
     { id: "shop-grill", name: "ညဈေး အကင်ဆိုင်", wardId: "ward-1", category: "အကင်", description: "နမူနာဆိုင် — ကြက်ကင်၊ ဝက်ကင်", prepMinutes: 25, isOpen: true, isDemo: true },
     { id: "shop-tea", name: "မနက်ခင်း လက်ဖက်ရည်ဆိုင်", wardId: "ward-3", category: "လက်ဖက်ရည်ဆိုင်", description: "နမူနာဆိုင် — လက်ဖက်ရည်၊ မုန့်ဟင်းခါး", prepMinutes: 10, isOpen: false, isDemo: true },
@@ -29,7 +29,7 @@ export function seedState(): AppState {
     { id: "item-mohinga", shopId: "shop-tea", name: "မုန့်ဟင်းခါး", price: 3000, category: "မုန့်ဟင်းခါး", description: "ငါးခူ မုန့်ဟင်းခါး", isAvailable: true, isDemo: true },
   ];
   return {
-    cityName: "မြို့အမည် မသတ်မှတ်ရသေး",
+    cityName: "မိုင်းဆတ်",
     wards,
     shops,
     items,

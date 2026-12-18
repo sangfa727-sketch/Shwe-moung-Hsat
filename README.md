@@ -1,6 +1,8 @@
-# ရွှေမောင်ဆတ် — Shwe-moung-Hsat
+# ရွှေမိုင်းဆတ် — Shwe Mong Hsat
 
-မြို့တစ်မြို့လုံးက ဆိုင်အများကြီးကို ရပ်ကွက်အလိုက် service ပေးမယ့် food-delivery platform။
+မိုင်းဆတ် (Mong Hsat) မြို့အတွက် food-delivery service။ GitHub repo နာမည်ကတော့ `Shwe-moung-Hsat` အတိုင်း ထားပါတယ်။
+
+မိုင်းဆတ်မြို့တစ်မြို့လုံးက ဆိုင်အများကြီးကို ရပ်ကွက်အလိုက် service ပေးမယ့် food-delivery platform။
 ဆိုင်ရှင်တွေက ကိုယ့် menu ကိုယ်တင်ပြီး၊ customer မှာတဲ့အခါ မိမိဝန်ထမ်း rider တွေက
 သတ်မှတ်အချိန်အတွင်း ပို့ပေးမယ့် စနစ်ပါ။
 

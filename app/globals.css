@@ -3,17 +3,81 @@
 @tailwind utilities;
 
 html { -webkit-tap-highlight-color: transparent; }
-body { background: #faf6ee; color: #14231c; }
+body {
+  color: #26180f;
+  background:
+    radial-gradient(120% 60% at 100% -10%, rgba(217, 164, 65, 0.16), transparent 55%),
+    radial-gradient(90% 50% at -10% 0%, rgba(184, 64, 31, 0.07), transparent 50%),
+    linear-gradient(180deg, #fffaf0 0%, #f7ecd9 55%, #f3e5cd 100%);
+  background-attachment: fixed;
+}
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
-@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.rise { animation: rise .28s ease-out both; }
-@keyframes sheet-up { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
-.sheet-up { animation: sheet-up .24s ease-out both; }
+/* ---- Studio surfaces ---- */
+.hero-dark {
+  background:
+    radial-gradient(90% 140% at 85% -20%, rgba(240, 199, 102, 0.34), transparent 55%),
+    radial-gradient(70% 120% at -10% 110%, rgba(184, 64, 31, 0.28), transparent 55%),
+    linear-gradient(135deg, #2b1a10 0%, #1c110a 55%, #120b06 100%);
+}
+.gold-grad {
+  background: linear-gradient(120deg, #f3d27a 0%, #d9a441 38%, #b57e1e 72%, #e8bd58 100%);
+}
+.gold-text {
+  background: linear-gradient(100deg, #f6dc96, #d9a441 55%, #f0c766);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.card-premium {
+  background: linear-gradient(165deg, #fffdf7 0%, #fff8ea 100%);
+  box-shadow: 0 1px 2px rgba(74, 45, 14, 0.05), 0 12px 28px -14px rgba(74, 45, 14, 0.28);
+  border: 1px solid rgba(181, 126, 30, 0.16);
+}
+.glass-dark {
+  background: linear-gradient(160deg, rgba(43, 26, 16, 0.96), rgba(18, 11, 6, 0.97));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 -12px 32px -18px rgba(28, 17, 10, 0.55);
+}
+.shadow-gold { box-shadow: 0 14px 30px -12px rgba(181, 126, 30, 0.65), 0 2px 6px rgba(74, 45, 14, 0.18); }
+.gold-rule { background: linear-gradient(90deg, #d9a441, rgba(217, 164, 65, 0)); }
+
+/* Category art placeholders — layered gradient + pattern, no fake photos */
+.art { position: relative; overflow: hidden; isolation: isolate; }
+.art::before {
+  content: ""; position: absolute; inset: 0; z-index: 0;
+  background:
+    radial-gradient(circle at 82% 12%, rgba(255, 255, 255, 0.5), transparent 42%),
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.14) 0 2px, transparent 2px 14px);
+}
+.art::after {
+  content: ""; position: absolute; inset: auto -30% -55% auto; width: 90%; aspect-ratio: 1;
+  border-radius: 9999px; border: 14px solid rgba(255, 255, 255, 0.18); z-index: 0;
+}
+.art > * { position: relative; z-index: 1; }
+.art-burmese { background: linear-gradient(140deg, #8a4b16, #b8401f 58%, #d98a2b); }
+.art-shan    { background: linear-gradient(140deg, #7a2d12, #c65a1e 55%, #e3a63c); }
+.art-grill   { background: linear-gradient(140deg, #2b1a10, #6e2413 55%, #b8401f); }
+.art-tea     { background: linear-gradient(140deg, #5c3a14, #a8741f 55%, #d9a441); }
+.art-sweet   { background: linear-gradient(140deg, #7c2d3e, #b8401f 55%, #e0a458); }
+.art-other   { background: linear-gradient(140deg, #3a2a18, #8a5a1c 55%, #c98f2e); }
+.art-dim { filter: saturate(0.35) brightness(0.82); }
+
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.rise { animation: rise .34s cubic-bezier(.22,.8,.3,1) both; }
+@keyframes sheet-up { from { transform: translateY(28px); opacity: .5; } to { transform: none; opacity: 1; } }
+.sheet-up { animation: sheet-up .28s cubic-bezier(.22,.8,.3,1) both; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+.toast-in { animation: toast-in .26s cubic-bezier(.22,.8,.3,1) both; }
+@keyframes steam { 0% { opacity: 0; transform: translateY(4px); } 45% { opacity: .9; } 100% { opacity: 0; transform: translateY(-5px); } }
+.steam path { animation: steam 2.8s ease-in-out infinite; }
+.steam path:nth-child(2) { animation-delay: .5s; }
+.steam path:nth-child(3) { animation-delay: 1s; }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise, .sheet-up { animation: none; }
+  .rise, .sheet-up, .toast-in, .steam path { animation: none; }
   * { transition: none !important; }
 }
