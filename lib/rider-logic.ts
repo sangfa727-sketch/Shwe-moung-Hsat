@@ -1,4 +1,4 @@
-import type { Order, Rider } from "./types";
+import type { Order, OrderItem, Rider } from "./types";
 import { formatMMK } from "./logic";
 
 /**
@@ -32,6 +32,7 @@ export type RiderResult =
 export type RiderFailReason =
   | "invalid-transition"
   | "rider-inactive"
+  | "rider-offline"
   | "reason-required"
   | "cod-note-required"
   | "cod-invalid";
@@ -48,6 +49,7 @@ export function canAssignRider(order: Order): boolean {
 export function assignRider(order: Order, rider: Rider, now = Date.now()): RiderResult {
   if (!canAssignRider(order)) return { ok: false, reason: "invalid-transition", order };
   if (!rider.isActive) return { ok: false, reason: "rider-inactive", order };
+  if (!isRiderOnline(rider)) return { ok: false, reason: "rider-offline", order };
   const toAssigned = order.status === "ready" || order.status === "assigned" || order.status === "delivery_failed";
   const next: Order = {
     ...order,
@@ -400,4 +402,133 @@ export function settlementCsv(s: Settlement): string {
     ...s.riders.map((r) => [r.riderName, r.deliveries, r.deliveryFees, r.codToHandIn]),
   ];
   return "﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
+/* --------------------- Section 3: rider daily work --------------------- */
+
+/** Assignable right now: admin-active AND rider switched themselves online. */
+export function isRiderOnline(rider: Rider): boolean {
+  return rider.isActive && rider.isOnline !== false;
+}
+
+export interface RiderQueue {
+  /** Assigned, food not picked up yet (incl. early assignment while preparing). */
+  pickup: Order[];
+  /** Picked up, on the way to the customer. */
+  delivering: Order[];
+  /** Delivered today, latest first. */
+  doneToday: Order[];
+}
+
+/** The rider's work queue, each group sorted by promised ETA deadline. */
+export function riderQueue(orders: Order[], riderId: string, now = Date.now()): RiderQueue {
+  const mine = orders.filter((o) => o.riderId === riderId);
+  const byEta = (a: Order, b: Order) => a.etaDeadline - b.etaDeadline;
+  return {
+    pickup: mine
+      .filter((o) => ["accepted", "preparing", "ready", "assigned"].includes(o.status))
+      .sort(byEta),
+    delivering: mine.filter((o) => o.status === "picked_up").sort(byEta),
+    doneToday: mine
+      .filter((o) => o.status === "delivered" && o.deliveredAt !== undefined && sameLocalDay(o.deliveredAt, now))
+      .sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0)),
+  };
+}
+
+export interface RiderStats {
+  deliveries: number;
+  codCollected: number;
+  deliveryFees: number;
+  onTime: number;
+  late: number;
+  /** 0-100, null when nothing delivered in the window (never invented). */
+  onTimePercent: number | null;
+}
+
+/** Delivered-work stats over the last `days` local days including today. */
+export function riderStats(orders: Order[], riderId: string, now = Date.now(), days = 1): RiderStats {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - (days - 1));
+  const done = orders.filter(
+    (o) => o.riderId === riderId && o.status === "delivered" &&
+      o.deliveredAt !== undefined && o.deliveredAt >= start.getTime(),
+  );
+  const onTime = done.filter((o) => (o.deliveredAt ?? 0) <= o.etaDeadline).length;
+  return {
+    deliveries: done.length,
+    codCollected: done.reduce((a, o) => a + (o.codCollected ?? 0), 0),
+    deliveryFees: done.reduce((a, o) => a + o.deliveryFee, 0),
+    onTime,
+    late: done.length - onTime,
+    onTimePercent: done.length === 0 ? null : Math.round((onTime / done.length) * 100),
+  };
+}
+
+/** Per-day delivered summary for the last `days` days, oldest first. */
+export function riderEarningsByDay(
+  orders: Order[], riderId: string, now = Date.now(), days = 7,
+): { dayTs: number; deliveries: number; codCollected: number; deliveryFees: number }[] {
+  const out = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(now);
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    const s = riderDaySummary(orders, riderId, d.getTime());
+    out.push({ dayTs: d.getTime(), ...s });
+  }
+  return out;
+}
+
+/** Stable checklist key for one order line (same item may repeat). */
+export function pickedItemKey(item: OrderItem, index: number): string {
+  return `${index}:${item.itemId}:${item.option ?? ""}`;
+}
+
+export function togglePickedItem(order: Order, key: string): Order {
+  const cur = order.pickedItemKeys ?? [];
+  const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+  return { ...order, pickedItemKeys: next };
+}
+
+export function pickedCount(order: Order): number {
+  const valid = new Set(order.items.map((item, i) => pickedItemKey(item, i)));
+  return (order.pickedItemKeys ?? []).filter((k) => valid.has(k)).length;
+}
+
+export function allItemsPicked(order: Order): boolean {
+  return order.items.length > 0 && pickedCount(order) === order.items.length;
+}
+
+/** Change calculator: customer hands over `given`, collect `total`. */
+export function changeDue(total: number, given: number): { change: number; shortBy: number } {
+  const diff = Math.round(given) - Math.round(total);
+  return { change: Math.max(0, diff), shortBy: Math.max(0, -diff) };
+}
+
+/** Append a timestamped rider contact note (unreachable, arrived, …). */
+export function addRiderNote(order: Order, text: string, now = Date.now()): Order {
+  const clean = text.trim();
+  if (!clean) return order;
+  return { ...order, riderNotes: [...(order.riderNotes ?? []), { at: now, text: clean }] };
+}
+
+/** External maps *search* link for a typed address — not GPS/tracking. */
+export function mapsSearchUrl(parts: (string | undefined)[]): string {
+  const q = parts.map((p) => (p ?? "").trim()).filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+}
+
+/** Plain-text daily summary the rider can copy/share. */
+export function riderDailySummaryText(
+  riderName: string, stats: RiderStats, dayTs: number, codHandedIn: boolean,
+): string {
+  return [
+    `ရွှေမိုင်းဆတ် — Rider နေ့စဉ်အကျဉ်း ${dayLabel(dayTs)}`,
+    `Rider: ${riderName}`,
+    `ပို့ပြီး: ${stats.deliveries} ခု` +
+      (stats.onTimePercent === null ? "" : ` · အချိန်မှန် ${stats.onTimePercent}% (${stats.onTime}/${stats.deliveries})`),
+    `COD အပ်ရန်: ${formatMMK(stats.codCollected)}${codHandedIn ? " (အပ်ပြီး ✓)" : ""}`,
+    `ပို့ဆောင်ခ စုစု: ${formatMMK(stats.deliveryFees)} (ဝေစု မသတ်မှတ်ရသေး)`,
+  ].join("\n");
 }

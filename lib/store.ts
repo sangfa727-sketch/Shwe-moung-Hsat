@@ -14,7 +14,7 @@ import { demoOrders, demoOrdersM3, demoRiders, seedState } from "./seed";
  * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
  */
 const KEY = "shwe-moung-hsat-m1-v1";
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
 export function migrateState(parsed: AppState): AppState {
@@ -64,6 +64,15 @@ export function migrateState(parsed: AppState): AppState {
   if (version < 5) {
     if (!parsed.settlementMarks || typeof parsed.settlementMarks !== "object") {
       parsed.settlementMarks = {};
+    }
+  }
+  // Section 3 migration (rider): online defaults to the admin active
+  // flag; pickup checklist / rider notes are optional on orders.
+  if (version < 6) {
+    if (Array.isArray(parsed.riders)) {
+      for (const r of parsed.riders) {
+        if (r.isOnline === undefined) r.isOnline = r.isActive !== false;
+      }
     }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }

@@ -4,11 +4,13 @@ import type { AppState, Order, Rider } from "@/lib/types";
 import { formatMMK, uid } from "@/lib/logic";
 import { PAYMENT_LABELS, STATUS_LABELS, isOverdue, isValidMyanmarPhone, normalizePhone, replaceOrder } from "@/lib/order-logic";
 import {
-  FAIL_REASONS, amountToCollect, dayLabel, deliverOrder, failDelivery,
-  pickupOrder, riderActiveDeliveries, riderDaySummary, settlementCsv,
-  settlementForDay, settlementText,
+  FAIL_REASONS, addRiderNote, allItemsPicked, amountToCollect, changeDue, dayLabel,
+  deliverOrder, deliveredTiming, failDelivery, isRiderOnline, mapsSearchUrl,
+  pickedCount, pickedItemKey, pickupOrder, riderActiveDeliveries, riderDailySummaryText,
+  riderDaySummary, riderEarningsByDay, riderQueue, riderStats, settlementCsv,
+  settlementForDay, settlementText, togglePickedItem,
 } from "@/lib/rider-logic";
-import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Toggle, inputCls } from "./ui";
+import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Toggle, copyToClipboard, inputCls } from "./ui";
 import { settlementMarkKey, toggleSettlementMark } from "@/lib/admin-logic";
 import { assignRider } from "@/lib/rider-logic";
 import { formatClock, useNow } from "./Orders";
@@ -27,7 +29,14 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
+function onlineLabel(r: Rider): string {
+  if (!r.isActive) return "နားထားသည်";
+  return r.isOnline === false ? "Offline" : "Online";
+}
+
 /* ------------------------------ Rider view ------------------------------ */
+
+type RiderTab = "queue" | "earnings" | "profile";
 
 export function RiderView({ state, setState, showToast, lockedRiderId }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
@@ -36,6 +45,8 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
 }) {
   const now = useNow();
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [tab, setTab] = useState<RiderTab>("queue");
+  const [offlineConfirm, setOfflineConfirm] = useState(false);
   const rider = state.riders.find((r) => r.id === state.currentRiderId) ?? null;
   const detail = detailId ? state.orders.find((o) => o.id === detailId) ?? null : null;
 
@@ -55,11 +66,11 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
           <button
             key={r.id} type="button" data-testid={`rider-pick-${r.id}`} disabled={!r.isActive}
             onClick={() => setState((st) => (st ? { ...st, currentRiderId: r.id } : st))}
-            className="card-premium block w-full rounded-[16px] p-3 text-left transition active:scale-[0.995] disabled:opacity-55"
+            className="card-premium block w-full rounded-[18px] p-4 text-left transition active:scale-[0.995] disabled:opacity-55"
           >
             <span className="flex items-center justify-between gap-3">
               <span className="min-w-0">
-                <span className="block font-extrabold leading-normal">
+                <span className="block text-[17px] font-extrabold leading-normal">
                   {r.name}
                   {r.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
                 </span>
@@ -67,8 +78,8 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
                   {r.phone}{r.vehicleNote ? ` · ${r.vehicleNote}` : ""}
                 </span>
               </span>
-              <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${r.isActive ? "bg-success-soft text-success ring-1 ring-success/30" : "bg-black/10 text-ink/55"}`}>
-                {r.isActive ? "ပို့ဆောင်နေသည်" : "နားထားသည်"}
+              <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${isRiderOnline(r) ? "bg-success-soft text-success ring-1 ring-success/30" : "bg-black/10 text-ink/55"}`}>
+                {onlineLabel(r)}
               </span>
             </span>
             {r.isActive && (
@@ -91,35 +102,55 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
     );
   }
 
-  const deliveries = riderActiveDeliveries(state.orders, rider.id);
-  const summary = riderDaySummary(state.orders, rider.id, now);
-  const doneToday = state.orders.filter(
-    (o) => o.riderId === rider.id && o.status === "delivered" && o.deliveredAt !== undefined &&
-      new Date(o.deliveredAt).toDateString() === new Date(now).toDateString(),
-  );
+  const queue = riderQueue(state.orders, rider.id, now);
+  const stats = riderStats(state.orders, rider.id, now, 1);
+  const online = isRiderOnline(rider);
+  const readyToPickup = queue.pickup.filter((o) => o.status === "assigned");
+
+  const riderId = rider.id;
+  function setOnline(v: boolean) {
+    setState((st) => (st ? {
+      ...st,
+      riders: st.riders.map((r) => (r.id === riderId ? { ...r, isOnline: v } : r)),
+    } : st));
+    showToast(v ? "Online ဖြစ်ပြီးပါပြီ — Admin က order ပေးလို့ရပါပြီ" : "Offline ဖြစ်ပြီးပါပြီ — order အသစ် မရတော့ပါ");
+  }
 
   return (
     <div className="rise space-y-3">
-      <div className="hero-dark overflow-hidden rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(7,46,44,0.6)]">
+      <div className="hero-dark overflow-hidden rounded-[20px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(7,46,44,0.6)]">
         <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-primary-pale/80">{lockedRiderId ? "Rider · ကိုယ့်အကောင့်" : "Rider · ဒီစက်မှာပဲ ရွေးပြထားသည်"}</p>
-        <h2 className="mt-1 text-[19px] font-extrabold leading-normal">{rider.name}</h2>
-        <p className="mt-0.5 text-sm text-white/70">{rider.phone}{rider.vehicleNote ? ` · ${rider.vehicleNote}` : ""}</p>
-        {!lockedRiderId && (<button
-          type="button" data-testid="rider-change"
-          onClick={() => setState((st) => (st ? { ...st, currentRiderId: null } : st))}
-          className="mt-3 min-h-[44px] rounded-full bg-white/10 px-4 text-sm font-bold text-primary-pale ring-1 ring-primary/40 active:scale-[0.98]"
+        <div className="mt-1 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[21px] font-extrabold leading-normal">{rider.name}</h2>
+            <p className="mt-0.5 text-sm text-white/70">{rider.phone}{rider.vehicleNote ? ` · ${rider.vehicleNote}` : ""}</p>
+          </div>
+          <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${online ? "bg-success text-white" : "bg-white/15 text-white/75"}`} data-testid="rider-online-state">
+            {online ? "● Online" : "○ Offline"}
+          </span>
+        </div>
+
+        <button
+          type="button" data-testid="rider-online-toggle" aria-pressed={online}
+          onClick={() => {
+            if (online && queue.pickup.length + queue.delivering.length > 0) { setOfflineConfirm(true); return; }
+            setOnline(!online);
+          }}
+          className={`mt-3 min-h-[56px] w-full rounded-full text-[16px] font-extrabold transition active:scale-[0.98] ${online ? "bg-white/12 text-white ring-1 ring-white/35" : "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/50"}`}
         >
-          Rider ပြောင်းရန်
-        </button>)}
-        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+          {online ? "Offline လုပ်ရန် (order အသစ် မယူတော့ပါ)" : "Online လုပ်ရန် (order လက်ခံမယ်)"}
+        </button>
+
+        <div className="mt-3 grid grid-cols-4 gap-2 text-center">
           {[
-            ["ဒီနေ့ ပို့ပြီး", `${summary.deliveries} ခု`],
-            ["COD အပ်ရန်", formatMMK(summary.codCollected)],
-            ["ပို့ဆောင်ခ စုစု", formatMMK(summary.deliveryFees)],
+            ["ဒီနေ့ ပို့ပြီး", `${stats.deliveries} ခု`],
+            ["COD အပ်ရန်", formatMMK(stats.codCollected)],
+            ["ပို့ဆောင်ခ", formatMMK(stats.deliveryFees)],
+            ["အချိန်မှန်", stats.onTimePercent === null ? "—" : `${stats.onTimePercent}%`],
           ].map(([label, value]) => (
-            <div key={label} className="rounded-[12px] bg-white/10 px-2 py-3">
-              <p className="text-sm font-extrabold leading-normal text-primary-pale">{value}</p>
-              <p className="mt-0.5 text-xs font-semibold text-white/65">{label}</p>
+            <div key={label} className="rounded-[12px] bg-white/10 px-1.5 py-3">
+              <p className="text-[15px] font-extrabold leading-normal text-primary-pale">{value}</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-white/65">{label}</p>
             </div>
           ))}
         </div>
@@ -128,55 +159,177 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
         </p>
       </div>
 
-      <h3 className="font-extrabold">ပို့ရန်ကျန်သော Order ({deliveries.length})</h3>
-      {deliveries.length === 0 && (
-        <EmptyState title="ပို့ရန် order မရှိပါ" body="Admin က order ပေးလာရင် ဒီနေရာမှာ ရောက်ရမည့်အချိန် အစဉ်လိုက် ပေါ်လာပါမယ်။" />
+      {readyToPickup.length > 0 && tab === "queue" && (
+        <button
+          type="button" data-testid="rider-alert"
+          onClick={() => setDetailId(readyToPickup[0].id)}
+          className="flex min-h-[58px] w-full items-center justify-between gap-3 rounded-[18px] bg-danger px-4 text-left font-extrabold text-white shadow-lg active:scale-[0.99]"
+        >
+          <span>🔔 ဆိုင်မှာ သွားယူရန် အသင့်ဖြစ် {readyToPickup.length} ခု</span>
+          <span aria-hidden>›</span>
+        </button>
       )}
-      {deliveries.map((order) => {
-        const overdue = isOverdue(order, now);
-        return (
-          <button
-            key={order.id} type="button" data-testid={`rider-delivery-${order.id}`}
-            onClick={() => setDetailId(order.id)}
-            className={`card-premium block w-full rounded-[16px] p-3 text-left transition active:scale-[0.995] ${overdue ? "ring-2 ring-danger/60" : ""}`}
-          >
-            <span className="flex items-start justify-between gap-3">
-              <span className="min-w-0">
-                <span className="block font-extrabold leading-normal">
-                  {order.shopName} → {order.wardName}
-                  {order.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
-                </span>
-                <span className="mt-0.5 block text-sm font-semibold text-ink/55">{order.code} · {order.customerName}</span>
-                <span className={`mt-1 block text-sm font-bold ${overdue ? "text-danger" : "text-teal"}`}>
-                  ရောက်ရမည့်အချိန် {formatClock(order.etaDeadline)} အတွင်း{overdue ? " · အချိန်ကျော်နေသည်" : ""}
-                </span>
-                <span className="mt-1 block text-sm text-ink/65">
-                  {amountToCollect(order) > 0
-                    ? <>ကောက်ရန် <b className="text-danger">{formatMMK(amountToCollect(order))}</b> (COD)</>
-                    : <>{PAYMENT_LABELS[order.paymentMethod]} · ကောက်စရာ မရှိပါ</>}
-                </span>
-              </span>
-              <span className="shrink-0 rounded-full bg-teal px-3 py-1.5 text-xs font-extrabold text-primary-pale ring-1 ring-primary/40">
-                {STATUS_LABELS[order.status]}
-              </span>
-            </span>
-            <span className="mt-2 block text-sm font-semibold text-primary">အသေးစိတ် ကြည့်ရန် ›</span>
-          </button>
-        );
-      })}
 
-      {doneToday.length > 0 && (
+      <div className="glass-chip grid grid-cols-3 gap-1 rounded-full p-1" role="tablist" aria-label="Rider အပိုင်းများ">
+        {([["queue", "ပို့ရန်"], ["earnings", "ဝင်ငွေ"], ["profile", "ကိုယ်ရေး"]] as [RiderTab, string][]).map(([key, label]) => (
+          <button
+            key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`rider-tab-${key}`}
+            onClick={() => setTab(key)}
+            className={`min-h-[48px] rounded-full text-[15px] font-extrabold transition active:scale-[0.98] ${tab === key ? "primary-grad text-primary-ink shadow-primary" : "text-ink/65"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "queue" && (
+        <RiderQueueList queue={queue} now={now} onOpen={setDetailId} />
+      )}
+      {tab === "earnings" && (
+        <RiderEarnings state={state} rider={rider} now={now} showToast={showToast} onOpen={setDetailId} />
+      )}
+      {tab === "profile" && (
+        <RiderProfile
+          state={state} setState={setState} rider={rider} showToast={showToast}
+          locked={Boolean(lockedRiderId)} online={online}
+          onToggleOnline={() => (online && queue.pickup.length + queue.delivering.length > 0 ? setOfflineConfirm(true) : setOnline(!online))}
+        />
+      )}
+
+      {offlineConfirm && (
+        <ConfirmDialog
+          title="Offline လုပ်မလား?"
+          body={`ပို့ရန်ကျန် ${queue.pickup.length + queue.delivering.length} ခု ရှိနေပါတယ်။ Offline လုပ်ရင် order အသစ် မရတော့ပေမယ့် လက်ရှိ order တွေကို ဆက်ပို့ရပါမယ်။`}
+          confirmLabel="Offline လုပ်မယ်"
+          onCancel={() => setOfflineConfirm(false)}
+          onConfirm={() => { setOfflineConfirm(false); setOnline(false); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function QueueCard({ order, now, onOpen }: { order: Order; now: number; onOpen: (id: string) => void }) {
+  const overdue = isOverdue(order, now);
+  const collect = amountToCollect(order);
+  const minsLeft = Math.round((order.etaDeadline - now) / 60_000);
+  return (
+    <button
+      type="button" data-testid={`rider-delivery-${order.id}`}
+      onClick={() => onOpen(order.id)}
+      className={`card-premium block w-full rounded-[18px] p-4 text-left transition active:scale-[0.995] ${overdue ? "ring-2 ring-danger/60" : ""}`}
+    >
+      <span className="flex items-start justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-[17px] font-extrabold leading-normal">
+            {order.shopName} → {order.wardName}
+            {order.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
+          </span>
+          <span className="mt-0.5 block text-sm font-semibold text-ink/55">{order.code} · {order.customerName} · ပစ္စည်း {order.items.reduce((a, i) => a + i.qty, 0)} ခု</span>
+        </span>
+        <span className="shrink-0 rounded-full bg-teal px-3 py-1.5 text-xs font-extrabold text-primary-pale ring-1 ring-primary/40">
+          {STATUS_LABELS[order.status]}
+        </span>
+      </span>
+      <span className="mt-3 flex items-end justify-between gap-3">
+        <span className={`text-[15px] font-extrabold ${overdue ? "text-danger" : "text-teal"}`}>
+          {formatClock(order.etaDeadline)} အတွင်း
+          <span className="block text-[13px] font-bold">
+            {overdue ? `အချိန် ${Math.abs(minsLeft)} မိနစ် ကျော်နေသည်` : `နောက် ${minsLeft} မိနစ်`}
+          </span>
+        </span>
+        <span className="text-right">
+          {collect > 0 ? (
+            <>
+              <span className="block text-[19px] font-extrabold leading-tight text-danger">{formatMMK(collect)}</span>
+              <span className="text-[12px] font-bold text-ink/55">COD ကောက်ရန်</span>
+            </>
+          ) : (
+            <span className="text-[14px] font-extrabold text-success">{PAYMENT_LABELS[order.paymentMethod]} · ကောက်စရာမရှိ</span>
+          )}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function RiderQueueList({ queue, now, onOpen }: {
+  queue: ReturnType<typeof riderQueue>; now: number; onOpen: (id: string) => void;
+}) {
+  // Ward sub-groups inside the pickup list (no fake distance/GPS).
+  const wards: { ward: string; orders: Order[] }[] = [];
+  for (const o of queue.pickup) {
+    const g = wards.find((w) => w.ward === o.wardName);
+    if (g) g.orders.push(o); else wards.push({ ward: o.wardName, orders: [o] });
+  }
+  return (
+    <div className="space-y-3">
+      <h3 className="text-[17px] font-extrabold">သွားယူရန် ({queue.pickup.length})</h3>
+      {queue.pickup.length === 0 && (
+        <EmptyState title="သွားယူရန် order မရှိပါ" body="Admin က order ပေးလာရင် ဒီနေရာမှာ ရောက်ရမည့်အချိန် အစဉ်လိုက် ပေါ်လာပါမယ်။" />
+      )}
+      {wards.map((g) => (
+        <div key={g.ward} className="space-y-2">
+          {wards.length > 1 && <p className="px-1 text-sm font-extrabold text-teal">📍 {g.ward} ({g.orders.length})</p>}
+          {g.orders.map((o) => <QueueCard key={o.id} order={o} now={now} onOpen={onOpen} />)}
+        </div>
+      ))}
+
+      <h3 className="text-[17px] font-extrabold">ပို့နေဆဲ ({queue.delivering.length})</h3>
+      {queue.delivering.length === 0 && (
+        <p className="rounded-[16px] bg-white/60 px-4 py-3 text-sm font-semibold text-ink/60 ring-1 ring-primary/15">ပို့နေဆဲ order မရှိပါ</p>
+      )}
+      {queue.delivering.map((o) => <QueueCard key={o.id} order={o} now={now} onOpen={onOpen} />)}
+
+      {queue.doneToday.length > 0 && (
         <>
-          <h3 className="font-extrabold">ဒီနေ့ ပို့ပြီးသော ({doneToday.length})</h3>
-          {doneToday.map((order) => (
-            <div key={order.id} className="card-premium rounded-[14px] px-4 py-3 text-sm" data-testid={`rider-done-${order.id}`}>
-              <span className="font-bold">{order.code}</span> · {order.shopName} → {order.wardName}
-              <span className="block text-ink/60">
-                ပို့ပြီး {order.deliveredAt ? formatClock(order.deliveredAt) : ""} · COD ကောက်ထား {formatMMK(order.codCollected ?? 0)}
-              </span>
-            </div>
-          ))}
+          <h3 className="text-[17px] font-extrabold">ဒီနေ့ ပြီးဆုံး ({queue.doneToday.length})</h3>
+          {queue.doneToday.map((order) => {
+            const t = deliveredTiming(order);
+            return (
+              <button key={order.id} type="button" data-testid={`rider-done-${order.id}`} onClick={() => onOpen(order.id)}
+                className="card-premium block w-full rounded-[16px] px-4 py-3 text-left text-sm active:scale-[0.995]">
+                <span className="font-bold">{order.code}</span> · {order.shopName} → {order.wardName}
+                <span className="mt-0.5 block text-ink/60">
+                  ပို့ပြီး {order.deliveredAt ? formatClock(order.deliveredAt) : ""} · COD {formatMMK(order.codCollected ?? 0)}
+                  {t && <span className={t.onTime ? " font-bold text-success" : " font-bold text-danger"}> · {t.onTime ? "အချိန်မှန် ✓" : `${t.minutes} မိနစ် နောက်ကျ`}</span>}
+                </span>
+              </button>
+            );
+          })}
         </>
+      )}
+    </div>
+  );
+}
+
+function ChangeCalculator({ total, given, setGiven }: {
+  total: number; given: string; setGiven: (v: string) => void;
+}) {
+  const givenNum = Number(given);
+  const valid = given.trim() !== "" && Number.isFinite(givenNum) && givenNum >= 0;
+  const { change, shortBy } = valid ? changeDue(total, givenNum) : { change: 0, shortBy: 0 };
+  return (
+    <div className="rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
+      <p className="font-extrabold">အကြွေ တွက်ရန်</p>
+      <div className="mt-2 flex gap-2">
+        <input
+          data-testid="rider-change-given" value={given} onChange={(e) => setGiven(e.target.value)}
+          className={inputCls} inputMode="numeric" type="number" min={0}
+          placeholder="Customer ပေးတဲ့ ငွေ" aria-label="Customer ပေးတဲ့ ငွေ"
+        />
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {[5000, 10000, 20000, 50000].map((n) => (
+          <Chip key={n} testId={`rider-change-chip-${n}`} active={givenNum === n} onClick={() => setGiven(String(n))}>
+            {formatMMK(n)}
+          </Chip>
+        ))}
+      </div>
+      {valid && (
+        <p className={`mt-2 text-[17px] font-extrabold ${shortBy > 0 ? "text-danger" : "text-success"}`} data-testid="rider-change-result" role="status">
+          {shortBy > 0 ? `ငွေ ${formatMMK(shortBy)} လိုနေသေးသည်` : `အကြွေ ပြန်ပေးရန် ${formatMMK(change)}`}
+        </p>
       )}
     </div>
   );
@@ -186,20 +339,25 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   state: AppState; setState: SetState; showToast: (m: string) => void;
   order: Order; rider: Rider; now: number; onBack: () => void;
 }) {
-  const [sheet, setSheet] = useState<"deliver" | "fail" | null>(null);
+  const [sheet, setSheet] = useState<"deliver" | "fail" | "pickup-warn" | null>(null);
   const [codInput, setCodInput] = useState(String(order.total));
   const [codNote, setCodNote] = useState("");
   const [failReason, setFailReason] = useState("");
   const [error, setError] = useState("");
+  const [given, setGiven] = useState("");
+  const [noteInput, setNoteInput] = useState("");
   const shop = state.shops.find((s) => s.id === order.shopId);
   const shopWard = shop ? state.wards.find((w) => w.id === shop.wardId) : undefined;
   const collect = amountToCollect(order);
   const overdue = isOverdue(order, now);
+  const checked = pickedCount(order);
+  const step = order.status === "delivered" ? 3 : order.status === "picked_up" ? 2 : 1;
 
   function doPickup() {
     const r = pickupOrder(order);
     if (!r.ok) { showToast("အခု ယူလို့မရသေးပါ — ဆိုင် အသင့်ဖြစ်မှ ယူပါ"); return; }
     applyOrder(setState, r.order);
+    setSheet(null);
     showToast(`Order ${order.code} ကို ယူပြီးပါပြီ — ပို့ဆောင်နေပါတယ်`);
   }
 
@@ -233,18 +391,30 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
     onBack();
   }
 
+  async function copyAddress() {
+    const text = `${order.customerName} · ${order.phone}\n${order.wardName} — ${order.address}${order.landmark ? ` (${order.landmark})` : ""}`;
+    showToast(await copyToClipboard(text) ? "လိပ်စာ ကူးပြီးပါပြီ" : "ကူးလို့မရပါ");
+  }
+
+  function addNote(text: string) {
+    if (!text.trim()) return;
+    applyOrder(setState, addRiderNote(order, text));
+    setNoteInput("");
+    showToast("မှတ်ချက် သိမ်းပြီးပါပြီ");
+  }
+
   return (
     <div className="rise space-y-3">
       <button type="button" data-testid="rider-back" onClick={onBack}
-        className="min-h-[44px] rounded-full bg-teal px-4 font-semibold text-primary-pale shadow active:scale-[0.98]">
+        className="min-h-[48px] rounded-full bg-teal px-5 font-bold text-primary-pale shadow active:scale-[0.98]">
         ‹ ပို့ရန်စာရင်းသို့
       </button>
 
-      <section className={`card-premium rounded-[18px] p-4 ${overdue ? "ring-2 ring-danger/60" : ""}`} data-testid={`rider-detail-${order.id}`}>
+      <section className={`card-premium rounded-[20px] p-4 ${overdue ? "ring-2 ring-danger/60" : ""}`} data-testid={`rider-detail-${order.id}`}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-extrabold leading-normal">{order.code}</h2>
-            <p className={`mt-0.5 text-sm font-bold ${overdue ? "text-danger" : "text-teal"}`}>
+            <h2 className="text-[17px] font-extrabold leading-normal">{order.code}</h2>
+            <p className={`mt-0.5 text-[15px] font-extrabold ${overdue ? "text-danger" : "text-teal"}`}>
               ရောက်ရမည့်အချိန် {formatClock(order.etaDeadline)} အတွင်း{overdue ? " · အချိန်ကျော်နေသည်" : ""}
             </p>
           </div>
@@ -253,44 +423,123 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
           </span>
         </div>
 
-        <div className="mt-4 space-y-3 text-sm leading-relaxed">
+        <ol className="mt-4 grid grid-cols-3 gap-1.5 text-center" aria-label="ပို့ဆောင်မှု အဆင့်များ">
+          {["ဆိုင်မှာ ယူရန်", "ပို့နေဆဲ", "ပို့ပြီး"].map((label, i) => (
+            <li key={label} className={`rounded-full px-2 py-2 text-[13px] font-extrabold ${step > i ? "primary-grad text-primary-ink shadow-primary" : "bg-black/8 text-ink/50"}`}>
+              {step > i ? "✓ " : `${i + 1}. `}{label}
+            </li>
+          ))}
+        </ol>
+
+        <div className="mt-4 space-y-3 text-[15px] leading-relaxed">
           <div className="rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
-            <p className="font-extrabold">၁။ ဆိုင်မှာ ယူရန်</p>
-            <p className="mt-0.5 text-ink/75">{order.shopName}{shopWard ? ` · ${shopWard.name}` : ""}</p>
-            <div className="mt-2 space-y-1">
-              {order.items.map((i, idx) => (
-                <p key={idx} className="flex justify-between gap-3">
-                  <span>{i.name}{i.option ? ` (${i.option})` : ""} × {i.qty}</span>
-                  <span className="shrink-0 font-semibold">{formatMMK(i.unitPrice * i.qty)}</span>
-                </p>
-              ))}
+            <p className="text-[16px] font-extrabold">၁။ ဆိုင်မှာ ယူရန်</p>
+            <p className="mt-0.5 text-ink/80">
+              <b>{order.shopName}</b>{shopWard ? ` · ${shopWard.name}` : ""}
+              {shop?.address ? <span className="block">{shop.address}{shop.landmark ? ` (${shop.landmark})` : ""}</span> : null}
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {shop?.phone ? (
+                <a href={`tel:${shop.phone}`} data-testid="rider-call-shop"
+                  className="flex min-h-[50px] items-center justify-center rounded-full bg-teal px-3 font-extrabold text-primary-pale active:scale-[0.98]">
+                  ဆိုင်ကို ဖုန်းခေါ်ရန်
+                </a>
+              ) : <span className="flex min-h-[50px] items-center justify-center rounded-full bg-black/8 px-3 text-sm font-bold text-ink/50">ဆိုင်ဖုန်း မရှိပါ</span>}
+              <a href={mapsSearchUrl([order.shopName, shop?.address, shopWard?.name, state.cityName])}
+                target="_blank" rel="noreferrer" data-testid="rider-maps-shop"
+                className="flex min-h-[50px] items-center justify-center rounded-full bg-white px-3 font-extrabold text-teal ring-1 ring-teal/35 active:scale-[0.98]">
+                မြေပုံမှာ ရှာရန် ↗
+              </a>
+            </div>
+
+            <p className="mt-3 font-extrabold">ပစ္စည်း စစ်ရန် ({checked}/{order.items.length})</p>
+            <div className="mt-1.5 space-y-1.5">
+              {order.items.map((item, idx) => {
+                const key = pickedItemKey(item, idx);
+                const on = (order.pickedItemKeys ?? []).includes(key);
+                return (
+                  <button
+                    key={key} type="button" data-testid={`rider-check-${idx}`} aria-pressed={on}
+                    onClick={() => applyOrder(setState, togglePickedItem(order, key))}
+                    className={`flex min-h-[54px] w-full items-center gap-3 rounded-2xl px-3 text-left ring-1 transition active:scale-[0.99] ${on ? "bg-success-soft ring-success/35" : "bg-white ring-primary/20"}`}
+                  >
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[16px] font-extrabold ${on ? "bg-success text-white" : "bg-black/10 text-ink/45"}`} aria-hidden>
+                      {on ? "✓" : idx + 1}
+                    </span>
+                    <span className={`min-w-0 flex-1 font-bold ${on ? "text-ink/55 line-through" : ""}`}>
+                      {item.name}{item.option ? ` (${item.option})` : ""} × {item.qty}
+                    </span>
+                    <span className="shrink-0 font-semibold text-ink/60">{formatMMK(item.unitPrice * item.qty)}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
-            <p className="font-extrabold">၂။ Customer ဆီ ပို့ရန်</p>
-            <p className="mt-0.5 text-ink/75">{order.customerName} · {order.wardName}</p>
-            <p className="text-ink/75">{order.address}{order.landmark ? ` (${order.landmark})` : ""}</p>
-            {order.note && <p className="text-ink/75">မှတ်ချက်: {order.note}</p>}
+            <p className="text-[16px] font-extrabold">၂။ Customer ဆီ ပို့ရန်</p>
+            <p className="mt-0.5 text-ink/80"><b>{order.customerName}</b> · {order.wardName}</p>
+            <p className="text-[16px] font-semibold text-ink/85">{order.address}{order.landmark ? ` (${order.landmark})` : ""}</p>
+            {order.note && <p className="mt-1 rounded-xl bg-primary-soft px-3 py-2 font-semibold text-teal">မှတ်ချက်: {order.note}</p>}
             <a
               href={`tel:${order.phone}`} data-testid="rider-call-customer"
-              className="primary-grad mt-3 flex min-h-[50px] items-center justify-center rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]"
+              className="primary-grad mt-3 flex min-h-[56px] items-center justify-center rounded-full px-5 text-[16px] font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]"
             >
-              ဖုန်းခေါ်ရန် · {order.phone}
+              📞 ဖုန်းခေါ်ရန် · {order.phone}
             </a>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button type="button" data-testid="rider-copy-address" onClick={copyAddress}
+                className="min-h-[50px] rounded-full bg-white font-extrabold text-teal ring-1 ring-teal/35 active:scale-[0.98]">
+                လိပ်စာ ကူးရန်
+              </button>
+              <a href={mapsSearchUrl([order.address, order.landmark, order.wardName, state.cityName])}
+                target="_blank" rel="noreferrer" data-testid="rider-maps-customer"
+                className="flex min-h-[50px] items-center justify-center rounded-full bg-white px-3 font-extrabold text-teal ring-1 ring-teal/35 active:scale-[0.98]">
+                မြေပုံမှာ ရှာရန် ↗
+              </a>
+            </div>
+            <p className="mt-1.5 text-xs text-ink/50">မြေပုံခလုတ်က လိပ်စာစာသားနဲ့ Google Maps မှာ ရှာပေးတာပါ — GPS tracking မဟုတ်ပါ။</p>
           </div>
 
           <div className={`rounded-2xl px-4 py-3 ring-1 ${collect > 0 ? "bg-danger-soft ring-danger/25" : "bg-success-soft ring-success/25"}`}>
             {collect > 0 ? (
-              <p className="font-extrabold text-danger">ကောက်ရန် (COD) · {formatMMK(collect)}</p>
+              <p className="text-[19px] font-extrabold text-danger">ကောက်ရန် (COD) · {formatMMK(collect)}</p>
             ) : (
-              <p className="font-extrabold text-success">
+              <p className="text-[16px] font-extrabold text-success">
                 ကောက်စရာ မရှိပါ — {PAYMENT_LABELS[order.paymentMethod]} နဲ့ ကြိုချေထားပြီးသား (လက်ခံအတည်ပြုပုံစံ)
               </p>
             )}
             <p className="mt-0.5 text-ink/65">
               အစားအစာ {formatMMK(order.subtotal)} + ပို့ဆောင်ခ {formatMMK(order.deliveryFee)} = {formatMMK(order.total)}
             </p>
+          </div>
+
+          {collect > 0 && order.status !== "delivered" && (
+            <ChangeCalculator total={order.total} given={given} setGiven={setGiven} />
+          )}
+
+          <div className="rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
+            <p className="font-extrabold">ဆက်သွယ်မှု မှတ်တမ်း</p>
+            {(order.riderNotes ?? []).length === 0 && (
+              <p className="mt-1 text-sm text-ink/55">မှတ်တမ်း မရှိသေးပါ</p>
+            )}
+            {(order.riderNotes ?? []).map((n, i) => (
+              <p key={i} className="mt-1 text-sm text-ink/75" data-testid={`rider-note-${i}`}>
+                <b>{formatClock(n.at)}</b> · {n.text}
+              </p>
+            ))}
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <Chip testId="rider-unreachable" onClick={() => addNote("Customer ဖုန်းမကိုင်ပါ")}>ဖုန်းမကိုင် မှတ်ရန်</Chip>
+              <Chip testId="rider-arrived-note" onClick={() => addNote("လိပ်စာရှေ့ ရောက်ပြီ")}>ရောက်ပြီ မှတ်ရန်</Chip>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input data-testid="rider-note-input" value={noteInput} onChange={(e) => setNoteInput(e.target.value)}
+                className={inputCls} placeholder="အခြား မှတ်ချက် ရေးရန်" aria-label="Rider မှတ်ချက်" />
+              <button type="button" data-testid="rider-note-add" onClick={() => addNote(noteInput)}
+                className="min-h-[50px] shrink-0 rounded-2xl bg-teal px-5 font-extrabold text-primary-pale active:scale-[0.98]">
+                မှတ်ရန်
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -300,26 +549,59 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
           ဆိုင် ပြင်ဆင်နေဆဲပါ။ အသင့်ဖြစ်ပြီဆိုမှ “ယူပြီ” နှိပ်လို့ရပါမယ် — ဆိုင်ဆီ ကြိုသွားထားလို့ရပါတယ်။
         </p>
       )}
+      {order.status === "delivery_failed" && (
+        <p className="rounded-2xl bg-danger-soft px-4 py-3 font-semibold leading-relaxed text-danger ring-1 ring-danger/25" role="status">
+          ပို့လို့မရခဲ့ — {order.deliveryFailReason ?? ""}။ Admin ဆုံးဖြတ်ချက်ကို စောင့်ပါ။
+        </p>
+      )}
+      {order.status === "delivered" && (
+        <p className="rounded-2xl bg-success-soft px-4 py-3 font-semibold leading-relaxed text-success ring-1 ring-success/25" role="status">
+          ပို့ဆောင်ပြီး {order.deliveredAt ? formatClock(order.deliveredAt) : ""} · COD ကောက်ထား {formatMMK(order.codCollected ?? 0)}
+          {order.codNote ? ` · ${order.codNote}` : ""}
+        </p>
+      )}
 
       <div className="space-y-2">
         {order.status === "assigned" && (
-          <PrimaryBtn testId="rider-pickup" onClick={doPickup}>ဆိုင်က ယူပြီ — ပို့ဆောင်မယ်</PrimaryBtn>
+          <button type="button" data-testid="rider-pickup"
+            onClick={() => (allItemsPicked(order) ? doPickup() : setSheet("pickup-warn"))}
+            className="primary-grad min-h-[64px] w-full rounded-full px-5 text-[17px] font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 transition active:scale-[0.98]">
+            ဆိုင်က ယူပြီ — ပို့ဆောင်မယ်
+          </button>
         )}
         {order.status === "picked_up" && (
-          <PrimaryBtn testId="rider-delivered" onClick={() => { setError(""); setCodInput(String(order.total)); setSheet("deliver"); }}>
+          <button type="button" data-testid="rider-delivered"
+            onClick={() => { setError(""); setCodInput(String(order.total)); setSheet("deliver"); }}
+            className="primary-grad min-h-[64px] w-full rounded-full px-5 text-[17px] font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 transition active:scale-[0.98]">
             ပို့ဆောင်ပြီးပြီ
-          </PrimaryBtn>
+          </button>
         )}
         {(order.status === "assigned" || order.status === "picked_up") && (
           <button
             type="button" data-testid="rider-fail"
             onClick={() => { setError(""); setFailReason(""); setSheet("fail"); }}
-            className="min-h-[48px] w-full rounded-2xl bg-danger-soft font-bold text-danger ring-1 ring-danger/25 active:scale-[0.98]"
+            className="min-h-[54px] w-full rounded-full bg-danger-soft font-extrabold text-danger ring-1 ring-danger/25 active:scale-[0.98]"
           >
             ပို့လို့မရပါ
           </button>
         )}
       </div>
+
+      {sheet === "pickup-warn" && (
+        <Sheet title="ပစ္စည်း အကုန် စစ်ပြီးပြီလား?" onClose={() => setSheet(null)}>
+          <div className="space-y-3">
+            <p className="leading-relaxed text-ink/80" data-testid="rider-pickup-warn-text">
+              ပစ္စည်း {order.items.length} မျိုးထဲက <b>{checked} မျိုး</b>ပဲ စစ်ထားပါတယ်။
+              ကျန်တာ ဆိုင်မှာ ပါမပါ သေချာစစ်ပြီးမှ ယူပါ။
+            </p>
+            <PrimaryBtn testId="rider-pickup-confirm" onClick={doPickup}>စစ်ပြီးပြီ — ယူမယ်</PrimaryBtn>
+            <button type="button" onClick={() => setSheet(null)}
+              className="glass-chip min-h-[50px] w-full rounded-full font-bold active:scale-[0.98]">
+              ပြန်စစ်မယ်
+            </button>
+          </div>
+        </Sheet>
+      )}
 
       {sheet === "deliver" && (
         <Sheet title="ပို့ဆောင်ပြီး အတည်ပြုရန်" onClose={() => setSheet(null)}>
@@ -331,6 +613,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
                     className={inputCls} inputMode="numeric" type="number" min={0} />
                 </Field>
                 <p className="text-sm text-ink/65">စုစုပေါင်း {formatMMK(order.total)} — မတူရင် အကြောင်းရင်း မှတ်ချက်ထည့်ပေးပါ။</p>
+                <ChangeCalculator total={order.total} given={given} setGiven={setGiven} />
                 <Field label="မှတ်ချက် (ငွေမတူရင် မဖြစ်မနေ)">
                   <input data-testid="rider-cod-note" value={codNote} onChange={(e) => setCodNote(e.target.value)}
                     className={inputCls} placeholder="ဥပမာ — အကြွေ မရှိလို့ ၅၀၀ လျှော့ယူခဲ့သည်" />
@@ -364,13 +647,168 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
             </p>
             {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
             <button type="button" data-testid="rider-fail-confirm" onClick={doFail}
-              className="min-h-[50px] w-full rounded-2xl bg-danger font-extrabold text-white shadow active:scale-[0.98]">
+              className="min-h-[54px] w-full rounded-full bg-danger font-extrabold text-white shadow active:scale-[0.98]">
               ပို့လို့မရကြောင်း မှတ်မယ်
             </button>
           </div>
         </Sheet>
       )}
       <p className="text-center text-xs text-ink/50">Rider: {rider.name}</p>
+    </div>
+  );
+}
+
+function RiderEarnings({ state, rider, now, showToast, onOpen }: {
+  state: AppState; rider: Rider; now: number; showToast: (m: string) => void; onOpen: (id: string) => void;
+}) {
+  const today = riderStats(state.orders, rider.id, now, 1);
+  const week = riderStats(state.orders, rider.id, now, 7);
+  const byDay = riderEarningsByDay(state.orders, rider.id, now, 7);
+  const maxFees = Math.max(1, ...byDay.map((d) => d.deliveryFees));
+  const handedIn = Boolean(state.settlementMarks?.[settlementMarkKey(dayLabel(now), "rider", rider.id)]);
+  const history = state.orders
+    .filter((o) => o.riderId === rider.id && o.status === "delivered" && o.deliveredAt !== undefined &&
+      o.deliveredAt >= now - 7 * 24 * 60 * 60 * 1000)
+    .sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0));
+
+  async function copySummary() {
+    const text = riderDailySummaryText(rider.name, today, now, handedIn);
+    showToast(await copyToClipboard(text) ? "နေ့စဉ်အကျဉ်း ကူးပြီးပါပြီ" : "ကူးလို့မရပါ");
+  }
+
+  const statCard = (title: string, s: typeof today, testId: string) => (
+    <section className="card-premium rounded-[18px] p-4" data-testid={testId}>
+      <h3 className="text-[16px] font-extrabold">{title}</h3>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+        {[
+          ["ပို့ပြီး", `${s.deliveries} ခု`],
+          ["အချိန်မှန်", s.onTimePercent === null ? "—" : `${s.onTimePercent}%`],
+          ["COD အပ်ရန်", formatMMK(s.codCollected)],
+          ["ပို့ဆောင်ခ စုစု", formatMMK(s.deliveryFees)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-[12px] bg-white/65 px-2 py-3 ring-1 ring-primary/15">
+            <p className="text-[16px] font-extrabold leading-normal">{value}</p>
+            <p className="mt-0.5 text-xs font-semibold text-ink/55">{label}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+
+  return (
+    <div className="space-y-3">
+      {statCard("ဒီနေ့", today, "rider-earnings-today")}
+      <p className={`rounded-[16px] px-4 py-3 font-bold ring-1 ${handedIn ? "bg-success-soft text-success ring-success/30" : "bg-primary-soft text-teal ring-primary/30"}`} data-testid="rider-cod-handed">
+        {handedIn
+          ? "✓ ဒီနေ့ COD ငွေ Admin ကို အပ်ပြီး မှတ်ထားပါတယ်"
+          : `ဒီနေ့ COD ${formatMMK(today.codCollected)} Admin ကို အပ်ရန် ကျန်ပါတယ်`}
+      </p>
+      {statCard("နောက်ဆုံး ၇ ရက်", week, "rider-earnings-week")}
+
+      <section className="card-premium rounded-[18px] p-4" aria-label="၇ ရက် ပို့ဆောင်ခ">
+        <h3 className="font-extrabold">ရက်အလိုက် ပို့ဆောင်ခ</h3>
+        <div className="mt-3 flex items-end gap-1.5" aria-hidden>
+          {byDay.map((d) => (
+            <div key={d.dayTs} className="flex flex-1 flex-col items-center gap-1">
+              <span className="text-[10px] font-bold text-ink/55">{d.deliveries || ""}</span>
+              <div className="primary-grad w-full rounded-t-md" style={{ height: `${Math.max(6, (d.deliveryFees / maxFees) * 64)}px` }} />
+              <span className="text-[10px] font-semibold text-ink/50">{new Date(d.dayTs).getDate()}</span>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-ink/55">ပို့ဆောင်ခ ဝေစု မသတ်မှတ်ရသေးလို့ စုစုပေါင်းကိုပဲ ပြထားပါတယ် — ကိုယ်ရမယ့်ငွေလို့ မဆိုလိုပါ။</p>
+      </section>
+
+      <button type="button" data-testid="rider-copy-summary" onClick={copySummary}
+        className="min-h-[54px] w-full rounded-full bg-teal font-extrabold text-primary-pale shadow active:scale-[0.98]">
+        နေ့စဉ်အကျဉ်း ကူးရန်
+      </button>
+
+      <h3 className="text-[17px] font-extrabold">ပို့ဆောင်မှု မှတ်တမ်း (၇ ရက်)</h3>
+      {history.length === 0 && <EmptyState title="မှတ်တမ်း မရှိသေးပါ" body="ပို့ဆောင်ပြီးတဲ့ order တွေ ဒီနေရာမှာ ပေါ်လာပါမယ်။" />}
+      {history.map((order) => {
+        const t = deliveredTiming(order);
+        return (
+          <button key={order.id} type="button" data-testid={`rider-history-${order.id}`} onClick={() => onOpen(order.id)}
+            className="card-premium block w-full rounded-[16px] px-4 py-3 text-left text-sm active:scale-[0.995]">
+            <span className="font-bold">{order.code}</span> · {order.shopName} → {order.wardName}
+            <span className="mt-0.5 block text-ink/60">
+              {order.deliveredAt ? `${dayLabel(order.deliveredAt)} ${formatClock(order.deliveredAt)}` : ""} · COD {formatMMK(order.codCollected ?? 0)} · ပို့ခ {formatMMK(order.deliveryFee)}
+              {t && <span className={t.onTime ? " font-bold text-success" : " font-bold text-danger"}> · {t.onTime ? "အချိန်မှန် ✓" : `${t.minutes} မိနစ် နောက်ကျ`}</span>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function RiderProfile({ state, setState, rider, showToast, locked, online, onToggleOnline }: {
+  state: AppState; setState: SetState; rider: Rider; showToast: (m: string) => void;
+  locked: boolean; online: boolean; onToggleOnline: () => void;
+}) {
+  const [name, setName] = useState(rider.name);
+  const [phone, setPhone] = useState(rider.phone);
+  const [vehicle, setVehicle] = useState(rider.vehicleNote);
+  const [error, setError] = useState("");
+  void state;
+
+  function save() {
+    if (!name.trim()) { setError("နာမည် ထည့်ပေးပါ"); return; }
+    if (!isValidMyanmarPhone(phone)) { setError("ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)"); return; }
+    const cleanPhone = normalizePhone(phone);
+    setState((st) => (st ? {
+      ...st,
+      riders: st.riders.map((r) => (r.id === rider.id ? { ...r, name: name.trim(), phone: cleanPhone, vehicleNote: vehicle.trim() } : r)),
+      // Keep the name/phone customers see on live orders in sync.
+      orders: st.orders.map((o) => (o.riderId === rider.id && o.status !== "delivered"
+        ? { ...o, riderName: name.trim(), riderPhone: cleanPhone } : o)),
+    } : st));
+    setError("");
+    showToast("ကိုယ်ရေးအချက်အလက် သိမ်းပြီးပါပြီ");
+  }
+
+  return (
+    <div className="space-y-3">
+      <section className="card-premium space-y-3 rounded-[18px] p-4">
+        <h3 className="text-[16px] font-extrabold">ကိုယ်ရေးအချက်အလက်</h3>
+        <Field label="နာမည်">
+          <input data-testid="rider-profile-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
+        </Field>
+        <Field label="ဖုန်းနံပါတ်">
+          <input data-testid="rider-profile-phone" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} inputMode="tel" />
+        </Field>
+        <Field label="ယာဉ် မှတ်ချက်">
+          <input data-testid="rider-profile-vehicle" value={vehicle} onChange={(e) => setVehicle(e.target.value)} className={inputCls} placeholder="ဥပမာ — ဆိုင်ကယ်" />
+        </Field>
+        {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
+        <PrimaryBtn testId="rider-profile-save" onClick={save}>သိမ်းရန်</PrimaryBtn>
+      </section>
+
+      <section className="card-premium rounded-[18px] p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-extrabold">{online ? "Online" : "Offline"}</h3>
+            <p className="mt-0.5 text-sm text-ink/60">
+              {online ? "Admin က order အသစ် ပေးလို့ရပါတယ်" : "Order အသစ် မရပါ — Admin မြင်ရပါတယ်"}
+            </p>
+          </div>
+          <Toggle label="Online / Offline" testId="rider-profile-online" on={online} onChange={() => onToggleOnline()} />
+        </div>
+        {!rider.isActive && (
+          <p className="mt-2 rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+            Admin က နားထားပါတယ် — Online လုပ်ထားလည်း order မရပါ။
+          </p>
+        )}
+      </section>
+
+      {!locked && (
+        <button type="button" data-testid="rider-change"
+          onClick={() => setState((st) => (st ? { ...st, currentRiderId: null } : st))}
+          className="min-h-[52px] w-full rounded-full bg-white/75 font-extrabold text-teal ring-1 ring-teal/30 active:scale-[0.98]">
+          Rider ပြောင်းရန် (ဒီစက်မှာပဲ ရွေးပြထားသည်)
+        </button>
+      )}
     </div>
   );
 }
@@ -423,8 +861,8 @@ export function AdminRiders({ state, setState, showToast }: {
                   <a href={`tel:${rider.phone}`} className="font-semibold text-teal underline decoration-primary/60 underline-offset-2">{rider.phone}</a>
                   {rider.vehicleNote ? ` · ${rider.vehicleNote}` : ""}
                 </p>
-                <p className={`mt-1 text-sm font-bold ${rider.isActive ? "text-success" : "text-ink/50"}`}>
-                  {rider.isActive ? "ပို့ဆောင်နေသည်" : "နားထားသည်"}
+                <p className={`mt-1 text-sm font-bold ${isRiderOnline(rider) ? "text-success" : "text-ink/50"}`} data-testid={`admin-rider-status-${rider.id}`}>
+                  {!rider.isActive ? "နားထားသည် (Admin)" : rider.isOnline === false ? "Offline (rider ကိုယ်တိုင်)" : "Online · ပို့ဆောင်နေသည်"}
                 </p>
               </div>
               <Toggle
@@ -501,7 +939,7 @@ function AssignBoard({ state, setState, showToast, now }: {
   state: AppState; setState: SetState; showToast: (m: string) => void; now: number;
 }) {
   const waiting = state.orders.filter((o) => o.status === "ready" && !o.riderId);
-  const activeRiders = state.riders.filter((r) => r.isActive);
+  const activeRiders = state.riders.filter(isRiderOnline);
   if (waiting.length === 0) {
     return (
       <section className="card-premium rounded-[16px] p-3.5" data-testid="assign-board">
@@ -523,7 +961,7 @@ function AssignBoard({ state, setState, showToast, now }: {
             </span>
           </p>
           {activeRiders.length === 0 ? (
-            <p className="mt-1.5 text-sm text-ink/65">ပို့ဆောင်နေတဲ့ rider မရှိပါ — အောက်မှာ rider ထည့်/ဖွင့်ပေးပါ။</p>
+            <p className="mt-1.5 text-sm text-ink/65">Online rider မရှိပါ — အောက်မှာ rider ထည့်/ဖွင့်ပေးပါ၊ rider ကိုယ်တိုင် Online လုပ်ဖို့လည်း လိုပါတယ်။</p>
           ) : (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {activeRiders.map((r) => (
@@ -559,7 +997,7 @@ function RiderFormSheet({ initial, onClose, onSubmit }: {
     if (!isValidMyanmarPhone(phone)) { setError("ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)"); return; }
     onSubmit({
       id: initial?.id ?? uid("rider"), name: name.trim(), phone: normalizePhone(phone),
-      vehicleNote: vehicle.trim(), isActive, isDemo: initial?.isDemo,
+      vehicleNote: vehicle.trim(), isActive, isOnline: initial?.isOnline ?? true, isDemo: initial?.isDemo,
     });
   }
 

@@ -87,6 +87,9 @@ export interface Rider {
   phone: string;
   vehicleNote: string; // e.g. ဆိုင်ကယ် — optional free text
   isActive: boolean;
+  /** Section 3: rider's own online/offline switch. Admin can only assign
+   *  when isActive AND online. Undefined (old data) = online. */
+  isOnline?: boolean;
   isDemo?: boolean;
 }
 
@@ -150,6 +153,11 @@ export interface Order {
   codNote?: string; // required when codCollected differs from total
   deliveryFailReason?: string;
   failedAt?: number;
+  /* --- Section 3 (rider): pickup checklist + contact log --- */
+  /** Keys of order items the rider ticked off at pickup (persisted). */
+  pickedItemKeys?: string[];
+  /** Rider contact notes with timestamps (e.g. customer unreachable). */
+  riderNotes?: { at: number; text: string }[];
 }
 
 export interface AppSettings {

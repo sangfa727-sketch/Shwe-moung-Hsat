@@ -30,7 +30,7 @@ export function seedState(): AppState {
     { id: "item-mohinga", shopId: "shop-tea", name: "မုန့်ဟင်းခါး", price: 3000, category: "မုန့်ဟင်းခါး", description: "ငါးခူ မုန့်ဟင်းခါး", isAvailable: true, isDemo: true },
   ];
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     cityName: "မိုင်းဆတ်",
     wards,
     shops,
@@ -49,9 +49,9 @@ export function seedState(): AppState {
 /** Clearly-labelled demo riders (own staff), editable in Admin. */
 export function demoRiders(): Rider[] {
   return [
-    { id: "rider-demo-1", name: "နမူနာ Rider ကိုအောင်", phone: "09111111111", vehicleNote: "ဆိုင်ကယ်", isActive: true, isDemo: true },
-    { id: "rider-demo-2", name: "နမူနာ Rider မသီတာ", phone: "09222222222", vehicleNote: "ဆိုင်ကယ်", isActive: true, isDemo: true },
-    { id: "rider-demo-3", name: "နမူနာ Rider ကိုဇော်", phone: "09333333333", vehicleNote: "စက်ဘီး", isActive: false, isDemo: true },
+    { id: "rider-demo-1", name: "နမူနာ Rider ကိုအောင်", phone: "09111111111", vehicleNote: "ဆိုင်ကယ်", isActive: true, isOnline: true, isDemo: true },
+    { id: "rider-demo-2", name: "နမူနာ Rider မသီတာ", phone: "09222222222", vehicleNote: "ဆိုင်ကယ်", isActive: true, isOnline: true, isDemo: true },
+    { id: "rider-demo-3", name: "နမူနာ Rider ကိုဇော်", phone: "09333333333", vehicleNote: "စက်ဘီး", isActive: false, isOnline: false, isDemo: true },
   ];
 }
 
