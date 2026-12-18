@@ -35,7 +35,7 @@ theme/background and `app/layout.tsx` themeColor match.
 | `primary-ink` | `#3A2A08` | text on primary gradient |
 | `primary-pale` | `#FBE3A1` | text/badges on teal bars |
 | `primary-soft` | `#FBF0D3` | soft turmeric surfaces, demo badges |
-| `teal` (hero/bar) | `#0C4A48` | header, bottom nav (`glass-dark`), hero cards |
+| `teal` (hero/bar) | `#0C4A48` | hero/total cards, segmented bars, accents (header/nav are light glass, below) |
 | `teal-accent` | `#0F5E5C` | hero gradient start, accents |
 | `teal-soft` | `#E3EFEC` | soft teal surfaces |
 | `ink` (text) | `#2E2417` | body text |
@@ -56,6 +56,37 @@ food-art thumbnails, gentle press scale + transitions.
 
 Desktop ambient around the 440px app column is deep teal
 (`#0E3A38 → #07211F`) with a turmeric glow.
+
+### Liquid-glass hybrid style (user-chosen 2026-12-19)
+
+After comparing mock screenshots the user chose a **hybrid** liquid-glass
+finish over the premium style above (layout/placement/compactness
+unchanged; utilities in `app/globals.css`):
+
+- **Ambient:** turmeric/peach/teal gradient-mesh tints blended over ivory
+  inside the app column (`.app-column`).
+- **Glass:** sticky header (turmeric → pale-green/teal wash, blur +
+  specular edge, `.glass-header`), floating bottom nav (frosted white
+  pill `.glass-nav` with a **raised turmeric circular Order button**,
+  5 real tabs), cart bar (turmeric gradient + glass sheen `.glass-cart`),
+  pill search + form inputs (`.glass-input`), chips/badges (`.glass-chip`),
+  sheets (`.glass-sheet`), toast (`.glass-toast`).
+- **Home cues** (from the reference middle screen the user liked):
+  ward/location row with a glass pin circle, circular category icon
+  chips with labels underneath (real categories, inline SVG icons in
+  `components/ui.tsx` `CategoryIcon` — no emoji, no fake
+  discount/rating/calorie/heart badges).
+- **Solid on purpose:** content cards stay white/pastel with **no blur**
+  (Burmese text/prices/statuses crisp, scroll cheap); primary buttons
+  stay turmeric gradient pills; owner/admin/rider screens keep calm
+  solid cards/segmented bars with glass header/nav only.
+- **Accessibility/perf:** blur only on fixed/sticky bars + sheets
+  (chips/inputs get a light blur); `@supports` solid-tint fallback when
+  `backdrop-filter` is unavailable; `prefers-reduced-transparency`
+  switches glass + mesh to solid; `prefers-reduced-motion` already
+  honoured; 44px touch targets kept; header subtitle no longer
+  truncates (demo badge sits inline with the subtitle instead of
+  crowding the Rider button).
 
 ---
 

@@ -51,7 +51,7 @@ export function Chip({ active, onClick, children, testId }: { active?: boolean; 
       className={`min-h-[44px] shrink-0 rounded-full px-3.5 text-[13px] font-semibold transition active:scale-[0.97] ${
         active
           ? "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/60"
-          : "bg-white text-ink/75 shadow-[0_6px_16px_-10px_rgba(120,84,20,0.45)] ring-1 ring-line/80 backdrop-blur active:bg-primary-soft"
+          : "glass-chip text-ink/80 active:bg-primary-soft"
       }`}
     >
       {children}
@@ -85,7 +85,7 @@ export function Field({ label, children }: { label: string; children: React.Reac
 }
 
 export const inputCls =
-  "min-h-[50px] w-full rounded-2xl bg-white px-4 py-2.5 text-base text-ink shadow-[0_8px_20px_-14px_rgba(120,84,20,0.5)] ring-1 ring-line outline-none transition placeholder:text-ink/35 focus:ring-2 focus:ring-primary-bright";
+  "glass-input min-h-[50px] w-full rounded-2xl px-4 py-2.5 text-base text-ink outline-none transition placeholder:text-ink/40 focus:ring-2 focus:ring-primary-bright";
 
 export function PrimaryBtn({ onClick, children, disabled, testId }: { onClick: () => void; children: React.ReactNode; disabled?: boolean; testId?: string }) {
   return (
@@ -103,9 +103,9 @@ export function PrimaryBtn({ onClick, children, disabled, testId }: { onClick: (
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/60 backdrop-blur-[2px] sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/45 backdrop-blur-[3px] sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
       <div
-        className="sheet-up max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[28px] bg-gradient-to-b from-[#ffffff] to-[#fff6e3] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl ring-1 ring-line sm:rounded-[28px]"
+        className="sheet-up glass-sheet max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[28px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-primary/40 sm:hidden" aria-hidden />
@@ -128,7 +128,7 @@ export function ConfirmDialog({
     <Sheet title={title} onClose={onCancel}>
       <p className="mb-5 leading-relaxed text-ink/80">{body}</p>
       <div className="grid grid-cols-2 gap-3">
-        <button type="button" onClick={onCancel} className="min-h-[50px] rounded-full bg-white font-bold shadow-[0_8px_20px_-14px_rgba(120,84,20,0.5)] ring-1 ring-line active:scale-[0.98]">
+        <button type="button" onClick={onCancel} className="glass-chip min-h-[50px] rounded-full font-bold active:scale-[0.98]">
           မလုပ်တော့ပါ
         </button>
         <button type="button" data-testid="confirm-yes" onClick={onConfirm} className="primary-grad min-h-[50px] rounded-full font-extrabold text-primary-ink shadow-primary active:scale-[0.98]">
@@ -157,6 +157,34 @@ export function EmptyState({ title, body }: { title: string; body: string }) {
       <p className="font-extrabold">{title}</p>
       <p className="mt-1 text-sm leading-relaxed text-ink/60">{body}</p>
     </div>
+  );
+}
+
+
+/** Small line icons for food categories (no emoji placeholders).
+ *  Drawn in currentColor so active/inactive states stay readable. */
+export function CategoryIcon({ category, size = 26 }: { category: string; size?: number }) {
+  const common = {
+    width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+    stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const, "aria-hidden": true,
+  };
+  if (category === "အားလုံး") return (<svg {...common}><path d="M4 17h16" /><path d="M5 17a7 7 0 0 1 14 0" /><path d="M12 10V8" /><circle cx="12" cy="6.5" r="1" fill="currentColor" stroke="none" /><path d="M3 20h18" /></svg>);
+  if (category.includes("ရှမ်း") || category.includes("ခေါက်ဆွဲ") || category.includes("တိုဟူး")) return (<svg {...common}><path d="M4 13h16a8 8 0 0 1-16 0Z" /><path d="M7 10c1.5-1.6 3.5-1.6 5 0s3.5 1.6 5 0" /><path d="M15 3l4 6M18.5 3L21 8" /></svg>);
+  if (category.includes("အကင်")) return (<svg {...common}><path d="M5 19L19 5" /><circle cx="9" cy="15" r="2.6" /><circle cx="13" cy="11" r="2.6" /><circle cx="16.5" cy="7.5" r="2.2" /></svg>);
+  if (category.includes("လက်ဖက်") || category.includes("အချိုရည်")) return (<svg {...common}><path d="M6 9h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5Z" /><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17" /><path d="M9 5.5c0-1 .8-1.2.8-2.2M13 5.5c0-1 .8-1.2.8-2.2" /></svg>);
+  if (category.includes("အချိုပွဲ")) return (<svg {...common}><path d="M5 20h14" /><path d="M6 20v-5h12v5" /><path d="M6 15c2 1.6 4-1.6 6 0s4-1.6 6 0" /><circle cx="12" cy="9" r="2" /><path d="M12 11v1" /></svg>);
+  if (category.includes("မြန်မာ") || category.includes("ထမင်း") || category.includes("အသုပ်") || category.includes("မုန့်")) return (<svg {...common}><path d="M4 14h16a8 8 0 0 1-16 0Z" /><path d="M7 11a5 5 0 0 1 10 0" /><path d="M9.5 7.5h.01M12 6.8h.01M14.5 7.5h.01" strokeWidth={2.6} /></svg>);
+  return (<svg {...common}><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4" /></svg>);
+}
+
+/** Location pin for the ward selector. */
+export function PinIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 21s-6.5-5.4-6.5-10.4A6.5 6.5 0 0 1 12 4a6.5 6.5 0 0 1 6.5 6.6C18.5 15.6 12 21 12 21Z" />
+      <circle cx="12" cy="10.5" r="2.3" />
+    </svg>
   );
 }
 

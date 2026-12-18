@@ -22,7 +22,7 @@ import {
   syncStateDiff, visibleTabs, type Profile,
 } from "@/lib/supabase";
 import { AdminRiders, RiderView, Settlement } from "./Rider";
-import { Chip, ConfirmDialog, EmptyState, Field, LogoMark, PrimaryBtn, Sheet, Stepper, Toggle, artClass, inputCls } from "./ui";
+import { CategoryIcon, Chip, ConfirmDialog, EmptyState, Field, LogoMark, PinIcon, PrimaryBtn, Sheet, Stepper, Toggle, artClass, inputCls } from "./ui";
 
 type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider";
 
@@ -220,31 +220,33 @@ export default function App() {
 
   return (
     <div className="app-column mx-auto min-h-dvh w-full max-w-[440px] pb-28">
-      <header className="hero-dark sticky top-0 z-30 text-white shadow-[0_10px_24px_-16px_rgba(7,46,44,0.7)]">
+      <header className="glass-header sticky top-0 z-30 text-ink">
         <div className="px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <LogoMark size={40} />
               <div className="min-w-0">
-                <h1 className="primary-text whitespace-nowrap text-[20px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
-                <p className="whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.18em] text-primary-pale/80">Shwe Mong Hsat</p>
-                <p className="mt-0.5 truncate text-[13px] text-white/75">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
+                <h1 className="primary-text-dark whitespace-nowrap text-[20px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
+                <p className="flex items-center gap-1.5 whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.18em] text-teal">
+                  Shwe Mong Hsat
+                  {!connected && (
+                    <span data-testid="demo-badge" className="rounded-full bg-white/70 px-1.5 py-px text-[10px] font-extrabold normal-case tracking-normal text-primary ring-1 ring-primary/40">
+                      နမူနာ demo
+                    </span>
+                  )}
+                </p>
+                <p className="mt-0.5 whitespace-nowrap text-[13px] font-semibold leading-snug text-ink/70">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
-            {!connected && (
-              <span data-testid="demo-badge" className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-2 py-1 text-[10px] font-extrabold text-primary-pale ring-1 ring-primary/40">
-                နမူနာ demo
-              </span>
-            )}
             {connected && !profile && (
               <button type="button" data-testid="nav-signin" onClick={() => setGuest(false)}
-                className="flex min-h-[44px] shrink-0 items-center rounded-full bg-white/10 px-4 text-sm font-extrabold text-primary-pale ring-1 ring-primary/40 transition active:scale-[0.97]">
+                className="glass-chip flex min-h-[44px] shrink-0 items-center rounded-full px-4 text-sm font-extrabold text-teal transition active:scale-[0.97]">
                 ဝင်ရန်
               </button>
             )}
             {tabs.rider && (<button type="button" data-testid="nav-rider" onClick={() => { setView("rider"); setShopDetailId(null); }}
               aria-current={view === "rider" ? "page" : undefined}
-              className={`relative flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.97] ${view === "rider" ? "primary-grad text-primary-ink shadow-primary ring-primary/60" : "bg-white/10 text-primary-pale ring-primary/40"}`}>
+              className={`relative flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-extrabold transition active:scale-[0.97] ${view === "rider" ? "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/60" : "glass-chip text-teal"}`}>
               Rider
               {riderBadgeCount > 0 && (
                 <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-extrabold text-white shadow" data-testid="nav-badge-rider">
@@ -254,7 +256,7 @@ export default function App() {
             </button>)}
           </div>
         </div>
-        <div className="primary-rule h-[2px] w-full opacity-70" aria-hidden />
+        
       </header>
 
       <main className="px-3.5 pt-3">
@@ -314,7 +316,7 @@ export default function App() {
         <button
           type="button" data-testid="cart-bar"
           onClick={() => setView("cart")}
-          className="primary-grad fixed inset-x-3.5 bottom-[96px] z-40 mx-auto flex min-h-[54px] w-[calc(100%-28px)] max-w-[412px] items-center justify-between rounded-full px-5 text-[15px] font-extrabold text-primary-ink shadow-primary transition active:scale-[0.98]"
+          className="primary-grad glass-cart fixed inset-x-3.5 bottom-[96px] z-40 mx-auto flex min-h-[54px] w-[calc(100%-28px)] max-w-[412px] items-center justify-between rounded-full px-5 text-[15px] font-extrabold text-primary-ink shadow-primary transition active:scale-[0.98]"
         >
           <span>ခြင်း · {totals.itemCount} မျိုး</span>
           <span>{formatMMK(totals.total)} · ကြည့်ရန် ›</span>
@@ -322,7 +324,7 @@ export default function App() {
       )}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" aria-label="အဓိက မီနူး">
-        <div className="glass-dark mx-auto grid w-full max-w-[416px] rounded-[28px] px-1.5 py-1.5 shadow-[0_18px_36px_-16px_rgba(7,46,44,0.7)] ring-1 ring-white/10"
+        <div className="glass-nav mx-auto grid w-full max-w-[416px] rounded-[30px] px-1.5 py-1.5"
           style={{ gridTemplateColumns: `repeat(${[tabs.home, tabs.cart, tabs.orders, tabs.owner, tabs.admin].filter(Boolean).length}, minmax(0, 1fr))` }}>
           {(([
             ["home", "ဆိုင်များ", "⌂", 0, tabs.home],
@@ -335,9 +337,9 @@ export default function App() {
               key={v} type="button" data-testid={`nav-${v}`}
               onClick={() => { setView(v); if (v !== "home") setShopDetailId(null); }}
               aria-current={view === v ? "page" : undefined}
-              className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-full text-xs font-semibold transition ${view === v || (v === "cart" && view === "checkout") ? "text-primary-pale" : "text-white/50"}`}
+              className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-full text-xs font-bold transition ${view === v || (v === "cart" && view === "checkout") ? "text-teal" : "text-ink/55"}`}
             >
-              <span className={`relative flex h-8 w-12 items-center justify-center rounded-full text-base leading-none transition ${view === v || (v === "cart" && view === "checkout") ? "primary-grad text-primary-ink shadow-primary" : ""}`} aria-hidden>
+              <span className={`relative flex items-center justify-center rounded-full leading-none transition ${v === "orders" ? "primary-grad -mt-7 h-14 w-14 text-xl text-primary-ink shadow-primary ring-4 ring-white/70" : `h-8 w-12 text-base ${view === v || (v === "cart" && view === "checkout") ? "primary-grad text-primary-ink shadow-primary" : ""}`}`} aria-hidden>
                 {icon}
                 {badge > 0 && (
                   <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-extrabold text-white shadow" data-testid={`nav-badge-${v}`}>
@@ -352,7 +354,7 @@ export default function App() {
       </nav>
 
       {toast && (
-        <div role="status" className="toast-in glass-dark fixed inset-x-4 bottom-40 z-50 mx-auto max-w-[400px] rounded-full px-5 py-3 text-center text-sm font-semibold text-primary-pale shadow-2xl ring-1 ring-white/10">
+        <div role="status" className="toast-in glass-toast fixed inset-x-4 bottom-40 z-50 mx-auto max-w-[400px] rounded-full px-5 py-3 text-center text-sm font-semibold text-primary-pale">
           {toast}
         </div>
       )}
@@ -386,7 +388,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
   return (
     <div className="rise space-y-3.5">
       <section aria-label="ပို့ဆောင်မည့် ရပ်ကွက်">
-        <h2 className="mb-2 flex items-center gap-2 text-[15px] font-extrabold tracking-tight"><span className="primary-grad h-5 w-1 rounded-full" aria-hidden />ပို့ဆောင်မည့် ရပ်ကွက် ရွေးပါ</h2>
+        <h2 className="mb-2 flex items-center gap-2 text-[15px] font-extrabold tracking-tight"><span className="glass-chip flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-teal" aria-hidden><PinIcon size={16} /></span>ပို့ဆောင်မည့် ရပ်ကွက် ရွေးပါ</h2>
         <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1">
           {state.wards.map((w) => (
             <Chip key={w.id} testId={`ward-${w.id}`} active={w.id === selectedWard.id}
@@ -402,14 +404,22 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
 
       <div>
         <input data-testid="search" value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="ဆိုင် သို့မဟုတ် အစားအစာ ရှာရန်" className="min-h-[52px] w-full rounded-full bg-white px-5 py-2.5 text-base text-ink shadow-[0_10px_24px_-16px_rgba(120,84,20,0.55)] ring-1 ring-line outline-none transition placeholder:text-ink/35 focus:ring-2 focus:ring-primary-bright" type="search" aria-label="ရှာရန်" />
+          placeholder="ဆိုင် သို့မဟုတ် အစားအစာ ရှာရန်" className="glass-input min-h-[52px] w-full rounded-full px-5 py-2.5 text-base text-ink outline-none transition placeholder:text-ink/45 focus:ring-2 focus:ring-primary-bright" type="search" aria-label="ရှာရန်" />
       </div>
 
-      <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="အမျိုးအစား">
+      <div className="no-scrollbar -mx-3.5 flex items-start gap-1 overflow-x-auto px-3.5 pb-1" aria-label="အမျိုးအစား">
         {categories.map((c) => (
-          <Chip key={c} active={category === c} onClick={() => setCategory(c)}>{c}</Chip>
+          <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}
+            className="flex min-h-[44px] w-[70px] shrink-0 flex-col items-center gap-1 rounded-3xl px-1 py-1.5 transition active:scale-[0.96]">
+            <span className={`cat-circle flex h-[52px] w-[52px] items-center justify-center rounded-full transition ${category === c ? "primary-grad text-primary-ink shadow-primary" : "glass-chip text-teal"}`} aria-hidden>
+              <CategoryIcon category={c} size={26} />
+            </span>
+            <span className={`w-full text-center text-xs leading-snug ${category === c ? "font-extrabold text-teal" : "font-semibold text-ink/65"}`}>{c}</span>
+          </button>
         ))}
-        <Chip testId="ward-only" active={wardOnly} onClick={() => setWardOnly(!wardOnly)}>ဒီရပ်ကွက်က ဆိုင်များသာ</Chip>
+        <span className="mt-2 shrink-0">
+          <Chip testId="ward-only" active={wardOnly} onClick={() => setWardOnly(!wardOnly)}>ဒီရပ်ကွက်က ဆိုင်များသာ</Chip>
+        </span>
       </div>
 
       <section aria-label="ဆိုင်စာရင်း" className="space-y-2">
