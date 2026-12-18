@@ -21,7 +21,8 @@ import { CategoryIcon, Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet
 import {
   CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, addShopCategory, categoryColor,
   categoryDeleteFallback, deleteShopCategory, ensureShopCategories,
-  shopCountForCategory, updateShopCategory, type CategoryDraft, type CategoryIconKey,
+  itemCountForCategory, shopCountForCategory, updateShopCategory,
+  type CategoryDraft, type CategoryIconKey,
 } from "@/lib/shop-categories";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
@@ -499,34 +500,44 @@ async function categoryPhotoToDataUrl(file: File): Promise<string> {
 function AdminCategories({ state, setState, showToast }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
 }) {
-  const categories = ensureShopCategories(state.shopCategories, state.shops);
+  const categories = ensureShopCategories(state.shopCategories, state.shops, state.items);
   const [editing, setEditing] = useState<ShopCategory | "new" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ShopCategory | null>(null);
   const fallback = deleteTarget ? categoryDeleteFallback(categories, deleteTarget.id) : null;
   const deleteCount = deleteTarget ? shopCountForCategory(state.shops, deleteTarget.name) : 0;
+  const deleteItemCount = deleteTarget ? itemCountForCategory(state.items, deleteTarget.name) : 0;
 
-  function apply(next: { categories: ShopCategory[]; shops: Shop[] }, msg: string) {
-    setState((st) => (st ? { ...st, shopCategories: next.categories, shops: next.shops } : st));
+  function apply(
+    next: { categories: ShopCategory[]; shops: Shop[]; items?: AppState["items"] },
+    msg: string,
+  ) {
+    setState((st) => (st ? {
+      ...st,
+      shopCategories: next.categories,
+      shops: next.shops,
+      items: next.items ?? st.items,
+    } : st));
     showToast(msg);
   }
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-extrabold">ဆိုင်အမျိုးအစားများ ({categories.length})</h3>
+        <h3 className="font-extrabold">အမျိုးအစားများ ({categories.length})</h3>
         <button type="button" data-testid="admin-add-category" onClick={() => setEditing("new")}
           className="primary-grad min-h-[44px] rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.97]">
           + အမျိုးအစား ထည့်ရန်
         </button>
       </div>
       <p className="text-[13px] leading-relaxed text-ink/60">
-        ဒီစာရင်းက Customer ဆိုင်စာရင်း အပေါ်က အမျိုးအစား စက်ဝိုင်းတွေနဲ့
-        ဆိုင်ရှင် လျှောက်ထား/ပြင်ရာမှာ ရွေးရတဲ့ အမျိုးအစားတွေပါ။
+        ဒီစာရင်းတစ်ခုတည်းကို Customer စက်ဝိုင်း၊ ဆိုင်အမျိုးအစားနဲ့
+        ဆိုင်ရှင် menu အမျိုးအစားအားလုံး သုံးပါတယ်။ ဆိုင်ရှင် အသစ်ထည့်ရင်လည်း ဒီထဲ တန်းရောက်ပါတယ်။
       </p>
 
       {categories.map((cat) => {
         const col = categoryColor(cat.color);
         const count = shopCountForCategory(state.shops, cat.name);
+        const itemCount = itemCountForCategory(state.items, cat.name);
         return (
           <article key={cat.id} className="card-premium flex items-center gap-3 rounded-[16px] p-3" data-testid={`admin-category-${cat.id}`}>
             <span className="cat-circle flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-full"
@@ -535,7 +546,7 @@ function AdminCategories({ state, setState, showToast }: {
             </span>
             <div className="min-w-0 flex-1">
               <h4 className="truncate font-extrabold leading-normal">{cat.name}</h4>
-              <p className="text-[13px] font-semibold text-ink/55">ဆိုင် {count} ဆိုင်</p>
+              <p className="text-[13px] font-semibold text-ink/55">ဆိုင် {count} ဆိုင် · menu {itemCount} မျိုး</p>
             </div>
             <button type="button" data-testid={`admin-category-edit-${cat.id}`} onClick={() => setEditing(cat)}
               className="min-h-[44px] shrink-0 rounded-full bg-white px-4 text-sm font-extrabold text-teal ring-1 ring-primary/35 active:scale-[0.98]">
@@ -564,7 +575,7 @@ function AdminCategories({ state, setState, showToast }: {
                 if (!r.ok) { showToast(r.error); return false; }
                 apply({ categories: r.categories, shops: state.shops }, `“${draft.name.trim()}” အမျိုးအစား ထည့်ပြီးပါပြီ`);
               } else {
-                const r = updateShopCategory(categories, state.shops, editing.id, draft);
+                const r = updateShopCategory(categories, state.shops, editing.id, draft, state.items);
                 if (!r.ok) { showToast(r.error); return false; }
                 apply(r, `“${draft.name.trim()}” ပြင်ပြီးပါပြီ`);
               }
@@ -576,15 +587,15 @@ function AdminCategories({ state, setState, showToast }: {
 
       {deleteTarget && fallback && (
         <ConfirmDialog title="အမျိုးအစား ဖျက်မလား?"
-          body={deleteCount > 0
-            ? `“${deleteTarget.name}” ကို ဖျက်လိုက်ရင် အဲဒီအမျိုးအစားက ဆိုင် ${deleteCount} ဆိုင်ကို “${fallback.name}” ထဲ ရွှေ့ပေးပါမယ်။ ဆိုင်တွေ မပျောက်ပါ။`
-            : `“${deleteTarget.name}” အမျိုးအစားကို ဖျက်ပါမယ်။ ဒီအမျိုးအစားမှာ ဆိုင် မရှိပါ။`}
+          body={deleteCount + deleteItemCount > 0
+            ? `“${deleteTarget.name}” ကို ဖျက်လိုက်ရင် ဆိုင် ${deleteCount} ဆိုင်နဲ့ menu ${deleteItemCount} မျိုးကို “${fallback.name}” ထဲ ရွှေ့ပေးပါမယ်။ ဘာမှ မပျောက်ပါ။`
+            : `“${deleteTarget.name}” အမျိုးအစားကို ဖျက်ပါမယ်။ ဒီအမျိုးအစားမှာ ဆိုင်/menu မရှိပါ။`}
           confirmLabel="ဖျက်မယ်" onCancel={() => setDeleteTarget(null)}
           onConfirm={() => {
-            const r = deleteShopCategory(categories, state.shops, deleteTarget.id);
+            const r = deleteShopCategory(categories, state.shops, deleteTarget.id, state.items);
             if (!r.ok) { showToast(r.error); setDeleteTarget(null); return; }
-            apply(r, r.movedCount > 0
-              ? `“${deleteTarget.name}” ဖျက်ပြီး ဆိုင် ${r.movedCount} ဆိုင်ကို “${r.movedTo}” ထဲ ရွှေ့ပြီးပါပြီ`
+            apply(r, r.movedCount + r.movedItemCount > 0
+              ? `“${deleteTarget.name}” ဖျက်ပြီး ဆိုင် ${r.movedCount} ဆိုင်၊ menu ${r.movedItemCount} မျိုးကို “${r.movedTo}” ထဲ ရွှေ့ပြီးပါပြီ`
               : `“${deleteTarget.name}” ဖျက်ပြီးပါပြီ`);
             setDeleteTarget(null);
           }} />

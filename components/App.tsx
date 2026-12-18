@@ -11,7 +11,7 @@ import {
   sortShops, type ShopSort,
 } from "@/lib/customer-logic";
 import { CustomerProfileView, FavouriteButton, toggleFavouriteInState } from "./Customer";
-import { acceptWithPrep, listCategories } from "@/lib/owner-logic";
+import { acceptWithPrep } from "@/lib/owner-logic";
 import { loadState, saveState } from "@/lib/store";
 import {
   applyAutoCancel, isActiveOrder, isUnassignedReady, reorderToCart, replaceOrder, transitionOrder,
@@ -30,7 +30,10 @@ import {
 } from "@/lib/supabase";
 import { RiderView } from "./Rider";
 import { CategoryIcon, Chip, ConfirmDialog, EmptyState, LogoMark, PinIcon, PrimaryBtn, Sheet, SplashScreen, Stepper, artClass, inputCls } from "./ui";
-import { ALL_CATEGORY_NAME, categoryColor, ensureShopCategories } from "@/lib/shop-categories";
+import {
+  ALL_CATEGORY_NAME, categoryColor, categoryNamesForShop,
+  ensureShopCategories, shopMatchesCategory,
+} from "@/lib/shop-categories";
 
 type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider" | "profile";
 
@@ -408,7 +411,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
   const categories = useMemo(
     () => [
       { id: "cat-all", name: ALL_CATEGORY_NAME, icon: "plate", color: "turmeric" },
-      ...ensureShopCategories(state.shopCategories, visibleShops),
+      ...ensureShopCategories(state.shopCategories, visibleShops, state.items),
     ],
     [state.shopCategories, visibleShops],
   );
@@ -423,7 +426,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
   );
 
   const filtered = visibleShops.filter((s) => {
-    if (category !== "အားလုံး" && s.category !== category) return false;
+    if (!shopMatchesCategory(s, state.items, category)) return false;
     if (wardOnly && s.wardId !== selectedWard.id) return false;
     if (favOnly && !isFavourite(customer, s.id)) return false;
     return shopMatchesQuery(s, state.items, search);
@@ -638,8 +641,10 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
   const items = mq
     ? allItems.filter((i) => `${i.name} ${i.description} ${i.category}`.toLowerCase().includes(mq))
     : allItems;
-  const cats = listCategories(shop, state.items)
-    .filter((c) => items.some((i) => (i.category || "အခြား") === c));
+  const cats = categoryNamesForShop(
+    ensureShopCategories(state.shopCategories, state.shops, state.items),
+    state.items, shop.id,
+  ).filter((c) => items.some((i) => (i.category || "အခြား") === c));
   const openNow = isShopOpenNow(shop);
   const customer = ensureCustomer(state.customer);
 

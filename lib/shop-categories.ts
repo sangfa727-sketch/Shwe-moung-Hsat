@@ -1,4 +1,4 @@
-import type { Shop, ShopCategory } from "./types";
+import type { MenuItem, Shop, ShopCategory } from "./types";
 
 /**
  * Admin-managed shop categories (အမျိုးအစား).
@@ -91,6 +91,7 @@ export function defaultShopCategories(): ShopCategory[] {
 export function ensureShopCategories(
   stored: ShopCategory[] | undefined,
   shops: Pick<Shop, "category">[],
+  items: MenuItem[] = [],
 ): ShopCategory[] {
   const base = Array.isArray(stored) && stored.length > 0
     ? stored.map((c) => ({ ...c }))
@@ -98,12 +99,73 @@ export function ensureShopCategories(
   const names = new Set(base.map((c) => c.name));
   for (const shop of shops) {
     const name = (shop.category || "").trim();
-    if (name && !names.has(name)) {
+    if (name && name !== ALL_CATEGORY_NAME && !names.has(name)) {
+      names.add(name);
+      base.push({ id: `cat-legacy-${name}`, name, icon: iconForCategoryName(name), color: "sand" });
+    }
+  }
+  // One shared list: a category an owner put on a menu item is the same
+  // category Admin manages and customers tap — legacy item categories
+  // join the list here instead of living in a disconnected per-shop list.
+  for (const item of items) {
+    const name = (item.category || "အခြား").trim();
+    if (name && name !== ALL_CATEGORY_NAME && !names.has(name)) {
       names.add(name);
       base.push({ id: `cat-legacy-${name}`, name, icon: iconForCategoryName(name), color: "sand" });
     }
   }
   return base;
+}
+
+/**
+ * Owner creates a category while adding a menu item: it joins the one
+ * shared Admin-managed list immediately (Admin then owns its icon,
+ * colour, photo, rename and delete). Existing name = no duplicate.
+ */
+export function ensureSharedCategory(
+  categories: ShopCategory[],
+  rawName: string,
+  newId: string,
+): { categories: ShopCategory[]; category: ShopCategory | null; created: boolean } {
+  const name = rawName.trim();
+  if (!name || name === ALL_CATEGORY_NAME) {
+    return { categories, category: null, created: false };
+  }
+  const existing = categories.find((c) => c.name === name);
+  if (existing) return { categories, category: existing, created: false };
+  const category: ShopCategory = {
+    id: newId, name, icon: iconForCategoryName(name), color: "turmeric",
+  };
+  return { categories: [...categories, category], category, created: true };
+}
+
+/** Shared-list order, narrowed to categories this shop's menu uses. */
+export function categoryNamesForShop(
+  categories: ShopCategory[],
+  items: MenuItem[],
+  shopId: string,
+): string[] {
+  const used: string[] = [];
+  for (const i of items) {
+    if (i.shopId !== shopId) continue;
+    const name = (i.category || "အခြား").trim();
+    if (name && !used.includes(name)) used.push(name);
+  }
+  const ordered = categories.map((c) => c.name).filter((n) => used.includes(n));
+  return [...ordered, ...used.filter((n) => !ordered.includes(n))];
+}
+
+/** Customer circle filter: shop category OR any menu-item category. */
+export function shopMatchesCategory(
+  shop: Shop,
+  items: MenuItem[],
+  category: string,
+): boolean {
+  if (category === ALL_CATEGORY_NAME) return true;
+  if (shop.category === category) return true;
+  return items.some(
+    (i) => i.shopId === shop.id && (i.category || "အခြား").trim() === category,
+  );
 }
 
 /** Best-guess icon for a category name (legacy shops / quick adds). */
@@ -178,7 +240,8 @@ export function updateShopCategory(
   shops: Shop[],
   id: string,
   draft: CategoryDraft,
-): { ok: true; categories: ShopCategory[]; shops: Shop[] } | { ok: false; error: string } {
+  items: MenuItem[] = [],
+): { ok: true; categories: ShopCategory[]; shops: Shop[]; items: MenuItem[] } | { ok: false; error: string } {
   const existing = categories.find((c) => c.id === id);
   if (!existing) return { ok: false, error: "အမျိုးအစား မတွေ့တော့ပါ" };
   const error = validateCategoryName(draft.name, categories, id);
@@ -192,6 +255,11 @@ export function updateShopCategory(
     shops: name === existing.name
       ? shops
       : shops.map((s) => (s.category === existing.name ? { ...s, category: name } : s)),
+    // Rename follows menu items too — one list, no disconnected names.
+    items: name === existing.name
+      ? items
+      : items.map((i) =>
+          (i.category || "အခြား").trim() === existing.name ? { ...i, category: name } : i),
   };
 }
 
@@ -214,22 +282,33 @@ export function deleteShopCategory(
   categories: ShopCategory[],
   shops: Shop[],
   id: string,
-): { ok: true; categories: ShopCategory[]; shops: Shop[]; movedTo: string; movedCount: number }
+  items: MenuItem[] = [],
+): { ok: true; categories: ShopCategory[]; shops: Shop[]; items: MenuItem[]; movedTo: string; movedCount: number; movedItemCount: number }
   | { ok: false; error: string } {
   const existing = categories.find((c) => c.id === id);
   if (!existing) return { ok: false, error: "အမျိုးအစား မတွေ့တော့ပါ" };
   const fallback = categoryDeleteFallback(categories, id);
   if (!fallback) return { ok: false, error: "နောက်ဆုံး အမျိုးအစားတစ်ခုကို ဖျက်လို့မရပါ" };
   const movedCount = shops.filter((s) => s.category === existing.name).length;
+  const movedItemCount = items.filter(
+    (i) => (i.category || "အခြား").trim() === existing.name,
+  ).length;
   return {
     ok: true,
     categories: categories.filter((c) => c.id !== id),
     shops: shops.map((s) => (s.category === existing.name ? { ...s, category: fallback.name } : s)),
+    items: items.map((i) =>
+      (i.category || "အခြား").trim() === existing.name ? { ...i, category: fallback.name } : i),
     movedTo: fallback.name,
     movedCount,
+    movedItemCount,
   };
 }
 
 export function shopCountForCategory(shops: Pick<Shop, "category">[], name: string): number {
   return shops.filter((s) => s.category === name).length;
+}
+
+export function itemCountForCategory(items: MenuItem[], name: string): number {
+  return items.filter((i) => (i.category || "အခြား").trim() === name).length;
 }

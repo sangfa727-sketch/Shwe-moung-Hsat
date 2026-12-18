@@ -6,9 +6,9 @@ import {
 } from "@/lib/logic";
 import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/order-logic";
 import {
-  WEEKDAY_LABELS, addCategory, buildOptions, bulkSetAvailable, deleteCategory,
-  duplicateItem, filterMenuItems, listCategories, moveCategory,
-  ownerSettlement, ownerTodaySummary, parseTimeToMinutes, renameCategory,
+  WEEKDAY_LABELS, buildOptions, bulkSetAvailable,
+  duplicateItem, filterMenuItems,
+  ownerSettlement, ownerTodaySummary, parseTimeToMinutes,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
 import {
@@ -20,7 +20,11 @@ import {
   CategoryIcon, Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Toggle,
   artClass, copyToClipboard, inputCls,
 } from "./ui";
-import { categoryColor, ensureShopCategories } from "@/lib/shop-categories";
+import {
+  categoryColor, categoryNamesForShop, ensureSharedCategory,
+  ensureShopCategories,
+} from "@/lib/shop-categories";
+import type { ShopCategory } from "@/lib/types";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 type OwnerTab = "orders" | "menu" | "sales" | "settings";
@@ -83,17 +87,25 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
 
   return (
     <div className="rise space-y-3">
-      {/* ကိုယ့်ဆိုင်များ — ဆိုင်များစွာ ပိုင်နိုင်သည်၊ တစ်ခုချင်း လျှောက်ထား/အတည်ပြု */}
-      <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ကိုယ့်ဆိုင်များ ရွေးရန်">
-        {visibleShops.map((s) => (
-          <Chip key={s.id} testId={`owner-shop-${s.id}`} active={!creatingShop && shop?.id === s.id}
-            onClick={() => { setShopId(s.id); setCreatingShop(false); }}>
-            {s.name}{approvalStatusOf(s) === "pending" ? " · စောင့်ဆိုင်းဆဲ" : approvalStatusOf(s) === "rejected" ? " · ပယ်ချထား" : ""}
-          </Chip>
-        ))}
+      {/* ကိုယ့်ဆိုင်ပဲ ပြသည် — တခြားဆိုင် နာမည်ခလုပ် မရှိ။ ကိုယ့်ဆိုင်ခွဲ
+          များစွာ ပိုင်မှသာ ရွေးစရာ ပေါ်ပြီး “ကိုယ့်ဆိုင်ခွဲများ” လို့ ရှင်းရှင်း ပြသည်။ */}
+      {visibleShops.length > 1 && (
+        <div>
+          <p className="mb-1.5 text-[13px] font-extrabold text-ink/55">ကိုယ့်ဆိုင်ခွဲများ</p>
+          <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ကိုယ့်ဆိုင်ခွဲများ ရွေးရန်">
+            {visibleShops.map((s) => (
+              <Chip key={s.id} testId={`owner-shop-${s.id}`} active={!creatingShop && shop?.id === s.id}
+                onClick={() => { setShopId(s.id); setCreatingShop(false); }}>
+                {s.name}{approvalStatusOf(s) === "pending" ? " · စောင့်ဆိုင်းဆဲ" : approvalStatusOf(s) === "rejected" ? " · ပယ်ချထား" : ""}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="flex">
         <Chip testId="owner-new-shop" active={creatingShop}
           onClick={() => { setCreatingShop(true); setTab("settings"); }}>
-          + ဆိုင်ဖွင့်ရန် လျှောက်ထားရန်
+          + ဆိုင်ခွဲအသစ် ဖွင့်ရန် လျှောက်ထားရန်
         </Chip>
       </div>
 
@@ -270,16 +282,17 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   const [bulkConfirm, setBulkConfirm] = useState<boolean | null>(null);
 
   const shopItems = state.items.filter((i) => i.shopId === shop.id);
-  const categories = listCategories(shop, state.items);
+  // One shared category list with Admin + customer circles.
+  const sharedCategories = ensureShopCategories(
+    state.shopCategories, state.shops, state.items,
+  );
+  const categories = categoryNamesForShop(sharedCategories, state.items, shop.id);
   const visible = filterMenuItems(state.items, shop.id, query, category);
   const grouped = category === "အားလုံး" && !query.trim();
   const soldOutCount = shopItems.filter((i) => !i.isAvailable).length;
 
   function applyItems(items: MenuItem[]) {
     setState((st) => (st ? { ...st, items } : st));
-  }
-  function applyShop(next: Shop) {
-    setState((st) => (st ? { ...st, shops: upsertShop(st.shops, next) } : st));
   }
 
   function itemRow(item: MenuItem) {
@@ -350,7 +363,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
         {categories.map((c) => (
           <Chip key={c} testId={`owner-menu-cat-${c}`} active={category === c} onClick={() => setCategory(c)}>{c}</Chip>
         ))}
-        <Chip testId="owner-category-manage" onClick={() => setCategoryOpen(true)}>⚙ အမျိုးအစား စီမံရန်</Chip>
+        <Chip testId="owner-category-manage" onClick={() => setCategoryOpen(true)}>အမျိုးအစားများ</Chip>
       </div>
 
       {shopItems.length > 0 && (
@@ -402,25 +415,36 @@ function OwnerMenu({ state, setState, shop, showToast }: {
       )}
 
       {categoryOpen && (
-        <CategorySheet shop={shop} items={state.items} showToast={showToast}
+        <CategorySheet shop={shop} items={state.items}
+          sharedCategories={sharedCategories} showToast={showToast}
           onClose={() => setCategoryOpen(false)}
-          onChange={(nextShop, nextItems) => {
-            setState((st) => (st ? { ...st, shops: upsertShop(st.shops, nextShop), items: nextItems } : st));
-          }}
-          onShopOnly={applyShop} />
+          onAddCategory={(name) => {
+            const r = ensureSharedCategory(sharedCategories, name, uid("cat"));
+            if (!r.category) return false;
+            if (r.created) {
+              setState((st) => (st ? { ...st, shopCategories: r.categories } : st));
+            }
+            return r.created;
+          }} />
       )}
 
       {editingItem && (
         <ItemFormSheet shop={shop} initial={editingItem === "new" ? null : editingItem}
-          categories={categories}
+          categories={sharedCategories.map((c) => c.name)}
           onClose={() => setEditingItem(null)}
           onSubmit={(item) => {
-            applyItems(upsertItem(state.items, item));
-            if (!categories.includes(item.category)) {
-              applyShop({ ...shop, menuCategories: [...categories, item.category] });
-            }
+            // A new category name joins the shared Admin list in the
+            // same save — never a disconnected per-shop category.
+            const r = ensureSharedCategory(sharedCategories, item.category, uid("cat"));
+            setState((st) => (st ? {
+              ...st,
+              items: upsertItem(st.items, item),
+              shopCategories: r.categories,
+            } : st));
             setEditingItem(null);
-            showToast(editingItem === "new" ? "Menu အသစ် တင်ပြီးပါပြီ" : "Menu ပြင်ပြီးပါပြီ");
+            showToast(r.created
+              ? `Menu သိမ်းပြီး “${item.category}” အမျိုးအစားကို Admin စာရင်းထဲ ထည့်ပြီးပါပြီ`
+              : editingItem === "new" ? "Menu အသစ် တင်ပြီးပါပြီ" : "Menu ပြင်ပြီးပါပြီ");
           }} />
       )}
 
@@ -454,85 +478,39 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   );
 }
 
-function CategorySheet({ shop, items, showToast, onClose, onChange, onShopOnly }: {
-  shop: Shop; items: MenuItem[]; showToast: (m: string) => void;
+function CategorySheet({ shop, items, sharedCategories, showToast, onClose, onAddCategory }: {
+  shop: Shop; items: MenuItem[]; sharedCategories: ShopCategory[];
+  showToast: (m: string) => void;
   onClose: () => void;
-  onChange: (shop: Shop, items: MenuItem[]) => void;
-  onShopOnly: (shop: Shop) => void;
+  /** Returns true when a brand-new shared category was created. */
+  onAddCategory: (name: string) => boolean;
 }) {
   const [newName, setNewName] = useState("");
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState("");
-  const categories = listCategories(shop, items);
-  const countOf = (c: string) =>
-    items.filter((i) => i.shopId === shop.id && (i.category || "အခြား") === c).length;
-
-  function fail(reason: string) {
-    showToast(
-      reason === "duplicate" ? "ဒီအမျိုးအစား ရှိပြီးသားပါ"
-      : reason === "in-use" ? "ဒီအမျိုးအစားထဲမှာ menu ရှိနေလို့ ဖျက်လို့မရပါ — menu တွေကို အရင် ရွှေ့/ဖျက်ပေးပါ"
-      : "အမျိုးအစား နာမည် ထည့်ပေးပါ",
-    );
-  }
+  const countOf = (name: string) =>
+    items.filter((i) => i.shopId === shop.id && (i.category || "အခြား") === name).length;
 
   return (
-    <Sheet title="Menu အမျိုးအစား စီမံရန်" onClose={onClose}>
+    <Sheet title="အမျိုးအစားများ" onClose={onClose}>
       <div className="space-y-3" data-testid="owner-category-sheet">
         <p className="text-sm leading-relaxed text-ink/60">
-          အမျိုးအစား အစဉ်အတိုင်း customer menu မှာ ပြပါတယ်။ ↑ ↓ နဲ့ အစဉ် ပြောင်းလို့ရပါတယ်။
+          ဒီစာရင်းက Admin နဲ့ customer စက်ဝိုင်းတွေသုံးတဲ့ စာရင်းတစ်ခုတည်းပါ။
+          အသစ်ထည့်ရင် Admin စာရင်းထဲ တန်းရောက်ပါတယ်။ ပုံ/အရောင်/နာမည်ပြောင်း/ဖျက်တာကို Admin က စီမံပါတယ်။
         </p>
-        {categories.length === 0 && (
-          <p className="rounded-2xl bg-primary-soft px-4 py-3 text-sm font-semibold text-teal ring-1 ring-primary/30">
-            အမျိုးအစား မရှိသေးပါ — အောက်မှာ အသစ် ထည့်လိုက်ပါ။
-          </p>
-        )}
         <div className="space-y-2">
-          {categories.map((c, idx) => (
-            <div key={c} className="rounded-[14px] bg-white/80 p-2.5 ring-1 ring-primary/20" data-testid={`category-row-${c}`}>
-              {renaming === c ? (
-                <div className="flex gap-2">
-                  <input data-testid="category-rename-input" value={renameValue}
-                    onChange={(e) => setRenameValue(e.target.value)} className={inputCls}
-                    aria-label="အမျိုးအစား နာမည်အသစ်" />
-                  <button type="button" data-testid="category-rename-save"
-                    onClick={() => {
-                      const r = renameCategory(shop, items, c, renameValue);
-                      if (!r.ok) { fail(r.reason); return; }
-                      onChange(r.shop, r.items);
-                      setRenaming(null);
-                      showToast(`အမျိုးအစားကို “${renameValue.trim()}” လို့ ပြောင်းပြီးပါပြီ`);
-                    }}
-                    className="primary-grad min-h-[48px] shrink-0 rounded-full px-4 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
-                    သိမ်းရန်
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1">
-                  <div className="min-w-0 flex-1 px-1">
-                    <p className="truncate font-bold leading-normal">{c}</p>
-                    <p className="text-[12px] font-semibold text-ink/50">menu {countOf(c)} မျိုး</p>
-                  </div>
-                  <button type="button" aria-label={`${c} အပေါ်ရွှေ့ရန်`} data-testid={`category-up-${c}`}
-                    disabled={idx === 0}
-                    onClick={() => onShopOnly(moveCategory(shop, items, c, -1))}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-soft font-extrabold text-teal ring-1 ring-primary/25 active:scale-95 disabled:opacity-30">↑</button>
-                  <button type="button" aria-label={`${c} အောက်ရွှေ့ရန်`} data-testid={`category-down-${c}`}
-                    disabled={idx === categories.length - 1}
-                    onClick={() => onShopOnly(moveCategory(shop, items, c, 1))}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-soft font-extrabold text-teal ring-1 ring-primary/25 active:scale-95 disabled:opacity-30">↓</button>
-                  <button type="button" data-testid={`category-rename-${c}`}
-                    onClick={() => { setRenaming(c); setRenameValue(c); }}
-                    className="min-h-[44px] shrink-0 rounded-full px-2.5 text-sm font-extrabold text-teal active:scale-[0.98]">နာမည်ပြောင်း</button>
-                  <button type="button" data-testid={`category-delete-${c}`}
-                    onClick={() => {
-                      const r = deleteCategory(shop, items, c);
-                      if (!r.ok) { fail(r.reason); return; }
-                      onChange(r.shop, r.items);
-                      showToast(`“${c}” အမျိုးအစား ဖျက်ပြီးပါပြီ`);
-                    }}
-                    className="min-h-[44px] shrink-0 rounded-full px-2.5 text-sm font-semibold text-ink/45 active:scale-[0.98]">ဖျက်ရန်</button>
-                </div>
-              )}
+          {sharedCategories.map((c) => (
+            <div key={c.id} className="flex items-center gap-3 rounded-[14px] bg-white/80 p-2.5 ring-1 ring-primary/20"
+              data-testid={`category-row-${c.name}`}>
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full"
+                style={{ background: categoryColor(c.color).bg }} aria-hidden>
+                <CategoryIcon category={c.name} icon={c.icon} photoDataUrl={c.photoDataUrl}
+                  size={c.photoDataUrl ? 44 : 30} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold leading-normal">{c.name}</p>
+                <p className="text-[12px] font-semibold text-ink/50">
+                  ကိုယ့် menu {countOf(c.name)} မျိုး
+                </p>
+              </div>
             </div>
           ))}
         </div>
@@ -541,11 +519,19 @@ function CategorySheet({ shop, items, showToast, onClose, onChange, onShopOnly }
             className={inputCls} placeholder="အမျိုးအစား အသစ် — ဥပမာ အချိုပွဲ" aria-label="အမျိုးအစား အသစ်" />
           <button type="button" data-testid="category-add"
             onClick={() => {
-              const r = addCategory(shop, items, newName);
-              if (!r.ok) { fail(r.reason); return; }
-              onChange(r.shop, r.items);
-              setNewName("");
-              showToast(`“${newName.trim()}” အမျိုးအစား ထည့်ပြီးပါပြီ`);
+              const name = newName.trim();
+              if (!name || name === "အားလုံး") {
+                showToast("အမျိုးအစား နာမည် မှန်အောင် ထည့်ပေးပါ");
+                return;
+              }
+              if (sharedCategories.some((c) => c.name === name)) {
+                showToast("ဒီအမျိုးအစား Admin စာရင်းထဲမှာ ရှိပြီးသားပါ");
+                return;
+              }
+              if (onAddCategory(name)) {
+                setNewName("");
+                showToast(`“${name}” ကို Admin အမျိုးအစား စာရင်းထဲ ထည့်ပြီးပါပြီ`);
+              }
             }}
             className="primary-grad min-h-[48px] shrink-0 rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
             ထည့်ရန်
@@ -585,7 +571,9 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
     if (!name.trim()) { setError("အစားအစာ နာမည် ထည့်ပေးပါ"); return; }
     const priceNum = Number(price);
     if (!Number.isFinite(priceNum) || priceNum <= 0) { setError("ဈေးနှုန်းကို မှန်အောင် ထည့်ပေးပါ"); return; }
-    if (!category.trim()) { setError("Menu အမျိုးအစား ထည့်ပေးပါ"); return; }
+    if (!category.trim() || category.trim() === "အားလုံး") {
+      setError("Menu အမျိုးအစား မှန်အောင် ထည့်ပေးပါ"); return;
+    }
     const built = buildOptions(options);
     if (!built.ok) {
       setError(
@@ -618,6 +606,9 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
         <Field label="Menu အမျိုးအစား">
           <input data-testid="item-category" value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls} placeholder="ဥပမာ — ထမင်းဟင်း" />
         </Field>
+        <p className="-mt-1 text-[13px] leading-relaxed text-ink/55">
+          Admin စာရင်းထဲကပဲ ရွေးပါ။ နာမည်အသစ် ရေးရင် သိမ်းတဲ့အခါ Admin စာရင်းထဲ တန်းထည့်ပြီး customer စက်ဝိုင်းမှာလည်း ပေါ်ပါမယ်။
+        </p>
         {categories.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {categories.map((c) => (
@@ -835,7 +826,7 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [wardId, setWardId] = useState(initial?.wardId ?? state.wards[0]?.id ?? "");
-  const shopCategories = ensureShopCategories(state.shopCategories, state.shops);
+  const shopCategories = ensureShopCategories(state.shopCategories, state.shops, state.items);
   const [category, setCategory] = useState(
     initial?.category ?? shopCategories[0]?.name ?? "အခြား",
   );
@@ -968,7 +959,7 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
                 onClick={() => { setCategory(c.name); touch(); }}>
                 <span className="mr-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full align-middle"
                   style={{ background: categoryColor(c.color).bg }} aria-hidden>
-                  <CategoryIcon category={c.name} icon={c.icon} size={18} />
+                  <CategoryIcon category={c.name} icon={c.icon} photoDataUrl={c.photoDataUrl} size={c.photoDataUrl ? 24 : 18} />
                 </span>
                 {c.name}
               </Chip>
