@@ -1,5 +1,6 @@
 "use client";
-import React from "react";
+import React, { useEffect } from "react";
+import { createPortal } from "react-dom";
 
 /** Turmeric cloche logo mark — နနွင်း over a serving dome, readable at small size. */
 export function LogoMark({ size = 52 }: { size?: number }) {
@@ -102,10 +103,27 @@ export function PrimaryBtn({ onClick, children, disabled, testId }: { onClick: (
 }
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/45 backdrop-blur-[3px] sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+  // Portal to <body>: sheets render inside animated (.rise) containers,
+  // whose stacking context trapped the sheet UNDER the fixed bottom nav
+  // (nav floated over form fields). Portalling + z-[80] puts every
+  // sheet above nav/cart bar/header; toast stays above at z-[90].
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] sm:items-center sm:p-4"
+      onClick={onClose} role="dialog" aria-modal="true" aria-label={title} data-testid="sheet-backdrop">
       <div
-        className="sheet-up glass-sheet max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[28px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[28px]"
+        data-testid="sheet"
+        className="sheet-up glass-sheet max-h-[92dvh] w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[28px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-primary/40 sm:hidden" aria-hidden />
@@ -117,7 +135,8 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

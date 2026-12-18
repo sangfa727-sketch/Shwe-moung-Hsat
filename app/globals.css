@@ -160,7 +160,8 @@ header.hero-dark { border-radius: 0 0 26px 26px; }
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 -18px 44px -18px rgba(60, 42, 8, 0.45);
   border: 1px solid rgba(255,255,255,0.8);
 }
-.glass-cart { position: relative; overflow: hidden; }
+/* No position here: the cart bar is fixed; relative would override it. */
+.glass-cart { overflow: hidden; }
 .glass-cart::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(115deg, rgba(255,255,255,0.38) 0%, rgba(255,255,255,0) 42%);

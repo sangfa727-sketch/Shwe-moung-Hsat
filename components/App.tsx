@@ -3,8 +3,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, MenuItem, Order, Shop, Ward } from "@/lib/types";
 import {
   addToCart, cartTotals, clearCart, etaMinutes, formatMMK,
-  isShopOpenNow, lineKey, optionDelta, setLineQty, unitPriceWithOption,
+  isShopOpenNow, lineKey, optionDelta, setLineQty, unitPriceWithOption, updateCartLine,
 } from "@/lib/logic";
+import {
+  SHOP_SORT_LABELS, ensureCustomer, isFavourite, minOrderProgress,
+  recentlyOrderedShops, searchMenuItems, shopClosedLabel, shopMatchesQuery,
+  sortShops, type ShopSort,
+} from "@/lib/customer-logic";
+import { CustomerProfileView, FavouriteButton, toggleFavouriteInState } from "./Customer";
 import { acceptWithPrep, listCategories } from "@/lib/owner-logic";
 import { loadState, saveState } from "@/lib/store";
 import {
@@ -24,7 +30,7 @@ import {
 import { RiderView } from "./Rider";
 import { CategoryIcon, Chip, ConfirmDialog, EmptyState, LogoMark, PinIcon, PrimaryBtn, Sheet, Stepper, artClass, inputCls } from "./ui";
 
-type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider";
+type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider" | "profile";
 
 export default function App() {
   const sb = getSupabase();
@@ -218,30 +224,41 @@ export default function App() {
     );
   }
 
+  const cartBarVisible = totals.itemCount > 0 && view === "home";
   return (
-    <div className="app-column mx-auto min-h-dvh w-full max-w-[440px] pb-28">
+    <div className={`app-column mx-auto min-h-dvh w-full max-w-[440px] ${cartBarVisible ? "pb-52" : "pb-28"}`}>
       <header className="glass-header sticky top-0 z-30 text-ink">
         <div className="px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <LogoMark size={40} />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <LogoMark size={34} />
               <div className="min-w-0">
-                <h1 className="primary-text-dark whitespace-nowrap text-[20px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
-                <p className="flex items-center gap-1.5 whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.18em] text-teal">
-                  Shwe Mong Hsat
+                <h1 className="flex items-center gap-1.5 whitespace-nowrap leading-tight">
+                  <span className="primary-text-dark text-[17px] font-extrabold tracking-tight">ရွှေမိုင်းဆတ်</span>
                   {!connected && (
-                    <span data-testid="demo-badge" className="rounded-full bg-white/70 px-1.5 py-px text-[10px] font-extrabold normal-case tracking-normal text-primary ring-1 ring-primary/40">
+                    <span data-testid="demo-badge" className="rounded-full bg-white/70 px-1.5 py-px text-[9px] font-extrabold text-primary ring-1 ring-primary/40">
                       နမူနာ demo
                     </span>
                   )}
-                </p>
-                <p className="mt-0.5 whitespace-nowrap text-[13px] font-semibold leading-snug text-ink/70">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
+                </h1>
+                <p className="whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.18em] text-teal">Shwe Mong Hsat</p>
+                <p className="mt-0.5 truncate text-[12px] font-semibold leading-snug text-ink/70">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
             {connected && !profile && (
               <button type="button" data-testid="nav-signin" onClick={() => setGuest(false)}
                 className="glass-chip flex min-h-[44px] shrink-0 items-center rounded-full px-4 text-sm font-extrabold text-teal transition active:scale-[0.97]">
                 ဝင်ရန်
+              </button>
+            )}
+            {tabs.home && (
+              <button type="button" data-testid="nav-profile" aria-label="ကိုယ်ရေး"
+                aria-current={view === "profile" ? "page" : undefined}
+                onClick={() => { setView("profile"); setShopDetailId(null); }}
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] ${view === "profile" ? "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/60" : "glass-chip text-teal"}`}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+                  <circle cx="12" cy="8" r="3.6" /><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5" />
+                </svg>
               </button>
             )}
             {tabs.rider && (<button type="button" data-testid="nav-rider" onClick={() => { setView("rider"); setShopDetailId(null); }}
@@ -292,10 +309,16 @@ export default function App() {
             }} />
         )}
         {view === "orders" && (
-          <CustomerOrders state={state} focusOrderId={focusOrderId}
+          <CustomerOrders state={state} focusOrderId={focusOrderId} showToast={showToast}
             onCancel={(order) => handleOrderAction(order, "cancel", "Customer က ပယ်လိုက်ပါတယ်")}
             onReorder={handleReorder}
             onBrowse={() => { setView("home"); setShopDetailId(null); }} />
+        )}
+        {view === "profile" && (
+          <CustomerProfileView state={state} setState={setState} showToast={showToast}
+            connected={connected}
+            onOpenShop={(id) => { setView("home"); setShopDetailId(id); }}
+            onBrowseOrders={() => setView("orders")} />
         )}
         {view === "owner" && (
           <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
@@ -312,14 +335,21 @@ export default function App() {
         )}
       </main>
 
-      {totals.itemCount > 0 && view === "home" && (
+      {cartBarVisible && (
         <button
           type="button" data-testid="cart-bar"
           onClick={() => setView("cart")}
-          className="primary-grad glass-cart fixed inset-x-3.5 bottom-[96px] z-40 mx-auto flex min-h-[54px] w-[calc(100%-28px)] max-w-[412px] items-center justify-between rounded-full px-5 text-[15px] font-extrabold text-primary-ink shadow-primary transition active:scale-[0.98]"
+          className="primary-grad glass-cart fixed inset-x-0 bottom-[92px] z-40 mx-auto flex min-h-[50px] w-[calc(100%-72px)] max-w-[340px] items-center justify-between gap-3 rounded-full px-4 text-sm font-extrabold text-primary-ink shadow-primary transition active:scale-[0.98]"
         >
-          <span>ခြင်း · {totals.itemCount} မျိုး</span>
-          <span>{formatMMK(totals.total)} · ကြည့်ရန် ›</span>
+          <span className="min-w-0 text-left">
+            <span className="block">ခြင်း · {totals.itemCount} မျိုး</span>
+            {cartShop?.minOrder && totals.subtotal < cartShop.minOrder && (
+              <span className="block truncate text-xs font-bold opacity-80" data-testid="cart-bar-min">
+                အနည်းဆုံး {formatMMK(cartShop.minOrder)} — နောက်ထပ် {formatMMK(cartShop.minOrder - totals.subtotal)} လို
+              </span>
+            )}
+          </span>
+          <span className="shrink-0">{formatMMK(totals.total)} · ကြည့်ရန် ›</span>
         </button>
       )}
 
@@ -354,7 +384,8 @@ export default function App() {
       </nav>
 
       {toast && (
-        <div role="status" className="toast-in glass-toast fixed inset-x-4 bottom-40 z-50 mx-auto max-w-[400px] rounded-full px-5 py-3 text-center text-sm font-semibold text-primary-pale">
+        <div role="status" data-testid="toast"
+          className="toast-in glass-toast pointer-events-none fixed inset-x-0 z-[90] top-[calc(env(safe-area-inset-top)+8px)] mx-auto w-fit max-w-[min(300px,calc(100%-48px))] rounded-full px-4 py-2 text-center text-[13px] font-semibold leading-snug text-primary-pale shadow-lg sm:max-w-[340px]">
           {toast}
         </div>
       )}
@@ -371,19 +402,26 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("အားလုံး");
   const [wardOnly, setWardOnly] = useState(false);
+  const [favOnly, setFavOnly] = useState(false);
+  const [sort, setSort] = useState<ShopSort>("open");
   const categories = useMemo(() => ["အားလုံး", ...Array.from(new Set(state.shops.map((s) => s.category)))], [state.shops]);
+  const customer = ensureCustomer(state.customer);
+  const recentShops = useMemo(
+    () => recentlyOrderedShops(state.orders, state.shops),
+    [state.orders, state.shops],
+  );
+  const itemMatches = useMemo(
+    () => searchMenuItems(state.shops, state.items, search),
+    [state.shops, state.items, search],
+  );
 
-  const q = search.trim().toLowerCase();
-  const shops = state.shops.filter((s) => {
+  const filtered = state.shops.filter((s) => {
     if (category !== "အားလုံး" && s.category !== category) return false;
     if (wardOnly && s.wardId !== selectedWard.id) return false;
-    if (q) {
-      const inShop = `${s.name} ${s.category} ${s.description}`.toLowerCase().includes(q);
-      const inMenu = state.items.some((i) => i.shopId === s.id && i.name.toLowerCase().includes(q));
-      if (!inShop && !inMenu) return false;
-    }
-    return true;
+    if (favOnly && !isFavourite(customer, s.id)) return false;
+    return shopMatchesQuery(s, state.items, search);
   });
+  const shops = sortShops(filtered, sort, selectedWard);
 
   return (
     <div className="rise space-y-3.5">
@@ -422,14 +460,60 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
         </span>
       </div>
 
+      {!search.trim() && recentShops.length > 0 && (
+        <section aria-label="မကြာသေးခင်က မှာခဲ့သော ဆိုင်များ">
+          <h3 className="mb-1.5 text-[13px] font-extrabold text-ink/60">မကြာသေးခင်က မှာခဲ့သော ဆိုင်များ</h3>
+          <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1">
+            {recentShops.map((shop) => (
+              <Chip key={shop.id} testId={`home-recent-${shop.id}`} onClick={() => onOpenShop(shop.id)}>
+                {shop.name}
+              </Chip>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {search.trim() && itemMatches.length > 0 && (
+        <section aria-label="အစားအစာ ရှာဖွေမှု ရလဒ်" className="space-y-2">
+          <h3 className="text-[13px] font-extrabold text-ink/60">အစားအစာများ</h3>
+          {itemMatches.map(({ item, shop }) => (
+            <button key={item.id} type="button" data-testid={`search-item-${item.id}`}
+              onClick={() => onOpenShop(shop.id)}
+              className="card-premium flex w-full min-h-[56px] items-center justify-between gap-3 rounded-[16px] p-3 text-left transition active:scale-[0.99]">
+              <span className="min-w-0">
+                <span className="block truncate font-extrabold leading-normal">{item.name}</span>
+                <span className="block truncate text-[13px] font-semibold text-ink/55">
+                  {shop.name}{item.isAvailable ? "" : " · ကုန်ပြီ"}{isShopOpenNow(shop) ? "" : ` · ${shopClosedLabel(shop) ?? "ပိတ်ထားသည်"}`}
+                </span>
+              </span>
+              <span className="shrink-0 font-extrabold text-danger">{formatMMK(item.price)}</span>
+            </button>
+          ))}
+        </section>
+      )}
+
+      <div className="no-scrollbar -mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="စီရန်">
+        <span className="shrink-0 text-[13px] font-extrabold text-ink/55">စီရန်</span>
+        {(Object.keys(SHOP_SORT_LABELS) as ShopSort[]).map((mode) => (
+          <Chip key={mode} testId={`sort-${mode}`} active={sort === mode} onClick={() => setSort(mode)}>
+            {SHOP_SORT_LABELS[mode]}
+          </Chip>
+        ))}
+        <Chip testId="fav-only" active={favOnly} onClick={() => setFavOnly(!favOnly)}>♥ အကြိုက်ဆုံးသာ</Chip>
+      </div>
+
       <section aria-label="ဆိုင်စာရင်း" className="space-y-2">
-        {shops.length === 0 && <EmptyState title="ဆိုင် မတွေ့ပါ" body="ရှာထားတာ သို့မဟုတ် ရွေးထားတဲ့ အမျိုးအစားနဲ့ ကိုက်ညီတဲ့ ဆိုင် မရှိသေးပါ။" />}
+        {shops.length === 0 && (
+          <EmptyState title={favOnly ? "အကြိုက်ဆုံး ဆိုင် မရှိသေးပါ" : "ဆိုင် မတွေ့ပါ"}
+            body={favOnly ? "ဆိုင်ကတ်မှာ ♥ ကို နှိပ်ပြီး အကြိုက်ဆုံး ဆိုင် သိမ်းထားလို့ရပါတယ်။" : "ရှာထားတာ သို့မဟုတ် ရွေးထားတဲ့ အမျိုးအစားနဲ့ ကိုက်ညီတဲ့ ဆိုင် မရှိသေးပါ။"} />
+        )}
         {shops.map((shop, shopIdx) => {
           const ward = state.wards.find((w) => w.id === shop.wardId);
           const openNow = isShopOpenNow(shop);
           return (
-            <button key={shop.id} type="button" data-testid={`shop-${shop.id}`} onClick={() => onOpenShop(shop.id)}
-              className={`card-premium ${shopIdx % 2 === 1 ? "card-tint-teal" : ""} flex w-full items-center gap-3 p-3 text-left transition active:scale-[0.99]`}>
+            <div key={shop.id} className={`card-premium ${shopIdx % 2 === 1 ? "card-tint-teal" : ""} flex w-full items-center gap-1 p-3 pr-2`}>
+            <button type="button" data-testid={`shop-${shop.id}`} onClick={() => onOpenShop(shop.id)}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left transition active:scale-[0.99]">
               {shop.coverPhotoDataUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={shop.coverPhotoDataUrl} alt="" className={`h-14 w-14 shrink-0 rounded-[14px] object-cover shadow-sm ring-1 ring-primary/25 ${openNow ? "" : "art-dim"}`} />
@@ -448,7 +532,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
                     </span>
                   </span>
                   <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${openNow ? "bg-success-soft text-success ring-1 ring-success/25" : "bg-black/10 text-ink/55"}`}>
-                    {shop.isSuspended ? "ယာယီရပ်ထားသည်" : openNow ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+                    {openNow ? "● ဖွင့်ထားသည်" : shopClosedLabel(shop) ?? "ပိတ်ထားသည်"}
                   </span>
                 </span>
                 {shop.description && <span className="mt-0.5 block truncate text-[13px] text-ink/65">{shop.description}</span>}
@@ -459,6 +543,10 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
                 </span>
               </span>
             </button>
+            <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
+              active={isFavourite(customer, shop.id)}
+              onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
+            </div>
           );
         })}
       </section>
@@ -474,7 +562,9 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
 }) {
   const shop = state.shops.find((s) => s.id === shopId);
   const [optionItem, setOptionItem] = useState<MenuItem | null>(null);
-  const [pendingOtherShop, setPendingOtherShop] = useState<{ item: MenuItem; qty: number; option?: string } | null>(null);
+  const [menuSearch, setMenuSearch] = useState("");
+  const [activeCat, setActiveCat] = useState<string | null>(null);
+  const [pendingOtherShop, setPendingOtherShop] = useState<{ item: MenuItem; qty: number; option?: string; note?: string } | null>(null);
 
   if (!shop) {
     return (
@@ -485,18 +575,23 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
     );
   }
 
-  const items = state.items.filter((i) => i.shopId === shop.id);
+  const allItems = state.items.filter((i) => i.shopId === shop.id);
+  const mq = menuSearch.trim().toLowerCase();
+  const items = mq
+    ? allItems.filter((i) => `${i.name} ${i.description} ${i.category}`.toLowerCase().includes(mq))
+    : allItems;
   const cats = listCategories(shop, state.items)
     .filter((c) => items.some((i) => (i.category || "အခြား") === c));
   const openNow = isShopOpenNow(shop);
+  const customer = ensureCustomer(state.customer);
 
-  function doAdd(item: MenuItem, qty: number, option?: string) {
-    const result = addToCart(state.cart, shop!, item, qty, option);
+  function doAdd(item: MenuItem, qty: number, option?: string, note?: string) {
+    const result = addToCart(state.cart, shop!, item, qty, option, note);
     if (result.ok) {
       setState((s) => (s ? { ...s, cart: result.cart } : s));
       showToast(`${item.name} ကို ခြင်းထဲ ထည့်ပြီးပါပြီ`);
     } else if (result.reason === "other-shop") {
-      setPendingOtherShop({ item, qty, option });
+      setPendingOtherShop({ item, qty, option, note });
     } else if (result.reason === "sold-out") {
       showToast("ဒီအစားအစာ ကုန်နေပါတယ်");
     } else {
@@ -529,8 +624,13 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
               <h2 className="text-[16px] font-extrabold leading-normal tracking-tight">{shop.name}</h2>
               <p className="text-xs font-semibold text-ink/55">{shop.category} · {state.wards.find((w) => w.id === shop.wardId)?.name ?? ""}</p>
             </div>
-            <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${openNow ? "bg-success-soft text-success ring-1 ring-success/25" : "bg-black/10 text-ink/55"}`}>
-              {shop.isSuspended ? "ယာယီရပ်ထားသည်" : openNow ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+            <span className="flex shrink-0 items-center gap-1.5">
+              <span className={`rounded-full px-2 py-1 text-[11px] font-extrabold ${openNow ? "bg-success-soft text-success ring-1 ring-success/25" : "bg-black/10 text-ink/55"}`}>
+                {openNow ? "● ဖွင့်ထားသည်" : shopClosedLabel(shop) ?? "ပိတ်ထားသည်"}
+              </span>
+              <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
+                active={isFavourite(customer, shop.id)}
+                onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
             </span>
           </div>
           {shop.description && <p className="mt-0.5 truncate text-[13px] text-ink/65">{shop.description}</p>}
@@ -543,14 +643,42 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
           <p className="mt-1 text-xs font-semibold text-teal">
             {selectedWard.name} သို့ ခန့်မှန်း <b>{etaMinutes(shop, selectedWard)} မိနစ်</b>
             <span className="text-ink/55"> (ပြင်ဆင် {shop.prepMinutes} + ပို့ဆောင် {selectedWard.deliveryMinutes}) · ပို့ခ {formatMMK(selectedWard.deliveryFee)}</span>
+            {shop.minOrder ? <span className="text-ink/55"> · အနည်းဆုံး {formatMMK(shop.minOrder)}</span> : null}
           </p>
+          {shop.phone && (
+            <a href={`tel:${shop.phone}`} data-testid="shop-call"
+              className="mt-2 flex min-h-[44px] items-center justify-center rounded-full bg-teal px-4 text-sm font-extrabold text-primary-pale shadow active:scale-[0.98]">
+              ဆိုင်ကို ဖုန်းခေါ်ရန် · {shop.phone}
+            </a>
+          )}
         </div>
       </section>
 
-      {items.length === 0 && <EmptyState title="Menu မရှိသေးပါ" body="ဆိုင်ရှင်က menu မတင်ရသေးပါ။ ဆိုင်ရှင် အပိုင်းကနေ တင်လို့ရပါတယ်။" />}
+      {allItems.length > 0 && (
+        <>
+          <input data-testid="menu-search" value={menuSearch} onChange={(e) => setMenuSearch(e.target.value)}
+            placeholder="ဒီဆိုင်ရဲ့ menu ထဲမှာ ရှာရန်" type="search" aria-label="Menu ထဲမှာ ရှာရန်"
+            className="glass-input min-h-[50px] w-full rounded-full px-5 py-2.5 text-base text-ink outline-none transition placeholder:text-ink/45 focus:ring-2 focus:ring-primary-bright" />
+          {cats.length > 1 && (
+            <div className="glass-nav sticky top-[104px] z-20 -mx-1 flex gap-1.5 overflow-x-auto rounded-full px-2 py-1.5 no-scrollbar" aria-label="Menu အမျိုးအစား">
+              {cats.map((cat) => (
+                <Chip key={cat} testId={`menu-cat-${cat}`} active={activeCat === cat}
+                  onClick={() => {
+                    setActiveCat(cat);
+                    document.getElementById(`menu-section-${cat}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}>
+                  {cat}
+                </Chip>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {allItems.length === 0 && <EmptyState title="Menu မရှိသေးပါ" body="ဆိုင်ရှင်က menu မတင်ရသေးပါ။ ဆိုင်ရှင် အပိုင်းကနေ တင်လို့ရပါတယ်။" />}
+      {allItems.length > 0 && items.length === 0 && <EmptyState title="မတွေ့ပါ" body="ရှာထားတဲ့ အစားအစာ ဒီဆိုင်မှာ မရှိပါ။" />}
 
       {cats.map((cat) => (
-        <section key={cat} aria-label={cat}>
+        <section key={cat} id={`menu-section-${cat}`} aria-label={cat} className="scroll-mt-44">
           <h3 className="mb-2 flex items-center gap-2 text-[15px] font-extrabold tracking-tight"><span className="primary-grad h-5 w-1 rounded-full" aria-hidden />{cat}</h3>
           <div className="space-y-2">
             {items.filter((i) => (i.category || "အခြား") === cat)
@@ -569,11 +697,14 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
+                    <button type="button" data-testid={`item-open-${item.id}`} onClick={() => setOptionItem(item)}
+                      className="block min-h-[44px] w-full text-left" aria-label={`${item.name} အသေးစိတ်`}>
                     <h4 className="text-[15px] font-extrabold leading-normal tracking-tight">
                       {item.name}
                       {item.isPopular && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 align-middle text-[11px] font-extrabold text-primary ring-1 ring-primary/30">★ လူကြိုက်များ</span>}
                     </h4>
                     {item.description && <p className="mt-0.5 truncate text-[13px] text-ink/60">{item.description}</p>}
+                    </button>
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[15px] font-extrabold text-danger">{formatMMK(item.price)}</span>
                       {blocked ? (
@@ -600,8 +731,8 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
       ))}
 
       {optionItem && (
-        <OptionSheet item={optionItem} onClose={() => setOptionItem(null)}
-          onAdd={(qty, option) => { setOptionItem(null); doAdd(optionItem, qty, option); }} />
+        <OptionSheet item={optionItem} shopOpen={openNow} onClose={() => setOptionItem(null)}
+          onAdd={(qty, option, note) => { setOptionItem(null); doAdd(optionItem, qty, option, note); }} />
       )}
 
       {pendingOtherShop && (
@@ -611,9 +742,9 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
           confirmLabel="ရှင်းပြီး ထည့်မယ်"
           onCancel={() => setPendingOtherShop(null)}
           onConfirm={() => {
-            const { item, qty, option } = pendingOtherShop;
+            const { item, qty, option, note } = pendingOtherShop;
             setPendingOtherShop(null);
-            const result = addToCart(clearCart(), shop, item, qty, option);
+            const result = addToCart(clearCart(), shop, item, qty, option, note);
             if (result.ok) {
               setState((s) => (s ? { ...s, cart: result.cart } : s));
               showToast(`${item.name} ကို ခြင်းထဲ ထည့်ပြီးပါပြီ`);
@@ -633,29 +764,60 @@ function BackBtn({ onBack }: { onBack: () => void }) {
   );
 }
 
-function OptionSheet({ item, onClose, onAdd }: { item: MenuItem; onClose: () => void; onAdd: (qty: number, option?: string) => void }) {
+function OptionSheet({ item, shopOpen, onClose, onAdd }: {
+  item: MenuItem; shopOpen: boolean; onClose: () => void;
+  onAdd: (qty: number, option?: string, note?: string) => void;
+}) {
   const [option, setOption] = useState(item.options?.[0]);
   const [qty, setQty] = useState(1);
+  const [note, setNote] = useState("");
+  const blocked = !shopOpen || !item.isAvailable;
   return (
     <Sheet title={item.name} onClose={onClose}>
       <div className="space-y-3.5">
-        <div>
-          <p className="mb-2 font-semibold">ရွေးချယ်စရာ</p>
-          <div className="flex flex-wrap gap-2">
-            {(item.options ?? []).map((o) => (
-              <Chip key={o} active={option === o} onClick={() => setOption(o)}>
-                {o}{optionDelta(item, o) > 0 ? ` (+${formatMMK(optionDelta(item, o))})` : ""}
-              </Chip>
-            ))}
+        {item.photoDataUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.photoDataUrl} alt={item.name} className="h-36 w-full rounded-[18px] object-cover shadow-sm ring-1 ring-primary/25" />
+        )}
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-sm leading-relaxed text-ink/65">{item.description || item.category}</p>
+          <span className="shrink-0 text-[17px] font-extrabold text-danger">{formatMMK(item.price)}</span>
+        </div>
+        {item.isPopular && (
+          <span className="inline-block rounded-full bg-primary-soft px-2.5 py-1 text-xs font-extrabold text-primary ring-1 ring-primary/30">★ လူကြိုက်များ</span>
+        )}
+        {(item.options?.length ?? 0) > 0 && (
+          <div>
+            <p className="mb-2 font-semibold">ရွေးချယ်စရာ</p>
+            <div className="flex flex-wrap gap-2">
+              {(item.options ?? []).map((o) => (
+                <Chip key={o} active={option === o} onClick={() => setOption(o)}>
+                  {o}{optionDelta(item, o) > 0 ? ` (+${formatMMK(optionDelta(item, o))})` : ""}
+                </Chip>
+              ))}
+            </div>
           </div>
+        )}
+        <div>
+          <label className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75" htmlFor="item-note-input">
+            ဒီအစားအစာအတွက် မှတ်ချက် (မထည့်လည်းရ)
+          </label>
+          <input id="item-note-input" data-testid="item-note" value={note} onChange={(e) => setNote(e.target.value)}
+            placeholder="ဥပမာ — အစပ် လျှော့ပေးပါ" className={inputCls} />
         </div>
         <div className="flex items-center justify-between">
           <span className="font-semibold">အရေအတွက်</span>
           <Stepper qty={qty} onChange={(q) => setQty(Math.max(1, q))} />
         </div>
-        <PrimaryBtn testId="option-add" onClick={() => onAdd(qty, option)}>
-          ခြင်းထဲ ထည့်ရန် · {formatMMK(unitPriceWithOption(item, option) * qty)}
-        </PrimaryBtn>
+        {blocked ? (
+          <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 text-center font-bold text-danger ring-1 ring-danger/20">
+            {!shopOpen ? "ဆိုင် ပိတ်ထားလို့ မှာလို့မရပါ" : "ဒီအစားအစာ ကုန်နေပါတယ်"}
+          </p>
+        ) : (
+          <PrimaryBtn testId="option-add" onClick={() => onAdd(qty, option, note.trim() || undefined)}>
+            ခြင်းထဲ ထည့်ရန် · {formatMMK(unitPriceWithOption(item, option) * qty)}
+          </PrimaryBtn>
+        )}
       </div>
     </Sheet>
   );
@@ -668,6 +830,7 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
   selectedWard: Ward; showToast: (m: string) => void; onBrowse: () => void; onCheckout: () => void;
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [editKey, setEditKey] = useState<string | null>(null);
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
 
@@ -712,6 +875,7 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
                 <div>
                   <h3 className="font-bold leading-normal">{item.name}</h3>
                   {line.option && <p className="mt-0.5 text-sm text-ink/60">{line.option}</p>}
+                  {line.note && <p className="mt-0.5 text-sm font-semibold text-teal">မှတ်ချက် · {line.note}</p>}
                   {!item.isAvailable && <p className="mt-1 text-sm font-semibold text-danger">ကုန်သွားပါပြီ — ဖယ်ပေးပါ</p>}
                   <p className="mt-1 text-sm text-ink/60">{formatMMK(unitPriceWithOption(item, line.option))} × {line.qty}</p>
                 </div>
@@ -719,10 +883,16 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
               </div>
               <div className="mt-3 flex items-center justify-between">
                 <Stepper small qty={line.qty} onChange={(q) => setState((s) => (s ? { ...s, cart: setLineQty(s.cart, key, q) } : s))} />
-                <button type="button" className="min-h-[44px] rounded-full px-4 font-semibold text-danger active:bg-danger-soft"
+                <span className="flex items-center">
+                <button type="button" data-testid={`cart-edit-${item.id}`} onClick={() => setEditKey(key)}
+                  className="min-h-[44px] rounded-full px-3 font-semibold text-teal active:bg-primary-soft">
+                  ပြင်ရန်
+                </button>
+                <button type="button" className="min-h-[44px] rounded-full px-3 font-semibold text-danger active:bg-danger-soft"
                   onClick={() => { setState((s) => (s ? { ...s, cart: setLineQty(s.cart, key, 0) } : s)); showToast("ခြင်းထဲက ဖယ်ပြီးပါပြီ"); }}>
                   ဖယ်ရန်
                 </button>
+                </span>
               </div>
             </article>
           );
@@ -748,6 +918,10 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
       {shop?.minOrder && totals.subtotal < shop.minOrder && (
         <p role="alert" data-testid="cart-min-order" className="rounded-2xl bg-primary-soft px-4 py-3 font-semibold text-teal ring-1 ring-primary/30">
           အနည်းဆုံး {formatMMK(shop.minOrder)} ဖိုး မှာပေးပါ — နောက်ထပ် {formatMMK(shop.minOrder - totals.subtotal)} ဖိုး လိုပါသေးတယ်။
+          <span className="mt-2 block h-2 overflow-hidden rounded-full bg-white/80" aria-hidden>
+            <span className="primary-grad block h-full rounded-full transition-all"
+              style={{ width: `${Math.round(minOrderProgress(totals.subtotal, shop.minOrder).ratio * 100)}%` }} />
+          </span>
         </p>
       )}
       <PrimaryBtn testId="cart-checkout"
@@ -756,12 +930,63 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
         Order တင်ရန် · {formatMMK(totals.total)}
       </PrimaryBtn>
 
+      {editKey && (() => {
+        const line = state.cart.lines.find((l) => lineKey(l) === editKey);
+        const item = line ? state.items.find((i) => i.id === line.itemId) : undefined;
+        if (!line || !item) return null;
+        return (
+          <CartLineEditSheet item={item} initialOption={line.option} initialNote={line.note ?? ""}
+            onClose={() => setEditKey(null)}
+            onSave={(option, note) => {
+              setState((st) => (st ? { ...st, cart: updateCartLine(st.cart, editKey, { option, note }) } : st));
+              setEditKey(null);
+              showToast("ခြင်းထဲက ပစ္စည်း ပြင်ပြီးပါပြီ");
+            }} />
+        );
+      })()}
+
       {confirmClear && (
         <ConfirmDialog title="ခြင်းရှင်းမလား?" body="ခြင်းထဲက ပစ္စည်းအားလုံး ပျောက်သွားပါမယ်။" confirmLabel="ရှင်းမယ်"
           onCancel={() => setConfirmClear(false)}
           onConfirm={() => { setConfirmClear(false); setState((s) => (s ? { ...s, cart: clearCart() } : s)); showToast("ခြင်းရှင်းပြီးပါပြီ"); }} />
       )}
     </div>
+  );
+}
+
+function CartLineEditSheet({ item, initialOption, initialNote, onClose, onSave }: {
+  item: MenuItem; initialOption?: string; initialNote: string;
+  onClose: () => void; onSave: (option?: string, note?: string) => void;
+}) {
+  const [option, setOption] = useState(initialOption ?? item.options?.[0]);
+  const [note, setNote] = useState(initialNote);
+  return (
+    <Sheet title={`${item.name} ပြင်ရန်`} onClose={onClose}>
+      <div className="space-y-3.5">
+        {(item.options?.length ?? 0) > 0 && (
+          <div>
+            <p className="mb-2 font-semibold">ရွေးချယ်စရာ</p>
+            <div className="flex flex-wrap gap-2">
+              {(item.options ?? []).map((o) => (
+                <Chip key={o} active={option === o} onClick={() => setOption(o)}>
+                  {o}{optionDelta(item, o) > 0 ? ` (+${formatMMK(optionDelta(item, o))})` : ""}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        )}
+        <div>
+          <label className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75" htmlFor="cart-line-note">
+            မှတ်ချက် (မထည့်လည်းရ)
+          </label>
+          <input id="cart-line-note" data-testid="cart-line-note" value={note}
+            onChange={(e) => setNote(e.target.value)} placeholder="ဥပမာ — အစပ် လျှော့ပေးပါ" className={inputCls} />
+        </div>
+        <PrimaryBtn testId="cart-line-save" onClick={() => onSave(option, note.trim() || undefined)}>
+          သိမ်းမယ် · {formatMMK(unitPriceWithOption(item, option))}
+        </PrimaryBtn>
+      </div>
+    </Sheet>
   );
 }
 

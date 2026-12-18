@@ -61,6 +61,9 @@ export interface CartLine {
   itemId: string;
   option?: string;
   qty: number;
+  /** Section 4: per-item note for the shop (e.g. အစပ်လျှော့). Lines with
+   *  different notes stay separate so the kitchen sees each one. */
+  note?: string;
 }
 
 export interface Cart {
@@ -101,6 +104,7 @@ export interface OrderItem {
   option?: string;
   unitPrice: number;  // MMK snapshot
   qty: number;
+  note?: string; // per-item note snapshot (Section 4)
 }
 
 export interface OrderStatusEvent {
@@ -172,6 +176,25 @@ export interface AppSettings {
   commissionPercent: number | null;
 }
 
+/** Section 4: a customer-saved delivery address. */
+export interface SavedAddress {
+  id: string;
+  label: string; // e.g. အိမ် / အလုပ်
+  wardId: string;
+  address: string;
+  landmark: string;
+  isDefault: boolean;
+}
+
+/** Section 4: on-device customer profile (favourites + addresses).
+ *  In connected mode this becomes the account profile + address book. */
+export interface CustomerProfile {
+  name: string;
+  phone: string;
+  addresses: SavedAddress[];
+  favouriteShopIds: string[];
+}
+
 export interface AppState {
   /** Store schema version for migration-safe upgrades (M3 = 3). */
   schemaVersion: number;
@@ -189,4 +212,6 @@ export interface AppState {
   /** Section 2: settlement paid marks, key = `YYYY-MM-DD|shop|<id>` or
    *  `YYYY-MM-DD|rider|<id>` → when admin marked it settled/paid. */
   settlementMarks?: Record<string, { paidAt: number }>;
+  /** Section 4: customer profile / saved addresses / favourites. */
+  customer?: CustomerProfile;
 }

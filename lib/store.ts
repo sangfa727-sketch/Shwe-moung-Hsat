@@ -14,7 +14,7 @@ import { demoOrders, demoOrdersM3, demoRiders, seedState } from "./seed";
  * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
  */
 const KEY = "shwe-moung-hsat-m1-v1";
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
 export function migrateState(parsed: AppState): AppState {
@@ -76,11 +76,26 @@ export function migrateState(parsed: AppState): AppState {
     }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
+  // Section 4 migration (customer): profile/addresses/favourites start
+  // empty; cart/order item notes are optional. Nothing is removed.
+  if (version < 7) {
+    if (!parsed.customer || typeof parsed.customer !== "object") {
+      parsed.customer = { name: "", phone: "", addresses: [], favouriteShopIds: [] };
+    }
+    parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
+  }
   // Defensive defaults for partially-shaped stored data.
   if (!Array.isArray(parsed.riders)) parsed.riders = [];
   if (parsed.currentRiderId === undefined) parsed.currentRiderId = null;
   if (parsed.settings.commissionPercent === undefined) parsed.settings.commissionPercent = null;
   if (!parsed.settlementMarks || typeof parsed.settlementMarks !== "object") parsed.settlementMarks = {};
+  if (!parsed.customer || typeof parsed.customer !== "object") {
+    parsed.customer = { name: "", phone: "", addresses: [], favouriteShopIds: [] };
+  }
+  if (!Array.isArray(parsed.customer.addresses)) parsed.customer.addresses = [];
+  if (!Array.isArray(parsed.customer.favouriteShopIds)) parsed.customer.favouriteShopIds = [];
+  if (typeof parsed.customer.name !== "string") parsed.customer.name = "";
+  if (typeof parsed.customer.phone !== "string") parsed.customer.phone = "";
   return parsed;
 }
 

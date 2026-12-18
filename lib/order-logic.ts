@@ -73,6 +73,7 @@ export function createOrder(args: {
       option: line.option,
       unitPrice: unitPriceWithOption(item, line.option),
       qty: line.qty,
+      note: line.note?.trim() || undefined,
     });
   }
 
@@ -250,7 +251,7 @@ export function reorderToCart(
       continue;
     }
     const option = line.option && item.options?.includes(line.option) ? line.option : undefined;
-    const r = addToCart(next, shop, item, line.qty, option);
+    const r = addToCart(next, shop, item, line.qty, option, line.note);
     if (r.ok) {
       next = r.cart;
       added += line.qty;
