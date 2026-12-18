@@ -310,7 +310,7 @@ describe("Section 1 migration (v4)", () => {
     const old = { ...state, schemaVersion: 3 };
     for (const s of old.shops) { delete s.menuCategories; delete s.closedDays; }
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect(migrated.shops).toHaveLength(state.shops.length);
     expect(migrated.items).toHaveLength(state.items.length);
     expect(migrated.orders.length).toBeGreaterThan(0);

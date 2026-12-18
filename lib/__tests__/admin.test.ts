@@ -189,7 +189,7 @@ describe("settlement marks + reports + backup", () => {
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.state.shops).toHaveLength(state.shops.length);
-      expect(migrateState(ok.state).schemaVersion).toBe(5);
+      expect(migrateState(ok.state).schemaVersion).toBe(6);
     }
     expect(parseImportedState("not json")).toMatchObject({ ok: false });
     expect(parseImportedState(JSON.stringify({ state: { wards: [] } }))).toMatchObject({ ok: false });
@@ -199,7 +199,7 @@ describe("settlement marks + reports + backup", () => {
     const state = seedState();
     const old = { ...state, schemaVersion: 4, settlementMarks: undefined };
     const migrated = migrateState(old as never);
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect(migrated.settlementMarks).toEqual({});
     expect(migrated.shops).toHaveLength(state.shops.length);
   });

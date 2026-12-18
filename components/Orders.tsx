@@ -7,7 +7,7 @@ import {
   isOverdue, isUnassignedReady, isValidMyanmarPhone, replaceOrder, type OrderAction,
 } from "@/lib/order-logic";
 import {
-  adminCancelFailed, assignRider, canAssignRider, deliveredTiming, unassignRider,
+  adminCancelFailed, assignRider, canAssignRider, deliveredTiming, isRiderOnline, unassignRider,
 } from "@/lib/rider-logic";
 import {
   OWNER_GROUP_LABELS, PREP_EXTRA_CHOICES, acceptSecondsLeft, formatCountdown,
@@ -752,7 +752,7 @@ export function AssignControls({ state, setState, showToast, order }: {
   const [selectedRiderId, setSelectedRiderId] = useState<string>(order.riderId ?? "");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
-  const activeRiders = state.riders.filter((r) => r.isActive);
+  const activeRiders = state.riders.filter(isRiderOnline);
 
   if (!canAssignRider(order)) return null;
 
@@ -766,7 +766,7 @@ export function AssignControls({ state, setState, showToast, order }: {
     if (!rider) { showToast("Rider အရင် ရွေးပေးပါ"); return; }
     const r = assignRider(order, rider);
     if (!r.ok) {
-      showToast(r.reason === "rider-inactive" ? "နားထားတဲ့ rider ကို order ပေးလို့မရပါ" : "ဒီအခြေအနေမှာ rider ပေးလို့မရပါ");
+      showToast(r.reason === "rider-inactive" ? "နားထားတဲ့ rider ကို order ပေးလို့မရပါ" : r.reason === "rider-offline" ? "Offline ဖြစ်နေတဲ့ rider ကို order ပေးလို့မရပါ" : "ဒီအခြေအနေမှာ rider ပေးလို့မရပါ");
       return;
     }
     apply(r.order, order.status === "delivery_failed"
@@ -898,7 +898,7 @@ export function AdminOrders({ state, setState, showToast }: {
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const assignable = orders.filter((o) => canAssignRider(o));
-  const activeRiders = state.riders.filter((r) => r.isActive);
+  const activeRiders = state.riders.filter(isRiderOnline);
 
   const statusChips: [AdminStatusFilter, string][] = [
     ["all", "အားလုံး"],

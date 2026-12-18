@@ -383,6 +383,89 @@ glass header/nav only; every control performs on-device.
 
 ---
 
+
+## Section 3 — Rider (ပို့ဆောင်သူ)
+
+Built 2026-12-19. Outdoor/motorbike use: big type, huge primary
+actions (56–64px), minimal taps, turmeric liquid-glass. Tabs:
+**ပို့ရန် · ဝင်ငွေ · ကိုယ်ရေး**. Demo mode: rider picker labelled
+on-device preview; connected mode: account rider locked to own work.
+
+### 3.0 Rider home header
+- Identity (name/phone/vehicle), **Online/Offline switch**: offline
+  riders cannot be assigned (admin assign board / order assign / bulk
+  assign only list online riders and label offline ones); going offline
+  with active orders asks to confirm — current orders must still finish.
+- Today summary: delivered, COD to hand in, delivery-fee total
+  (ownership undecided — total only), on-time % (— when none delivered).
+- **New-assignment alert banner** when assigned orders wait at shops;
+  tap opens the first one.
+
+### 3.1 Queue (ပို့ရန်)
+- Grouped **သွားယူရန်** (accepted/preparing/ready/assigned) →
+  **ပို့နေဆဲ** (picked_up) → **ဒီနေ့ ပြီးဆုံး** (delivered today),
+  each sorted by promised ETA deadline; pickup list sub-grouped by
+  customer ward (no fake GPS/distance).
+- Cards: shop → ward, code/customer/item count, ETA clock + minutes
+  left (overdue = red ring + minutes over), COD collect amount big
+  or prepaid KBZPay/Wave note.
+
+### 3.2 Order detail
+- Step timeline: ဆိုင်မှာ ယူရန် → ပို့နေဆဲ → ပို့ပြီး.
+- Shop pickup card: name/ward/address/landmark, **call shop** (if
+  phone), **maps search link** (address text → Google Maps search;
+  explicitly not GPS/tracking).
+- **Items checklist**: tap each line to tick picked (persisted on the
+  order); pickup with unticked items warns with count and asks confirm.
+- Customer card: name/ward/address/landmark/note, big **call** button,
+  **copy address** (real clipboard), maps search link.
+- Payment big: COD collect amount or prepaid note; totals breakdown.
+- **Change calculator**: customer-given input + 5k/10k/20k/50k chips →
+  change due or shortfall, also inside the delivered sheet.
+- **Contact log**: quick notes (ဖုန်းမကိုင် / ရောက်ပြီ) + free note,
+  timestamped, persisted on the order.
+- Actions: picked up (assigned only), delivered sheet (COD collected
+  prefilled with total, note required when different; prepaid = 0),
+  cannot-deliver with preset/custom reason → admin attention.
+
+### 3.3 Earnings (ဝင်ငွေ)
+- Today and last-7-days cards: deliveries, on-time %, COD to hand in,
+  delivery-fee total (labelled not-yet-owned).
+- **COD handed-in state** for today from admin settlement marks.
+- 7-day delivery-fee bar chart, **copy daily summary** text,
+  7-day history list with on-time/late per order (tap → detail).
+
+### 3.4 Profile (ကိုယ်ရေး)
+- Edit own name/phone (Myanmar phone validated/normalised)/vehicle;
+  live orders' rider name/phone snapshots stay in sync.
+- Online/Offline toggle (same switch as header); admin-rested state
+  explained. Demo mode: change rider; connected: locked.
+
+### 3.5 Entities & fields this section adds (backend build list)
+- ★ `riders.is_online boolean default true` — server must reject
+  assignment when `is_active=false OR is_online=false`; admin lists
+  must show online/offline/resting distinctly.
+- ★ `orders.picked_item_keys text[]` (checklist line keys
+  `index:item_id:option`) — rider-writable only on own assigned order.
+- ★ `orders.rider_notes jsonb[] {at, text}` or a child table
+  `order_rider_notes(order_id, rider_id, at, text)`; rider appends
+  only on own orders; admin/owner read.
+- Derived: queue groups + ETA sort, today/7-day stats, on-time %
+  (delivered_at ≤ eta_deadline), earnings-by-day, change calculation,
+  COD handed-in = settlement_marks(date,'rider',rider_id) exists.
+- Server rules: pickup only from assigned by the assigned rider;
+  deliver only from picked_up; COD collected ≠ total requires note;
+  fail requires reason; rider profile edits own row only.
+
+### 3.6 Honest limits of this section today
+- On-device/demo only; no push notification for new assignments
+  (in-app banner/badge, app must be open), no GPS/live tracking —
+  maps buttons are address-search links only.
+- New Section-3 fields are not in `supabase/schema.sql`/row mappers
+  yet (Supabase paused by user direction) — listed above for backend.
+- Not device-verified: headless 390×844 flow + unit tests only.
+
+---
+
 ## Later sections (to be appended as built)
-- **Section 3 — Rider:** _pending._
 - **Section 4 — Customer final check:** _pending._
