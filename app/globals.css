@@ -4,16 +4,16 @@
 
 html { -webkit-tap-highlight-color: transparent; }
 body {
-  color: #26180f;
+  color: #2e2417;
   font-size: 15px;
   line-height: 1.55;
   /* Calm ambient around the centered app column (laptop/desktop):
-     deep espresso edges warming to ivory, never sprawling white. */
+     deep teal edges with a turmeric glow, never sprawling white. */
   background:
-    radial-gradient(60% 50% at 50% 0%, rgba(217, 164, 65, 0.14), transparent 70%),
-    radial-gradient(40% 40% at 8% 90%, rgba(184, 64, 31, 0.10), transparent 70%),
-    radial-gradient(40% 40% at 92% 80%, rgba(217, 164, 65, 0.10), transparent 70%),
-    linear-gradient(180deg, #241610 0%, #17100a 55%, #120b06 100%);
+    radial-gradient(60% 50% at 50% 0%, rgba(245, 190, 60, 0.16), transparent 70%),
+    radial-gradient(40% 40% at 8% 90%, rgba(15, 94, 92, 0.35), transparent 70%),
+    radial-gradient(40% 40% at 92% 80%, rgba(245, 190, 60, 0.10), transparent 70%),
+    linear-gradient(180deg, #0e3a38 0%, #0a2e2c 55%, #07211f 100%);
   background-attachment: fixed;
 }
 
@@ -21,13 +21,13 @@ body {
    cards stay compact and never stretch wide on laptop/desktop. */
 .app-column {
   background:
-    radial-gradient(120% 40% at 100% -5%, rgba(217, 164, 65, 0.10), transparent 55%),
-    linear-gradient(180deg, #fffaf0 0%, #f8efdd 55%, #f4e8d2 100%);
+    radial-gradient(120% 40% at 100% -5%, rgba(245, 190, 60, 0.12), transparent 55%),
+    linear-gradient(180deg, #fff9ee 0%, #fdf3dd 55%, #faecd0 100%);
 }
 @media (min-width: 640px) {
   .app-column {
-    border-left: 1px solid rgba(217, 164, 65, 0.28);
-    border-right: 1px solid rgba(217, 164, 65, 0.28);
+    border-left: 1px solid rgba(245, 190, 60, 0.35);
+    border-right: 1px solid rgba(245, 190, 60, 0.35);
     box-shadow: 0 0 70px rgba(0, 0, 0, 0.55);
   }
 }
@@ -40,37 +40,42 @@ h1, h2, h3, h4 { line-height: 1.5; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
-/* ---- Studio surfaces (restrained: thin gold accents, quiet shadows) ---- */
+/* ---- Premium style layer (Palette B နနွင်း turmeric + deep teal) ----
+   Reference-grade food-app finish on the SAME layout: large soft radii,
+   pastel tinted cards, layered soft shadows instead of hard borders,
+   pill buttons with a smooth gradient + coloured shadow. */
 .hero-dark {
   background:
-    radial-gradient(80% 120% at 88% -20%, rgba(240, 199, 102, 0.22), transparent 55%),
-    linear-gradient(135deg, #2b1a10 0%, #1e1209 60%, #150d07 100%);
+    radial-gradient(80% 120% at 88% -20%, rgba(245, 190, 60, 0.20), transparent 55%),
+    linear-gradient(135deg, #0f5e5c 0%, #0c4a48 60%, #083332 100%);
 }
-.gold-grad {
-  background: linear-gradient(120deg, #eec96e 0%, #d9a441 45%, #c08c26 100%);
+.primary-grad {
+  background: linear-gradient(135deg, #f7c948 0%, #f0b429 45%, #dd9412 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(138, 90, 8, 0.25);
 }
-.gold-text {
-  background: linear-gradient(100deg, #f6dc96, #d9a441 60%, #eec96e);
+.primary-text {
+  background: linear-gradient(100deg, #fbe3a1, #f5be3c 60%, #e3a81c);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .card-premium {
-  background: linear-gradient(170deg, #fffdf8 0%, #fff9ee 100%);
-  box-shadow: 0 1px 2px rgba(74, 45, 14, 0.05), 0 6px 16px -10px rgba(74, 45, 14, 0.22);
-  border: 1px solid rgba(181, 126, 30, 0.15);
+  background: linear-gradient(165deg, #ffffff 0%, #fff7e6 100%);
+  border-radius: 22px;
+  box-shadow: 0 2px 6px rgba(120, 84, 20, 0.05), 0 14px 28px -18px rgba(120, 84, 20, 0.35);
+  border: 1px solid rgba(240, 223, 192, 0.7);
 }
 .glass-dark {
-  background: linear-gradient(160deg, rgba(38, 24, 15, 0.97), rgba(18, 11, 6, 0.98));
+  background: linear-gradient(160deg, rgba(12, 74, 72, 0.97), rgba(7, 46, 44, 0.98));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 -8px 24px -16px rgba(28, 17, 10, 0.5);
+  box-shadow: 0 -8px 24px -16px rgba(7, 46, 44, 0.5);
 }
-.shadow-gold { box-shadow: 0 8px 18px -10px rgba(181, 126, 30, 0.55), 0 1px 4px rgba(74, 45, 14, 0.14); }
-.gold-rule { background: linear-gradient(90deg, rgba(217, 164, 65, 0.85), rgba(217, 164, 65, 0)); }
+.shadow-primary { box-shadow: 0 10px 22px -10px rgba(221, 148, 18, 0.65), 0 3px 8px -3px rgba(185, 122, 8, 0.35); }
+.primary-rule { background: linear-gradient(90deg, rgba(245, 190, 60, 0.9), rgba(245, 190, 60, 0)); }
 
 /* Category art thumbnails — muted, warm, small; no fake photos */
-.art { position: relative; overflow: hidden; isolation: isolate; }
+.art { position: relative; overflow: hidden; isolation: isolate; border-radius: 18px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 8px 16px -10px rgba(90, 64, 16, 0.45); }
 .art::before {
   content: ""; position: absolute; inset: 0; z-index: 0;
   background:
@@ -82,12 +87,12 @@ h1, h2, h3, h4 { line-height: 1.5; }
   border-radius: 9999px; border: 10px solid rgba(255, 255, 255, 0.13); z-index: 0;
 }
 .art > * { position: relative; z-index: 1; }
-.art-burmese { background: linear-gradient(140deg, #7c4416, #a84a24 58%, #c47a2e); }
-.art-shan    { background: linear-gradient(140deg, #6e2f16, #b0521f 55%, #cf8f38); }
-.art-grill   { background: linear-gradient(140deg, #2b1a10, #5f2413 55%, #a03d1f); }
-.art-tea     { background: linear-gradient(140deg, #53340f, #96681c 55%, #c29434); }
-.art-sweet   { background: linear-gradient(140deg, #6d2c3a, #a03d1f 55%, #cc8f4e); }
-.art-other   { background: linear-gradient(140deg, #33240f, #7a4f1a 55%, #b57e2e); }
+.art-burmese { background: linear-gradient(140deg, #b97a08, #d98e1a 58%, #f0b93e); }
+.art-shan    { background: linear-gradient(140deg, #0f5e5c, #17807a 55%, #e3a81c); }
+.art-grill   { background: linear-gradient(140deg, #8a4a08, #c46a10 55%, #eda92e); }
+.art-tea     { background: linear-gradient(140deg, #0c4a48, #2e8b57 55%, #8fbf5a); }
+.art-sweet   { background: linear-gradient(140deg, #c97f0a, #e8a33d 55%, #f7cf7a); }
+.art-other   { background: linear-gradient(140deg, #0f5e5c, #b97a08 55%, #f5be3c); }
 .art-dim { filter: saturate(0.35) brightness(0.85); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -104,4 +109,93 @@ h1, h2, h3, h4 { line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) {
   .rise, .sheet-up, .toast-in, .steam path { animation: none; }
   * { transition: none !important; }
+}
+
+/* Premium finish: gentle press + smooth state changes everywhere */
+button { transition: transform .18s cubic-bezier(.22,.8,.3,1), background-color .18s ease, color .18s ease, box-shadow .18s ease; }
+input, select, textarea { transition: box-shadow .18s ease, background-color .18s ease; }
+h1, h2, h3 { letter-spacing: -0.01em; }
+::selection { background: rgba(245, 190, 60, 0.45); }
+.hero-dark { border-radius: 24px; box-shadow: 0 16px 32px -20px rgba(7, 46, 44, 0.65); }
+header.hero-dark { border-radius: 0 0 26px 26px; }
+.card-tint-teal { background: linear-gradient(165deg, #ffffff 0%, #e9f4f1 100%); }
+
+/* ---- Liquid-glass hybrid (user-chosen 2026-12-19) ----
+   Glass only where it helps: sticky header, floating nav, cart bar,
+   search/chips/badges, sheets. Content cards stay solid white/pastel
+   (no blur) so Burmese text, prices and statuses stay crisp and
+   scrolling stays cheap on low-end phones. */
+.app-column {
+  background:
+    radial-gradient(90% 34% at 88% -4%, rgba(140, 210, 175, 0.38), transparent 60%),
+    radial-gradient(80% 30% at -10% 22%, rgba(247, 201, 72, 0.30), transparent 60%),
+    radial-gradient(70% 28% at 105% 58%, rgba(242, 166, 90, 0.22), transparent 62%),
+    radial-gradient(80% 30% at 0% 88%, rgba(15, 94, 92, 0.16), transparent 60%),
+    linear-gradient(180deg, #fff9ee 0%, #fdf3dd 55%, #faecd0 100%);
+}
+.glass-header {
+  background:
+    linear-gradient(115deg, rgba(251, 227, 161, 0.72) 0%, rgba(255, 249, 238, 0.66) 42%, rgba(196, 232, 205, 0.72) 78%, rgba(163, 216, 203, 0.78) 100%);
+  border-radius: 0 0 26px 26px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.85), inset 0 -1px 0 rgba(255,255,255,0.55), 0 14px 30px -20px rgba(90, 64, 16, 0.55);
+}
+.glass-nav {
+  background: linear-gradient(160deg, rgba(255,255,255,0.82), rgba(255,248,232,0.72));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 0 rgba(255,255,255,0.5), 0 20px 38px -18px rgba(90, 64, 16, 0.55);
+  border: 1px solid rgba(255,255,255,0.75);
+}
+.glass-chip {
+  background: linear-gradient(160deg, rgba(255,255,255,0.85), rgba(255,250,238,0.68));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 8px 18px -12px rgba(120,84,20,0.55);
+  border: 1px solid rgba(255,255,255,0.8);
+}
+.glass-input {
+  background: linear-gradient(160deg, rgba(255,255,255,0.88), rgba(255,250,238,0.74));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 10px 24px -16px rgba(120,84,20,0.55);
+  border: 1px solid rgba(255,255,255,0.85);
+}
+.glass-input:focus { background: rgba(255,255,255,0.96); }
+.glass-sheet {
+  background: linear-gradient(170deg, rgba(255,255,255,0.92), rgba(255,246,227,0.88));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 -18px 44px -18px rgba(60, 42, 8, 0.45);
+  border: 1px solid rgba(255,255,255,0.8);
+}
+.glass-cart { position: relative; overflow: hidden; }
+.glass-cart::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255,255,255,0.38) 0%, rgba(255,255,255,0) 42%);
+}
+.glass-toast {
+  background: linear-gradient(160deg, rgba(12,74,72,0.88), rgba(7,46,44,0.92));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 18px 36px -16px rgba(7,46,44,0.7);
+  border: 1px solid rgba(255,255,255,0.22);
+}
+.primary-text-dark {
+  background: linear-gradient(100deg, #8a5a08, #b97a08 45%, #0f5e5c 110%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.cat-circle {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 10px 20px -12px rgba(120,84,20,0.6);
+  border: 1px solid rgba(255,255,255,0.85);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-header, .glass-nav, .glass-sheet, .glass-toast {
+    backdrop-filter: blur(16px) saturate(1.5);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  }
+  .glass-chip, .glass-input {
+    backdrop-filter: blur(8px) saturate(1.35);
+    -webkit-backdrop-filter: blur(8px) saturate(1.35);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-header { background: linear-gradient(115deg, #fbe3a1, #fff9ee 45%, #c4e8cd); }
+  .glass-nav, .glass-chip, .glass-input, .glass-sheet { background: #fffdf6; }
+  .glass-toast { background: #0c4a48; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass-header { background: linear-gradient(115deg, #fbe3a1, #fff9ee 45%, #c4e8cd); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .glass-nav, .glass-chip, .glass-input, .glass-sheet { background: #fffdf6; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .glass-toast { background: #0c4a48; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .app-column { background: linear-gradient(180deg, #fff9ee, #faecd0); }
 }

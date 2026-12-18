@@ -12,9 +12,63 @@ export type AddResult =
   | { ok: true; cart: Cart }
   | { ok: false; reason: "other-shop" | "sold-out" | "shop-closed"; cart: Cart };
 
+/** Extra MMK for a chosen option (Section 1; 0 when unset/unknown). */
+export function optionDelta(item: MenuItem, option?: string): number {
+  if (!option || !item.optionPrices) return 0;
+  const v = item.optionPrices[option];
+  return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
+}
+
+/** What one unit costs with the chosen option. */
+export function unitPriceWithOption(item: MenuItem, option?: string): number {
+  return item.price + optionDelta(item, option);
+}
+
+/* ------------------------- Opening hours ------------------------- */
+
+/** "HH:MM" (24h) → minutes since midnight, or null when invalid. */
+export function parseTimeToMinutes(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(raw.trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export type ShopOpenState =
+  | { open: true }
+  | { open: false; reason: "manual" | "closed-day" | "outside-hours" };
+
+/**
+ * Effective open state (Section 1): the owner's manual toggle is the
+ * master switch; closed weekdays and the opening-hours window can only
+ * close further. A window whose close <= open runs past midnight
+ * (17:00–02:00): the early-morning part belongs to the previous day,
+ * so a closed weekday blocks the evening it starts, not the small
+ * hours after midnight.
+ */
+export function shopOpenState(shop: Shop, now = Date.now()): ShopOpenState {
+  if (!shop.isOpen) return { open: false, reason: "manual" };
+  const d = new Date(now);
+  const mins = d.getHours() * 60 + d.getMinutes();
+  const open = parseTimeToMinutes(shop.openTime);
+  const close = parseTimeToMinutes(shop.closeTime);
+  const closedDays = shop.closedDays ?? [];
+  const overnight = open !== null && close !== null && close <= open;
+  const inEarlyHours = overnight && mins < close!;
+  const sessionDay = inEarlyHours ? (d.getDay() + 6) % 7 : d.getDay();
+  if (closedDays.includes(sessionDay)) return { open: false, reason: "closed-day" };
+  if (open === null || close === null || open === close) return { open: true };
+  const inside = overnight ? mins >= open || mins < close : mins >= open && mins < close;
+  return inside ? { open: true } : { open: false, reason: "outside-hours" };
+}
+
+export function isShopOpenNow(shop: Shop, now = Date.now()): boolean {
+  return shopOpenState(shop, now).open;
+}
+
 /** Add an item to the cart, enforcing the one-shop-only rule. */
 export function addToCart(cart: Cart, shop: Shop, item: MenuItem, qty = 1, option?: string): AddResult {
-  if (!shop.isOpen) return { ok: false, reason: "shop-closed", cart };
+  if (!isShopOpenNow(shop)) return { ok: false, reason: "shop-closed", cart };
   if (!item.isAvailable) return { ok: false, reason: "sold-out", cart };
   if (cart.shopId && cart.shopId !== shop.id && cart.lines.length > 0) {
     return { ok: false, reason: "other-shop", cart };
@@ -53,7 +107,7 @@ export function cartTotals(cart: Cart, items: MenuItem[], shop: Shop | undefined
     const item = items.find((i) => i.id === line.itemId);
     if (!item) continue;
     itemCount += line.qty;
-    subtotal += item.price * line.qty;
+    subtotal += unitPriceWithOption(item, line.option) * line.qty;
   }
   const deliveryFee = itemCount > 0 && ward ? ward.deliveryFee : 0;
   const etaMinutes = shop && ward ? shop.prepMinutes + ward.deliveryMinutes : null;

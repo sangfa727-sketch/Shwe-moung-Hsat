@@ -13,8 +13,25 @@ export interface Shop {
   category: string;
   description: string;
   prepMinutes: number;
+  /** Manual open/closed switch (owner toggle). Opening hours below can
+   *  only close the shop further; they never force it open. */
   isOpen: boolean;
   isDemo?: boolean;
+  /* --- Section 1 (shop owner): all optional, migration-safe --- */
+  phone?: string;
+  address?: string;
+  landmark?: string;
+  /** "HH:MM" 24h local. Both set = opening-hours window applies.
+   *  closeTime <= openTime means past midnight (e.g. 17:00–02:00). */
+  openTime?: string;
+  closeTime?: string;
+  /** Weekdays the shop never opens: 0 = Sunday … 6 = Saturday. */
+  closedDays?: number[];
+  /** Minimum food subtotal (MMK) to place an order; 0/undefined = none. */
+  minOrder?: number;
+  coverPhotoDataUrl?: string; // on-device photo; storage URL later
+  /** Owner-ordered menu category names (items reference by name). */
+  menuCategories?: string[];
 }
 
 export interface MenuItem {
@@ -26,7 +43,12 @@ export interface MenuItem {
   description: string;
   photoDataUrl?: string; // on-device photo (M1); Supabase Storage URL later
   isAvailable: boolean;
-  options?: string[]; // e.g. spice levels
+  options?: string[]; // e.g. spice levels / sizes (customer picks one)
+  /** Extra MMK added to price when that option is chosen (Section 1).
+   *  Missing entry = +0. Keys must be names in `options`. */
+  optionPrices?: Record<string, number>;
+  /** Owner-flagged best seller: badged + listed first in its category. */
+  isPopular?: boolean;
   isDemo?: boolean;
 }
 
@@ -115,6 +137,9 @@ export interface Order {
   readyAt?: number;
   pickedUpAt?: number;
   deliveredAt?: number;
+  /** Extra prep minutes the owner added when accepting (+5/+10/+15);
+   *  etaDeadline/etaMinutes already include it (Section 1). */
+  prepExtraMinutes?: number;
   /** Cash actually collected on delivery (COD only; 0 for KBZPay/Wave). */
   codCollected?: number;
   codNote?: string; // required when codCollected differs from total

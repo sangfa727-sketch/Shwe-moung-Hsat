@@ -20,7 +20,7 @@ function applyOrder(setState: SetState, order: Order) {
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
     <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight">
-      <span className="gold-grad h-5 w-1 rounded-full" aria-hidden />{children}
+      <span className="primary-grad h-5 w-1 rounded-full" aria-hidden />{children}
     </h2>
   );
 }
@@ -41,8 +41,8 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
     return (
       <div className="rise space-y-3">
         <SectionTitle>Rider အပိုင်း</SectionTitle>
-        <p className="rounded-2xl bg-espresso px-4 py-3 text-sm leading-relaxed text-white/85 shadow-lg">
-          အကောင့်ဝင်စနစ် မရှိသေးလို့ ဒါက <b className="text-gold-pale">ဒီစက်ထဲမှာပဲ ရွေးပြတဲ့ ပုံစံ</b>ပါ။
+        <p className="rounded-2xl bg-teal px-4 py-3 text-sm leading-relaxed text-white/85 shadow-lg">
+          အကောင့်ဝင်စနစ် မရှိသေးလို့ ဒါက <b className="text-primary-pale">ဒီစက်ထဲမှာပဲ ရွေးပြတဲ့ ပုံစံ</b>ပါ။
           Supabase နဲ့ တကယ့် account ချိတ်ပြီးမှ rider တစ်ယောက်ချင်း ကိုယ့်ဖုန်းနဲ့ ဝင်ရပါမယ်။
           အခု ဘယ် rider အဖြစ် ကြည့်မလဲ ရွေးပါ။
         </p>
@@ -59,13 +59,13 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
               <span className="min-w-0">
                 <span className="block font-extrabold leading-normal">
                   {r.name}
-                  {r.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>}
+                  {r.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
                 </span>
                 <span className="mt-0.5 block text-sm text-ink/60">
                   {r.phone}{r.vehicleNote ? ` · ${r.vehicleNote}` : ""}
                 </span>
               </span>
-              <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${r.isActive ? "bg-fresh-soft text-fresh ring-1 ring-fresh/30" : "bg-black/10 text-ink/55"}`}>
+              <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${r.isActive ? "bg-success-soft text-success ring-1 ring-success/30" : "bg-black/10 text-ink/55"}`}>
                 {r.isActive ? "ပို့ဆောင်နေသည်" : "နားထားသည်"}
               </span>
             </span>
@@ -98,14 +98,14 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
 
   return (
     <div className="rise space-y-3">
-      <div className="hero-dark overflow-hidden rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(23,13,7,0.6)]">
-        <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-gold-pale/80">{lockedRiderId ? "Rider · ကိုယ့်အကောင့်" : "Rider · ဒီစက်မှာပဲ ရွေးပြထားသည်"}</p>
+      <div className="hero-dark overflow-hidden rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(7,46,44,0.6)]">
+        <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-primary-pale/80">{lockedRiderId ? "Rider · ကိုယ့်အကောင့်" : "Rider · ဒီစက်မှာပဲ ရွေးပြထားသည်"}</p>
         <h2 className="mt-1 text-[19px] font-extrabold leading-normal">{rider.name}</h2>
         <p className="mt-0.5 text-sm text-white/70">{rider.phone}{rider.vehicleNote ? ` · ${rider.vehicleNote}` : ""}</p>
         {!lockedRiderId && (<button
           type="button" data-testid="rider-change"
           onClick={() => setState((st) => (st ? { ...st, currentRiderId: null } : st))}
-          className="mt-3 min-h-[44px] rounded-full bg-white/10 px-4 text-sm font-bold text-gold-pale ring-1 ring-gold/40 active:scale-[0.98]"
+          className="mt-3 min-h-[44px] rounded-full bg-white/10 px-4 text-sm font-bold text-primary-pale ring-1 ring-primary/40 active:scale-[0.98]"
         >
           Rider ပြောင်းရန်
         </button>)}
@@ -116,7 +116,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
             ["ပို့ဆောင်ခ စုစု", formatMMK(summary.deliveryFees)],
           ].map(([label, value]) => (
             <div key={label} className="rounded-[12px] bg-white/10 px-2 py-3">
-              <p className="text-sm font-extrabold leading-normal text-gold-pale">{value}</p>
+              <p className="text-sm font-extrabold leading-normal text-primary-pale">{value}</p>
               <p className="mt-0.5 text-xs font-semibold text-white/65">{label}</p>
             </div>
           ))}
@@ -136,29 +136,29 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
           <button
             key={order.id} type="button" data-testid={`rider-delivery-${order.id}`}
             onClick={() => setDetailId(order.id)}
-            className={`card-premium block w-full rounded-[16px] p-3 text-left transition active:scale-[0.995] ${overdue ? "ring-2 ring-chili/60" : ""}`}
+            className={`card-premium block w-full rounded-[16px] p-3 text-left transition active:scale-[0.995] ${overdue ? "ring-2 ring-danger/60" : ""}`}
           >
             <span className="flex items-start justify-between gap-3">
               <span className="min-w-0">
                 <span className="block font-extrabold leading-normal">
                   {order.shopName} → {order.wardName}
-                  {order.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>}
+                  {order.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
                 </span>
                 <span className="mt-0.5 block text-sm font-semibold text-ink/55">{order.code} · {order.customerName}</span>
-                <span className={`mt-1 block text-sm font-bold ${overdue ? "text-chili" : "text-espresso"}`}>
+                <span className={`mt-1 block text-sm font-bold ${overdue ? "text-danger" : "text-teal"}`}>
                   ရောက်ရမည့်အချိန် {formatClock(order.etaDeadline)} အတွင်း{overdue ? " · အချိန်ကျော်နေသည်" : ""}
                 </span>
                 <span className="mt-1 block text-sm text-ink/65">
                   {amountToCollect(order) > 0
-                    ? <>ကောက်ရန် <b className="text-chili">{formatMMK(amountToCollect(order))}</b> (COD)</>
+                    ? <>ကောက်ရန် <b className="text-danger">{formatMMK(amountToCollect(order))}</b> (COD)</>
                     : <>{PAYMENT_LABELS[order.paymentMethod]} · ကောက်စရာ မရှိပါ</>}
                 </span>
               </span>
-              <span className="shrink-0 rounded-full bg-espresso px-3 py-1.5 text-xs font-extrabold text-gold-pale ring-1 ring-gold/40">
+              <span className="shrink-0 rounded-full bg-teal px-3 py-1.5 text-xs font-extrabold text-primary-pale ring-1 ring-primary/40">
                 {STATUS_LABELS[order.status]}
               </span>
             </span>
-            <span className="mt-2 block text-sm font-semibold text-gold">အသေးစိတ် ကြည့်ရန် ›</span>
+            <span className="mt-2 block text-sm font-semibold text-primary">အသေးစိတ် ကြည့်ရန် ›</span>
           </button>
         );
       })}
@@ -234,25 +234,25 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   return (
     <div className="rise space-y-3">
       <button type="button" data-testid="rider-back" onClick={onBack}
-        className="min-h-[44px] rounded-full bg-espresso px-4 font-semibold text-gold-pale shadow active:scale-[0.98]">
+        className="min-h-[44px] rounded-full bg-teal px-4 font-semibold text-primary-pale shadow active:scale-[0.98]">
         ‹ ပို့ရန်စာရင်းသို့
       </button>
 
-      <section className={`card-premium rounded-[18px] p-4 ${overdue ? "ring-2 ring-chili/60" : ""}`} data-testid={`rider-detail-${order.id}`}>
+      <section className={`card-premium rounded-[18px] p-4 ${overdue ? "ring-2 ring-danger/60" : ""}`} data-testid={`rider-detail-${order.id}`}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-[15px] font-extrabold leading-normal">{order.code}</h2>
-            <p className={`mt-0.5 text-sm font-bold ${overdue ? "text-chili" : "text-espresso"}`}>
+            <p className={`mt-0.5 text-sm font-bold ${overdue ? "text-danger" : "text-teal"}`}>
               ရောက်ရမည့်အချိန် {formatClock(order.etaDeadline)} အတွင်း{overdue ? " · အချိန်ကျော်နေသည်" : ""}
             </p>
           </div>
-          <span className="shrink-0 rounded-full bg-espresso px-3 py-1.5 text-xs font-extrabold text-gold-pale ring-1 ring-gold/40">
+          <span className="shrink-0 rounded-full bg-teal px-3 py-1.5 text-xs font-extrabold text-primary-pale ring-1 ring-primary/40">
             {STATUS_LABELS[order.status]}
           </span>
         </div>
 
         <div className="mt-4 space-y-3 text-sm leading-relaxed">
-          <div className="rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-gold/20">
+          <div className="rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
             <p className="font-extrabold">၁။ ဆိုင်မှာ ယူရန်</p>
             <p className="mt-0.5 text-ink/75">{order.shopName}{shopWard ? ` · ${shopWard.name}` : ""}</p>
             <div className="mt-2 space-y-1">
@@ -265,24 +265,24 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
             </div>
           </div>
 
-          <div className="rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-gold/20">
+          <div className="rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
             <p className="font-extrabold">၂။ Customer ဆီ ပို့ရန်</p>
             <p className="mt-0.5 text-ink/75">{order.customerName} · {order.wardName}</p>
             <p className="text-ink/75">{order.address}{order.landmark ? ` (${order.landmark})` : ""}</p>
             {order.note && <p className="text-ink/75">မှတ်ချက်: {order.note}</p>}
             <a
               href={`tel:${order.phone}`} data-testid="rider-call-customer"
-              className="gold-grad mt-3 flex min-h-[50px] items-center justify-center rounded-full px-5 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]"
+              className="primary-grad mt-3 flex min-h-[50px] items-center justify-center rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]"
             >
               ဖုန်းခေါ်ရန် · {order.phone}
             </a>
           </div>
 
-          <div className={`rounded-2xl px-4 py-3 ring-1 ${collect > 0 ? "bg-chili-soft ring-chili/25" : "bg-fresh-soft ring-fresh/25"}`}>
+          <div className={`rounded-2xl px-4 py-3 ring-1 ${collect > 0 ? "bg-danger-soft ring-danger/25" : "bg-success-soft ring-success/25"}`}>
             {collect > 0 ? (
-              <p className="font-extrabold text-chili">ကောက်ရန် (COD) · {formatMMK(collect)}</p>
+              <p className="font-extrabold text-danger">ကောက်ရန် (COD) · {formatMMK(collect)}</p>
             ) : (
-              <p className="font-extrabold text-fresh">
+              <p className="font-extrabold text-success">
                 ကောက်စရာ မရှိပါ — {PAYMENT_LABELS[order.paymentMethod]} နဲ့ ကြိုချေထားပြီးသား (လက်ခံအတည်ပြုပုံစံ)
               </p>
             )}
@@ -294,7 +294,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
       </section>
 
       {(order.status === "accepted" || order.status === "preparing") && (
-        <p className="rounded-2xl bg-gold-soft px-4 py-3 text-sm font-semibold leading-relaxed text-espresso ring-1 ring-gold/30" role="status">
+        <p className="rounded-2xl bg-primary-soft px-4 py-3 text-sm font-semibold leading-relaxed text-teal ring-1 ring-primary/30" role="status">
           ဆိုင် ပြင်ဆင်နေဆဲပါ။ အသင့်ဖြစ်ပြီဆိုမှ “ယူပြီ” နှိပ်လို့ရပါမယ် — ဆိုင်ဆီ ကြိုသွားထားလို့ရပါတယ်။
         </p>
       )}
@@ -312,7 +312,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
           <button
             type="button" data-testid="rider-fail"
             onClick={() => { setError(""); setFailReason(""); setSheet("fail"); }}
-            className="min-h-[48px] w-full rounded-2xl bg-chili-soft font-bold text-chili ring-1 ring-chili/25 active:scale-[0.98]"
+            className="min-h-[48px] w-full rounded-2xl bg-danger-soft font-bold text-danger ring-1 ring-danger/25 active:scale-[0.98]"
           >
             ပို့လို့မရပါ
           </button>
@@ -335,11 +335,11 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
                 </Field>
               </>
             ) : (
-              <p className="rounded-2xl bg-fresh-soft px-4 py-3 font-semibold leading-relaxed text-fresh ring-1 ring-fresh/25">
+              <p className="rounded-2xl bg-success-soft px-4 py-3 font-semibold leading-relaxed text-success ring-1 ring-success/25">
                 {PAYMENT_LABELS[order.paymentMethod]} နဲ့ ကြိုချေထားပြီးသားမို့ ငွေကောက်စရာ မရှိပါ (၀ ကျပ်)။
               </p>
             )}
-            {error && <p role="alert" className="rounded-2xl bg-chili-soft px-4 py-3 font-medium text-chili">{error}</p>}
+            {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
             <PrimaryBtn testId="rider-deliver-confirm" onClick={doDeliver}>ပို့ဆောင်ပြီး အတည်ပြုမယ်</PrimaryBtn>
           </div>
         </Sheet>
@@ -360,9 +360,9 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
             <p className="text-sm leading-relaxed text-ink/65">
               မှတ်ပြီးရင် order က Admin ဆီ ပြန်ရောက်ပြီး Admin က တခြား rider ပေးတာ၊ ပြန်ပို့ခိုင်းတာ သို့မဟုတ် ပယ်တာ လုပ်ပါမယ်။
             </p>
-            {error && <p role="alert" className="rounded-2xl bg-chili-soft px-4 py-3 font-medium text-chili">{error}</p>}
+            {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
             <button type="button" data-testid="rider-fail-confirm" onClick={doFail}
-              className="min-h-[50px] w-full rounded-2xl bg-chili font-extrabold text-white shadow active:scale-[0.98]">
+              className="min-h-[50px] w-full rounded-2xl bg-danger font-extrabold text-white shadow active:scale-[0.98]">
               ပို့လို့မရကြောင်း မှတ်မယ်
             </button>
           </div>
@@ -395,7 +395,7 @@ export function AdminRiders({ state, setState, showToast }: {
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-extrabold">Rider များ ({state.riders.length})</h3>
         <button type="button" data-testid="admin-add-rider" onClick={() => setEditing("new")}
-          className="gold-grad min-h-[44px] rounded-full px-5 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.97]">
+          className="primary-grad min-h-[44px] rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.97]">
           + Rider ထည့်ရန်
         </button>
       </div>
@@ -414,13 +414,13 @@ export function AdminRiders({ state, setState, showToast }: {
               <div className="min-w-0">
                 <h4 className="font-extrabold leading-normal">
                   {rider.name}
-                  {rider.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>}
+                  {rider.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}
                 </h4>
                 <p className="mt-0.5 text-sm text-ink/60">
-                  <a href={`tel:${rider.phone}`} className="font-semibold text-espresso underline decoration-gold/60 underline-offset-2">{rider.phone}</a>
+                  <a href={`tel:${rider.phone}`} className="font-semibold text-teal underline decoration-primary/60 underline-offset-2">{rider.phone}</a>
                   {rider.vehicleNote ? ` · ${rider.vehicleNote}` : ""}
                 </p>
-                <p className={`mt-1 text-sm font-bold ${rider.isActive ? "text-fresh" : "text-ink/50"}`}>
+                <p className={`mt-1 text-sm font-bold ${rider.isActive ? "text-success" : "text-ink/50"}`}>
                   {rider.isActive ? "ပို့ဆောင်နေသည်" : "နားထားသည်"}
                 </p>
               </div>
@@ -451,13 +451,13 @@ export function AdminRiders({ state, setState, showToast }: {
             )}
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button type="button" data-testid={`admin-rider-edit-${rider.id}`} onClick={() => setEditing(rider)}
-                className="min-h-[44px] rounded-full bg-espresso-soft font-bold text-espresso ring-1 ring-gold/30 active:scale-[0.98]">ပြင်ရန်</button>
+                className="min-h-[44px] rounded-full bg-teal-soft font-bold text-teal ring-1 ring-primary/30 active:scale-[0.98]">ပြင်ရန်</button>
               <button type="button" data-testid={`admin-rider-delete-${rider.id}`}
                 onClick={() => {
                   if (active.length > 0) { showToast("ပို့နေဆဲ order ရှိနေလို့ ဒီ rider ကို ဖျက်လို့မရပါ"); return; }
                   setDeleteId(rider.id);
                 }}
-                className="min-h-[44px] rounded-full bg-chili-soft font-bold text-chili ring-1 ring-chili/20 active:scale-[0.98]">ဖျက်ရန်</button>
+                className="min-h-[44px] rounded-full bg-danger-soft font-bold text-danger ring-1 ring-danger/20 active:scale-[0.98]">ဖျက်ရန်</button>
             </div>
           </article>
         );
@@ -527,7 +527,7 @@ function RiderFormSheet({ initial, onClose, onSubmit }: {
           <span className="font-medium">{isActive ? "ပို့ဆောင်နေသည်" : "နားထားသည်"}</span>
           <Toggle label="Rider ပို့ဆောင်/နား" on={isActive} onChange={setIsActive} />
         </div>
-        {error && <p role="alert" className="rounded-2xl bg-chili-soft px-4 py-3 font-medium text-chili">{error}</p>}
+        {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
         <PrimaryBtn testId="rider-save" onClick={submit}>{initial ? "ပြင်ထားတာ သိမ်းရန်" : "Rider ထည့်ရန်"}</PrimaryBtn>
       </div>
     </Sheet>
@@ -622,15 +622,15 @@ export function Settlement({ state, setState, showToast }: {
         <h3 className="font-extrabold">ငွေရှင်းတမ်း — ပို့ဆောင်ပြီးတဲ့နေ့အလိုက်</h3>
         <div className="flex items-stretch gap-2">
           <button type="button" data-testid="settlement-prev" onClick={() => shiftDay(-1)} aria-label="အရင်နေ့"
-            className="min-h-[48px] w-12 shrink-0 rounded-2xl bg-espresso font-extrabold text-gold-pale active:scale-[0.97]">‹</button>
+            className="min-h-[48px] w-12 shrink-0 rounded-2xl bg-teal font-extrabold text-primary-pale active:scale-[0.97]">‹</button>
           <input data-testid="settlement-date" type="date" value={dateValue}
             onChange={(e) => e.target.value && setDateValue(e.target.value)}
             className={inputCls} aria-label="ငွေရှင်းတမ်း ရက်" />
           <button type="button" data-testid="settlement-next" onClick={() => shiftDay(1)} aria-label="နောက်နေ့"
-            className="min-h-[48px] w-12 shrink-0 rounded-2xl bg-espresso font-extrabold text-gold-pale active:scale-[0.97]">›</button>
+            className="min-h-[48px] w-12 shrink-0 rounded-2xl bg-teal font-extrabold text-primary-pale active:scale-[0.97]">›</button>
         </div>
         <button type="button" data-testid="settlement-today" onClick={() => setDateValue(localDateValue(Date.now()))}
-          className={`min-h-[44px] w-full rounded-full font-bold active:scale-[0.98] ${isToday ? "gold-grad text-espresso-deep shadow-gold ring-1 ring-gold/50" : "bg-espresso-soft text-espresso ring-1 ring-gold/30"}`}>
+          className={`min-h-[44px] w-full rounded-full font-bold active:scale-[0.98] ${isToday ? "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/50" : "bg-teal-soft text-teal ring-1 ring-primary/30"}`}>
           ဒီနေ့ ({localDateValue(Date.now())})
         </button>
         <p className="text-sm leading-relaxed text-ink/65">
@@ -642,26 +642,26 @@ export function Settlement({ state, setState, showToast }: {
       <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="Commission သတ်မှတ်ချက်">
         <h3 className="font-extrabold">ဆိုင် Commission %</h3>
         {state.settings.commissionPercent === null ? (
-          <p className="rounded-2xl bg-gold-soft px-4 py-3 text-sm font-semibold leading-relaxed text-espresso ring-1 ring-gold/30" data-testid="commission-unset">
+          <p className="rounded-2xl bg-primary-soft px-4 py-3 text-sm font-semibold leading-relaxed text-teal ring-1 ring-primary/30" data-testid="commission-unset">
             Commission မသတ်မှတ်ရသေးပါ — ငွေရှင်းတမ်းမှာ commission မတွက်ထားပါ။ သတ်မှတ်ချင်ရင် % ထည့်ပြီး သိမ်းပါ။
           </p>
         ) : (
           <p className="text-sm text-ink/65" data-testid="commission-set">
-            အခု သတ်မှတ်ထားတာ · <b className="text-espresso">{state.settings.commissionPercent}%</b> (အစားအစာ တန်ဖိုးပေါ်ပဲ တွက်ပါတယ်၊ ပို့ဆောင်ခ မပါပါ)
+            အခု သတ်မှတ်ထားတာ · <b className="text-teal">{state.settings.commissionPercent}%</b> (အစားအစာ တန်ဖိုးပေါ်ပဲ တွက်ပါတယ်၊ ပို့ဆောင်ခ မပါပါ)
           </p>
         )}
         <div className="flex gap-2">
           <input data-testid="commission-input" value={commissionInput} onChange={(e) => setCommissionInput(e.target.value)}
             className={inputCls} inputMode="decimal" type="number" min={0} max={100} placeholder="ဥပမာ 10" aria-label="Commission ရာခိုင်နှုန်း" />
           <button type="button" data-testid="commission-save" onClick={saveCommission}
-            className="gold-grad min-h-[48px] shrink-0 rounded-2xl px-6 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+            className="primary-grad min-h-[48px] shrink-0 rounded-2xl px-6 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
             သိမ်းရန်
           </button>
         </div>
         <p className="text-sm text-ink/55">အလွတ်ထားပြီး သိမ်းရင် “မသတ်မှတ်ရသေး” ပြန်ဖြစ်ပါမယ်။ 0 ထည့်ရင် 0% အဖြစ် ပြပါမယ်။</p>
       </section>
 
-      <section className="hero-dark rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(23,13,7,0.6)]" aria-label="စုစုပေါင်း">
+      <section className="hero-dark rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(7,46,44,0.6)]" aria-label="စုစုပေါင်း">
         <h3 className="font-extrabold">{dayLabel(dayTs)} · စုစုပေါင်း</h3>
         <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-3">
           {[
@@ -673,14 +673,14 @@ export function Settlement({ state, setState, showToast }: {
             ["Wave", formatMMK(report.totals.waveAmount), "settlement-total-wave"],
           ].map(([label, value, testId]) => (
             <div key={label} className="rounded-[12px] bg-white/10 px-2 py-3">
-              <p className="text-sm font-extrabold leading-normal text-gold-pale" data-testid={testId}>{value}</p>
+              <p className="text-sm font-extrabold leading-normal text-primary-pale" data-testid={testId}>{value}</p>
               <p className="mt-0.5 text-xs font-semibold text-white/65">{label}</p>
             </div>
           ))}
         </div>
         {report.totals.commission !== null && (
           <p className="mt-3 text-sm text-white/80">
-            Commission စုစုပေါင်း ({report.commissionPercent}%) · <b className="text-gold-pale">{formatMMK(report.totals.commission)}</b>
+            Commission စုစုပေါင်း ({report.commissionPercent}%) · <b className="text-primary-pale">{formatMMK(report.totals.commission)}</b>
           </p>
         )}
       </section>
@@ -722,11 +722,11 @@ export function Settlement({ state, setState, showToast }: {
 
       <div className="grid grid-cols-2 gap-2">
         <button type="button" data-testid="settlement-copy" onClick={copyText}
-          className="min-h-[48px] rounded-2xl bg-espresso font-extrabold text-gold-pale shadow active:scale-[0.98]">
+          className="min-h-[48px] rounded-2xl bg-teal font-extrabold text-primary-pale shadow active:scale-[0.98]">
           စာသား ကူးရန်
         </button>
         <button type="button" data-testid="settlement-csv" onClick={downloadCsv}
-          className="gold-grad min-h-[48px] rounded-2xl font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+          className="primary-grad min-h-[48px] rounded-2xl font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
           CSV ဒေါင်းလုဒ်
         </button>
       </div>

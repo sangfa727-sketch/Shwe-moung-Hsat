@@ -14,7 +14,7 @@ import { demoOrders, demoOrdersM3, demoRiders, seedState } from "./seed";
  * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
  */
 const KEY = "shwe-moung-hsat-m1-v1";
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
 export function migrateState(parsed: AppState): AppState {
@@ -40,6 +40,24 @@ export function migrateState(parsed: AppState): AppState {
     const existingIds = new Set(parsed.orders.map((o) => o.id));
     const additions = demoOrdersM3().filter((o) => !existingIds.has(o.id));
     if (additions.length) parsed.orders = [...additions, ...parsed.orders];
+  }
+  // Section 1 migration (shop owner): every new shop/item/order field is
+  // optional, so existing data needs no reshaping — only seed each shop's
+  // ordered menuCategories from the categories its items already use, so
+  // owner reordering has a stable list to work on. Nothing is removed.
+  if (version < 4) {
+    for (const shop of parsed.shops) {
+      if (!Array.isArray(shop.menuCategories)) {
+        const cats: string[] = [];
+        for (const i of parsed.items) {
+          if (i.shopId !== shop.id) continue;
+          const c = (i.category || "အခြား").trim();
+          if (c && !cats.includes(c)) cats.push(c);
+        }
+        shop.menuCategories = cats;
+      }
+      if (!Array.isArray(shop.closedDays)) shop.closedDays = [];
+    }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
   // Defensive defaults for partially-shaped stored data.

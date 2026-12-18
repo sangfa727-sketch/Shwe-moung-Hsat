@@ -1,7 +1,10 @@
 import type {
   Cart, MenuItem, Order, OrderStatus, PaymentMethod, Shop, Ward,
 } from "./types";
-import { addToCart, cartTotals, clearCart, etaMinutes, uid } from "./logic";
+import {
+  addToCart, cartTotals, clearCart, etaMinutes, isShopOpenNow, uid,
+  unitPriceWithOption,
+} from "./logic";
 
 /* ------------------------- Phone validation ------------------------- */
 
@@ -34,7 +37,7 @@ export interface CheckoutInput {
 
 export type CreateOrderResult =
   | { ok: true; order: Order }
-  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-phone" | "missing-name" | "missing-address" };
+  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" };
 
 export function orderCode(now: number, seq: number): string {
   const d = new Date(now);
@@ -58,7 +61,7 @@ export function createOrder(args: {
   if (!input.customerName.trim()) return { ok: false, reason: "missing-name" };
   if (!isValidMyanmarPhone(input.phone)) return { ok: false, reason: "invalid-phone" };
   if (!input.address.trim()) return { ok: false, reason: "missing-address" };
-  if (!shop.isOpen) return { ok: false, reason: "shop-closed" };
+  if (!isShopOpenNow(shop, now)) return { ok: false, reason: "shop-closed" };
 
   const orderItems = [];
   for (const line of cart.lines) {
@@ -68,12 +71,15 @@ export function createOrder(args: {
       itemId: item.id,
       name: item.name,
       option: line.option,
-      unitPrice: item.price,
+      unitPrice: unitPriceWithOption(item, line.option),
       qty: line.qty,
     });
   }
 
   const totals = cartTotals(cart, items, shop, ward);
+  if (shop.minOrder && shop.minOrder > 0 && totals.subtotal < shop.minOrder) {
+    return { ok: false, reason: "below-minimum" };
+  }
   const eta = etaMinutes(shop, ward);
   const timeout = Math.max(1, Math.round(args.acceptTimeoutMinutes) || 10);
 
@@ -228,7 +234,7 @@ export function reorderToCart(
   items: MenuItem[],
 ): ReorderResult {
   const shop = shops.find((s) => s.id === order.shopId);
-  if (!shop || !shop.isOpen) {
+  if (!shop || !isShopOpenNow(shop)) {
     return { ok: false, reason: "shop-closed", cart, added: 0, skipped: order.items.map((i) => i.name) };
   }
   if (cart.shopId && cart.shopId !== shop.id && cart.lines.length > 0) {
