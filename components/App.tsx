@@ -1,14 +1,19 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { AppState, MenuItem, Shop, Ward } from "@/lib/types";
+import type { AppState, MenuItem, Order, Shop, Ward } from "@/lib/types";
 import {
   addToCart, cartTotals, clearCart, deleteItem, deleteWard, etaMinutes,
   formatMMK, lineKey, setLineQty, uid, upsertItem, upsertShop, upsertWard,
 } from "@/lib/logic";
 import { loadState, resetState, saveState } from "@/lib/store";
+import {
+  applyAutoCancel, isActiveOrder, reorderToCart, replaceOrder, transitionOrder,
+  type OrderAction,
+} from "@/lib/order-logic";
+import { AdminOrders, Checkout, CustomerOrders, OwnerOrders } from "./Orders";
 import { Chip, ConfirmDialog, EmptyState, Field, LogoMark, PrimaryBtn, Sheet, Stepper, Toggle, artClass, inputCls } from "./ui";
 
-type View = "home" | "cart" | "owner" | "admin";
+type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin";
 
 const SHOP_CATEGORIES = ["မြန်မာစာ", "ရှမ်းစာ", "အကင်", "လက်ဖက်ရည်ဆိုင်", "အချိုပွဲ", "အခြား"];
 
@@ -16,11 +21,29 @@ export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [view, setView] = useState<View>("home");
   const [shopDetailId, setShopDetailId] = useState<string | null>(null);
+  const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => { setState(loadState()); }, []);
   useEffect(() => { if (state) saveState(state); }, [state]);
+
+  // Auto-cancel pending orders the shop did not accept in time.
+  useEffect(() => {
+    const tick = () => {
+      setState((st) => {
+        if (!st) return st;
+        const { orders, timedOut } = applyAutoCancel(st.orders);
+        if (timedOut.length === 0) return st;
+        showToast(`Order ${timedOut[0].code} ကို ဆိုင်လက်မခံလို့ ပယ်လိုက်ပါပြီ`);
+        return { ...st, orders };
+      });
+    };
+    tick();
+    const t = setInterval(tick, 15000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -39,6 +62,40 @@ export default function App() {
   const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0];
   const cartShop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, cartShop, selectedWard);
+  const pendingCount = state.orders.filter((o) => o.status === "pending").length;
+  const activeOrderCount = state.orders.filter(isActiveOrder).length;
+
+  function handleOrderAction(order: Order, action: OrderAction, reason?: string) {
+    const result = transitionOrder(order, action, Date.now(), reason);
+    if (!result.ok) { showToast("ဒီအခြေအနေမှာ ဒီလုပ်ဆောင်ချက် လုပ်လို့မရပါ"); return; }
+    setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, result.order) } : st));
+    showToast(
+      action === "accept" ? `Order ${order.code} ကို လက်ခံပြီးပါပြီ`
+      : action === "reject" ? `Order ${order.code} ကို ငြင်းပြီးပါပြီ`
+      : action === "preparing" ? "ပြင်ဆင်နေပြီလို့ မှတ်ပြီးပါပြီ"
+      : action === "ready" ? "အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ"
+      : `Order ${order.code} ကို ပယ်ပြီးပါပြီ`,
+    );
+  }
+
+  function handleReorder(order: Order) {
+    const result = reorderToCart(order, state!.cart, state!.shops, state!.items);
+    if (!result.ok) {
+      showToast(
+        result.reason === "other-shop" ? "ခြင်းထဲမှာ တခြားဆိုင်က ပစ္စည်း ရှိနေပါတယ် — အရင် ရှင်းပေးပါ"
+        : result.reason === "shop-closed" ? "ဆိုင် ပိတ်ထားလို့ ပြန်မှာလို့မရပါ"
+        : "ပြန်မှာစရာ ပစ္စည်း မရှိတော့ပါ",
+      );
+      return;
+    }
+    setState((st) => (st ? { ...st, cart: result.cart } : st));
+    setView("cart");
+    showToast(
+      result.skipped.length
+        ? `ခြင်းထဲ ထည့်ပြီးပါပြီ · ကုန်နေလို့ ကျန်ခဲ့တာ: ${result.skipped.join(", ")}`
+        : "ခြင်းထဲ ထည့်ပြီးပါပြီ",
+    );
+  }
 
   return (
     <div className="mx-auto min-h-dvh max-w-2xl pb-32">
@@ -53,7 +110,7 @@ export default function App() {
                 <p className="mt-1 text-sm text-white/75">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
-            <span className="gold-grad hidden shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold text-espresso-deep shadow-gold sm:block">Milestone 1</span>
+            <span className="gold-grad hidden shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold text-espresso-deep shadow-gold sm:block">Milestone 2</span>
           </div>
         </div>
         <div className="gold-rule h-[2px] w-full opacity-70" aria-hidden />
@@ -70,9 +127,28 @@ export default function App() {
         )}
         {view === "cart" && (
           <CartView state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
+            onBrowse={() => { setView("home"); setShopDetailId(null); }}
+            onCheckout={() => setView("checkout")} />
+        )}
+        {view === "checkout" && (
+          <Checkout state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
+            onBack={() => setView(state.cart.lines.length ? "cart" : "home")}
+            onDone={(order) => {
+              setState((st) => (st ? { ...st, orders: [order, ...st.orders], cart: clearCart() } : st));
+              setFocusOrderId(order.id);
+              setView("orders");
+              showToast(`Order ${order.code} တင်ပြီးပါပြီ`);
+            }} />
+        )}
+        {view === "orders" && (
+          <CustomerOrders state={state} focusOrderId={focusOrderId}
+            onCancel={(order) => handleOrderAction(order, "cancel", "Customer က ပယ်လိုက်ပါတယ်")}
+            onReorder={handleReorder}
             onBrowse={() => { setView("home"); setShopDetailId(null); }} />
         )}
-        {view === "owner" && <Owner state={state} setState={setState} showToast={showToast} />}
+        {view === "owner" && (
+          <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction} />
+        )}
         {view === "admin" && <Admin state={state} setState={setState} showToast={showToast} />}
       </main>
 
@@ -88,20 +164,28 @@ export default function App() {
       )}
 
       <nav className="glass-dark fixed inset-x-0 bottom-0 z-40 border-t border-gold/25" aria-label="အဓိက မီနူး">
-        <div className="mx-auto grid max-w-2xl grid-cols-4 pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto grid max-w-2xl grid-cols-5 pb-[env(safe-area-inset-bottom)]">
           {([
-            ["home", "ဆိုင်များ", "⌂"],
-            ["cart", `ခြင်း${totals.itemCount ? ` (${totals.itemCount})` : ""}`, "▦"],
-            ["owner", "ဆိုင်ရှင်", "✎"],
-            ["admin", "စီမံခန့်ခွဲ", "⚙"],
-          ] as [View, string, string][]).map(([v, label, icon]) => (
+            ["home", "ဆိုင်များ", "⌂", 0],
+            ["cart", "ခြင်း", "▦", totals.itemCount],
+            ["orders", "Order", "☰", activeOrderCount],
+            ["owner", "ဆိုင်ရှင်", "✎", pendingCount],
+            ["admin", "စီမံခန့်ခွဲ", "⚙", pendingCount],
+          ] as [View, string, string, number][]).map(([v, label, icon, badge]) => (
             <button
               key={v} type="button" data-testid={`nav-${v}`}
               onClick={() => { setView(v); if (v !== "home") setShopDetailId(null); }}
               aria-current={view === v ? "page" : undefined}
-              className={`flex min-h-[66px] flex-col items-center justify-center gap-1 text-sm font-semibold transition ${view === v ? "text-gold-pale" : "text-white/50"}`}
+              className={`relative flex min-h-[66px] flex-col items-center justify-center gap-1 text-[13px] font-semibold transition ${view === v || (v === "cart" && view === "checkout") ? "text-gold-pale" : "text-white/50"}`}
             >
-              <span className={`flex h-8 w-14 items-center justify-center rounded-full text-lg leading-none transition ${view === v ? "gold-grad text-espresso-deep shadow-gold" : ""}`} aria-hidden>{icon}</span>
+              <span className={`relative flex h-8 w-12 items-center justify-center rounded-full text-lg leading-none transition ${view === v || (v === "cart" && view === "checkout") ? "gold-grad text-espresso-deep shadow-gold" : ""}`} aria-hidden>
+                {icon}
+                {badge > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-chili px-1 text-[11px] font-extrabold text-white shadow" data-testid={`nav-badge-${v}`}>
+                    {badge}
+                  </span>
+                )}
+              </span>
               {label}
             </button>
           ))}
@@ -375,9 +459,9 @@ function OptionSheet({ item, onClose, onAdd }: { item: MenuItem; onClose: () => 
 
 /* ------------------------------- Cart ------------------------------- */
 
-function CartView({ state, setState, selectedWard, showToast, onBrowse }: {
+function CartView({ state, setState, selectedWard, showToast, onBrowse, onCheckout }: {
   state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>;
-  selectedWard: Ward; showToast: (m: string) => void; onBrowse: () => void;
+  selectedWard: Ward; showToast: (m: string) => void; onBrowse: () => void; onCheckout: () => void;
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
@@ -452,9 +536,14 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse }: {
         )}
       </section>
 
-      <p className="rounded-2xl bg-gold-soft/80 px-4 py-3 text-sm leading-relaxed text-ink/80 ring-1 ring-gold/30">
-        Order တင်သည့်စနစ်က နောက်အဆင့် (Milestone 2) မှာ ပါလာမှာပါ။ အခုအဆင့်မှာ menu ကြည့်တာ၊ ခြင်းထည့်တာနဲ့ စုစုပေါင်း တွက်တာကို စမ်းလို့ရပါတယ်။
-      </p>
+      {shop && !shop.isOpen && (
+        <p role="alert" className="rounded-2xl bg-chili-soft px-4 py-3 font-semibold text-chili ring-1 ring-chili/20">
+          ဆိုင် ပိတ်သွားပါပြီ — order တင်လို့မရပါ။
+        </p>
+      )}
+      <PrimaryBtn testId="cart-checkout" disabled={!shop?.isOpen} onClick={onCheckout}>
+        Order တင်ရန် · {formatMMK(totals.total)}
+      </PrimaryBtn>
 
       {confirmClear && (
         <ConfirmDialog title="ခြင်းရှင်းမလား?" body="ခြင်းထဲက ပစ္စည်းအားလုံး ပျောက်သွားပါမယ်။" confirmLabel="ရှင်းမယ်"
@@ -476,9 +565,11 @@ function Row({ label, value, bold, testId }: { label: string; value: string; bol
 
 /* ------------------------------ Owner ------------------------------ */
 
-function Owner({ state, setState, showToast }: {
+function Owner({ state, setState, showToast, onOrderAction }: {
   state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>; showToast: (m: string) => void;
+  onOrderAction: (order: Order, action: OrderAction, reason?: string) => void;
 }) {
+  const [tab, setTab] = useState<"orders" | "menu">("menu");
   const [shopId, setShopId] = useState(state.shops[0]?.id ?? "");
   const [creatingShop, setCreatingShop] = useState(state.shops.length === 0);
   const [editingItem, setEditingItem] = useState<MenuItem | "new" | null>(null);
@@ -491,8 +582,21 @@ function Owner({ state, setState, showToast }: {
       <div>
         <h2 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight"><span className="gold-grad h-7 w-1.5 rounded-full" aria-hidden />ဆိုင်ရှင် အပိုင်း</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink/65">
-          ကိုယ့်ဆိုင်ရဲ့ menu ကို ကိုယ်တိုင်တင်ပြီး ပြင်လို့ရပါတယ်။ ပြင်လိုက်တာနဲ့ customer ဘက်မှာ ချက်ချင်းပေါ်ပါတယ်။
+          Order လက်ခံတာ၊ ပြင်ဆင်တာနဲ့ ကိုယ့်ဆိုင်ရဲ့ menu တင်/ပြင်တာကို ဒီကနေ လုပ်လို့ရပါတယ်။
         </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1 rounded-full bg-espresso p-1 shadow-lg" role="tablist" aria-label="ဆိုင်ရှင် အပိုင်း ရွေးရန်">
+        {([
+          ["orders", `Order များ${shop ? ` (${state.orders.filter((o) => o.shopId === shop.id && o.status === "pending").length} စောင့်)` : ""}`],
+          ["menu", "ဆိုင် နှင့် Menu"],
+        ] as ["orders" | "menu", string][]).map(([value, label]) => (
+          <button key={value} type="button" role="tab" aria-selected={tab === value} data-testid={`owner-tab-${value}`}
+            onClick={() => setTab(value)}
+            className={`min-h-[48px] rounded-full px-3 font-extrabold transition active:scale-[0.98] ${tab === value ? "gold-grad text-espresso-deep shadow-gold" : "text-white/60"}`}>
+            {label}
+          </button>
+        ))}
       </div>
 
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="ဆိုင်ရွေးရန်">
@@ -505,7 +609,14 @@ function Owner({ state, setState, showToast }: {
         <Chip testId="owner-new-shop" active={creatingShop} onClick={() => setCreatingShop(true)}>+ ဆိုင်အသစ်</Chip>
       </div>
 
-      {creatingShop ? (
+      {tab === "orders" && !creatingShop && shop && (
+        <OwnerOrders state={state} shop={shop} onAction={onOrderAction} />
+      )}
+      {tab === "orders" && (creatingShop || !shop) && (
+        <EmptyState title="ဆိုင် အရင် ရွေးပါ" body="Order ကြည့်ဖို့ အပေါ်က ဆိုင်တစ်ခုကို ရွေးပေးပါ။" />
+      )}
+
+      {tab === "menu" && (creatingShop ? (
         <ShopForm state={state} initial={null} submitLabel="ဆိုင်အသစ် ဖွင့်ရန်"
           onSubmit={(s) => {
             setState((st) => (st ? { ...st, shops: upsertShop(st.shops, s) } : st));
@@ -565,7 +676,7 @@ function Owner({ state, setState, showToast }: {
         </>
       ) : (
         <EmptyState title="ဆိုင် မရှိသေးပါ" body="“ဆိုင်အသစ်” ကို နှိပ်ပြီး ဆိုင်ဖွင့်လိုက်ပါ။" />
-      )}
+      ))}
 
       {editingItem && shop && (
         <ItemFormSheet shop={shop} initial={editingItem === "new" ? null : editingItem}
@@ -755,6 +866,7 @@ function Admin({ state, setState, showToast }: {
   const [cityName, setCityName] = useState(state.cityName);
   const [editingWard, setEditingWard] = useState<Ward | "new" | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [tab, setTab] = useState<"orders" | "settings">("orders");
 
   function tryDeleteWard(ward: Ward) {
     const result = deleteWard(state, ward.id);
@@ -777,9 +889,25 @@ function Admin({ state, setState, showToast }: {
       <div>
         <h2 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight"><span className="gold-grad h-7 w-1.5 rounded-full" aria-hidden />စီမံခန့်ခွဲမှု</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink/65">
-          မြို့နာမည်၊ ရပ်ကွက်၊ ပို့ဆောင်ခနဲ့ ပို့ဆောင်ချိန်ကို ဒီကနေ သတ်မှတ်လို့ရပါတယ်။
+          Order အားလုံးကို စောင့်ကြည့်တာနဲ့ မြို့/ရပ်ကွက် သတ်မှတ်တာကို ဒီကနေ လုပ်လို့ရပါတယ်။
         </p>
       </div>
+
+      <div className="grid grid-cols-2 gap-1 rounded-full bg-espresso p-1 shadow-lg" role="tablist" aria-label="စီမံခန့်ခွဲမှု ရွေးရန်">
+        {([
+          ["orders", "Order စောင့်ကြည့်"],
+          ["settings", "မြို့/ရပ်ကွက်"],
+        ] as ["orders" | "settings", string][]).map(([value, label]) => (
+          <button key={value} type="button" role="tab" aria-selected={tab === value} data-testid={`admin-tab-${value}`}
+            onClick={() => setTab(value)}
+            className={`min-h-[48px] rounded-full px-3 font-extrabold transition active:scale-[0.98] ${tab === value ? "gold-grad text-espresso-deep shadow-gold" : "text-white/60"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "orders" && <AdminOrders state={state} setState={setState} showToast={showToast} />}
+      {tab === "settings" && (<>
 
       <section className="space-y-4 card-premium rounded-[28px] p-5" aria-label="မြို့နာမည်">
         <Field label="မြို့နာမည်">
@@ -836,6 +964,8 @@ function Admin({ state, setState, showToast }: {
         </button>
       </section>
 
+      </>)}
+
       {editingWard && (
         <WardFormSheet initial={editingWard === "new" ? null : editingWard}
           onClose={() => setEditingWard(null)}
@@ -848,7 +978,7 @@ function Admin({ state, setState, showToast }: {
 
       {confirmReset && (
         <ConfirmDialog title="နမူနာအတိုင်း ပြန်စမလား?"
-          body="ထည့်ထားတဲ့ ဆိုင်၊ menu၊ ရပ်ကွက်တွေနဲ့ ခြင်းထဲက ပစ္စည်းတွေ ပျောက်ပြီး နမူနာအချက်အလက် ပြန်ပေါ်လာပါမယ်။"
+          body="ထည့်ထားတဲ့ ဆိုင်၊ menu၊ ရပ်ကွက်၊ order တွေနဲ့ ခြင်းထဲက ပစ္စည်းတွေ ပျောက်ပြီး နမူနာအချက်အလက် ပြန်ပေါ်လာပါမယ်။"
           confirmLabel="ပြန်စမယ်"
           onCancel={() => setConfirmReset(false)}
           onConfirm={() => { setConfirmReset(false); setState(resetState()); setCityName("မိုင်းဆတ်"); showToast("နမူနာအတိုင်း ပြန်စပြီးပါပြီ"); }} />

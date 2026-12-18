@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+import { addToCart, clearCart } from "../logic";
+import {
+  applyAutoCancel, canTransition, createOrder, filterOrders, isOverdue,
+  isValidMyanmarPhone, normalizePhone, reorderToCart, transitionOrder,
+} from "../order-logic";
+import { seedState } from "../seed";
+
+const seed = seedState();
+const shop = seed.shops[0]; // ရွှေတောင်, prep 15, open
+const ward = seed.wards[0]; // fee 1000, 20 min
+const chicken = seed.items.find((i) => i.id === "item-rice-chicken")!;
+const pork = seed.items.find((i) => i.id === "item-pork")!;
+const salad = seed.items.find((i) => i.id === "item-salad")!; // sold out
+const NOW = new Date("2026-12-19T10:00:00").getTime();
+
+function cartWithChicken() {
+  let cart = addToCart(clearCart(), shop, chicken, 2, "အစပ်များ").cart;
+  cart = addToCart(cart, shop, pork, 1).cart;
+  return cart;
+}
+
+function makeOrder(overrides: Partial<Parameters<typeof createOrder>[0]> = {}) {
+  return createOrder({
+    cart: cartWithChicken(),
+    items: seed.items,
+    shop,
+    ward,
+    input: {
+      customerName: "မောင်မောင်",
+      phone: "09 123 456 789",
+      address: "လမ်းမ၊ အိမ်နံပါတ် ၁၂",
+      landmark: "ဈေးအနီး",
+      note: "",
+      paymentMethod: "cod",
+    },
+    acceptTimeoutMinutes: 10,
+    existingOrderCount: 2,
+    now: NOW,
+    ...overrides,
+  });
+}
+
+describe("phone", () => {
+  it("normalises +95, spaces and Burmese digits", () => {
+    expect(normalizePhone("+95 9 123 456 789")).toBe("09123456789");
+    expect(normalizePhone("၀၉၁၂၃၄၅၆၇၈၉")).toBe("09123456789");
+    expect(isValidMyanmarPhone("09123456789")).toBe(true);
+    expect(isValidMyanmarPhone("08123456789")).toBe(false);
+    expect(isValidMyanmarPhone("09123")).toBe(false);
+    expect(isValidMyanmarPhone("")).toBe(false);
+  });
+});
+
+describe("createOrder", () => {
+  it("snapshots items, totals, fee, ETA deadline and accept deadline", () => {
+    const r = makeOrder();
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const o = r.order;
+    expect(o.code).toBe("SMH-20261219-003");
+    expect(o.status).toBe("pending");
+    expect(o.items).toHaveLength(2);
+    expect(o.items[0]).toMatchObject({ name: chicken.name, option: "အစပ်များ", unitPrice: 4500, qty: 2 });
+    expect(o.subtotal).toBe(4500 * 2 + 5000);
+    expect(o.deliveryFee).toBe(1000);
+    expect(o.total).toBe(15000);
+    expect(o.etaMinutes).toBe(35); // prep 15 + ward 20
+    expect(o.etaDeadline).toBe(NOW + 35 * 60_000);
+    expect(o.acceptDeadline).toBe(NOW + 10 * 60_000);
+    expect(o.phone).toBe("09123456789");
+    // Snapshot does not change when the menu price later changes.
+    chicken.price = 9999;
+    expect(o.items[0].unitPrice).toBe(4500);
+    chicken.price = 4500;
+  });
+
+  it("rejects empty cart, bad phone, missing name/address, sold-out line", () => {
+    expect(makeOrder({ cart: clearCart() })).toMatchObject({ ok: false, reason: "empty-cart" });
+    const bad = makeOrder();
+    expect(bad.ok).toBe(true);
+    expect(
+      makeOrder({ input: { customerName: "x", phone: "123", address: "y", landmark: "", note: "", paymentMethod: "cod" } }),
+    ).toMatchObject({ ok: false, reason: "invalid-phone" });
+    expect(
+      makeOrder({ input: { customerName: " ", phone: "09123456789", address: "y", landmark: "", note: "", paymentMethod: "cod" } }),
+    ).toMatchObject({ ok: false, reason: "missing-name" });
+    expect(
+      makeOrder({ input: { customerName: "x", phone: "09123456789", address: " ", landmark: "", note: "", paymentMethod: "cod" } }),
+    ).toMatchObject({ ok: false, reason: "missing-address" });
+    const soldOutCart = { shopId: shop.id, lines: [{ itemId: salad.id, qty: 1 }] };
+    expect(makeOrder({ cart: soldOutCart })).toMatchObject({ ok: false, reason: "sold-out" });
+  });
+});
+
+describe("transitions", () => {
+  it("walks pending -> accepted -> preparing -> ready with history", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    let o = r.order;
+    for (const action of ["accept", "preparing", "ready"] as const) {
+      const t = transitionOrder(o, action, NOW + 60_000);
+      expect(t.ok).toBe(true);
+      o = t.order;
+    }
+    expect(o.status).toBe("ready");
+    expect(o.history.map((h) => h.status)).toEqual(["pending", "accepted", "preparing", "ready"]);
+  });
+
+  it("rejects invalid transitions and customer cancel after acceptance", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    expect(canTransition(r.order, "ready")).toBe(false);
+    expect(transitionOrder(r.order, "preparing", NOW).ok).toBe(false);
+    const accepted = transitionOrder(r.order, "accept", NOW).order;
+    expect(canTransition(accepted, "cancel")).toBe(false);
+    expect(canTransition(accepted, "reject")).toBe(false);
+    const cancelled = transitionOrder(r.order, "cancel", NOW, "မလိုတော့ပါ");
+    expect(cancelled.ok).toBe(true);
+    expect(cancelled.order.endReason).toBe("မလိုတော့ပါ");
+    expect(transitionOrder(cancelled.order, "accept", NOW).ok).toBe(false);
+  });
+
+  it("reject keeps the reason", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    const t = transitionOrder(r.order, "reject", NOW, "ပစ္စည်းကုန်နေပါတယ်");
+    expect(t.order.status).toBe("rejected");
+    expect(t.order.endReason).toBe("ပစ္စည်းကုန်နေပါတယ်");
+  });
+});
+
+describe("auto-cancel and overdue", () => {
+  it("cancels pending orders past the accept deadline only", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    const before = applyAutoCancel([r.order], NOW + 9 * 60_000);
+    expect(before.timedOut).toHaveLength(0);
+    expect(before.orders[0].status).toBe("pending");
+    const after = applyAutoCancel([r.order], NOW + 11 * 60_000);
+    expect(after.timedOut).toHaveLength(1);
+    expect(after.orders[0].status).toBe("cancelled");
+    expect(after.orders[0].endReason).toContain("အလိုအလျောက်");
+    const accepted = transitionOrder(r.order, "accept", NOW).order;
+    expect(applyAutoCancel([accepted], NOW + 60 * 60_000).timedOut).toHaveLength(0);
+  });
+
+  it("overdue only while active and past ETA", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    expect(isOverdue(r.order, NOW + 34 * 60_000)).toBe(false);
+    expect(isOverdue(r.order, NOW + 36 * 60_000)).toBe(true);
+    const ready = transitionOrder(transitionOrder(r.order, "accept", NOW).order, "ready", NOW).order;
+    expect(isOverdue(ready, NOW + 90 * 60_000)).toBe(false);
+  });
+});
+
+describe("reorder", () => {
+  it("re-adds available items and skips sold-out ones by name", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    const order = {
+      ...r.order,
+      items: [...r.order.items, { itemId: salad.id, name: salad.name, unitPrice: salad.price, qty: 1 }],
+    };
+    const res = reorderToCart(order, clearCart(), seed.shops, seed.items);
+    expect(res.ok).toBe(true);
+    expect(res.added).toBe(3);
+    expect(res.skipped).toEqual([salad.name]);
+    expect(res.cart.shopId).toBe(shop.id);
+  });
+
+  it("blocks reorder into another shop's cart and closed shops", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    const otherShop = seed.shops[1];
+    const otherItem = seed.items.find((i) => i.shopId === otherShop.id && i.isAvailable)!;
+    const cart = addToCart(clearCart(), otherShop, otherItem, 1).cart;
+    expect(reorderToCart(r.order, cart, seed.shops, seed.items)).toMatchObject({ ok: false, reason: "other-shop" });
+    const closedShops = seed.shops.map((s) => (s.id === shop.id ? { ...s, isOpen: false } : s));
+    expect(reorderToCart(r.order, clearCart(), closedShops, seed.items)).toMatchObject({ ok: false, reason: "shop-closed" });
+  });
+});
+
+describe("filterOrders", () => {
+  it("filters by status, ward, shop, overdue and search", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    const orders = [r.order, ...seed.orders];
+    expect(filterOrders(orders, { status: "pending" }, NOW).every((o) => o.status === "pending")).toBe(true);
+    expect(filterOrders(orders, { wardId: "ward-2" }, NOW).every((o) => o.wardId === "ward-2")).toBe(true);
+    expect(filterOrders(orders, { shopId: shop.id }, NOW).every((o) => o.shopId === shop.id)).toBe(true);
+    expect(filterOrders(orders, { query: r.order.code }, NOW)).toHaveLength(1);
+    expect(filterOrders(orders, { query: "09123456789" }, NOW).length).toBeGreaterThanOrEqual(1);
+    expect(filterOrders(orders, { status: "overdue" }, NOW + 90 * 60_000).length).toBeGreaterThanOrEqual(1);
+    expect(filterOrders([r.order], { status: "overdue" }, NOW)).toHaveLength(0);
+  });
+
+  it("seed has labelled demo orders in pending and preparing", () => {
+    expect(seed.orders).toHaveLength(2);
+    expect(seed.orders.every((o) => o.isDemo)).toBe(true);
+    expect(seed.orders.map((o) => o.status).sort()).toEqual(["pending", "preparing"]);
+    expect(seed.settings.acceptTimeoutMinutes).toBe(10);
+  });
+});
