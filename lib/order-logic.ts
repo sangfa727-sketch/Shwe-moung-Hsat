@@ -1,0 +1,287 @@
+import type {
+  Cart, MenuItem, Order, OrderStatus, PaymentMethod, Shop, Ward,
+} from "./types";
+import { addToCart, cartTotals, clearCart, etaMinutes, uid } from "./logic";
+
+/* ------------------------- Phone validation ------------------------- */
+
+const BURMESE_DIGITS = "၀၁၂၃၄၅၆၇၈၉";
+
+/** Normalise a Myanmar phone number: Burmese digits, spaces, +95 prefix. */
+export function normalizePhone(raw: string): string {
+  let s = raw.replace(/[၀-၉]/g, (d) => String(BURMESE_DIGITS.indexOf(d)));
+  s = s.replace(/[\s\-()]/g, "");
+  if (s.startsWith("+95")) s = "0" + s.slice(3);
+  else if (s.startsWith("95") && s.length >= 11) s = "0" + s.slice(2);
+  return s;
+}
+
+/** Myanmar mobile numbers: 09 followed by 7–9 digits. */
+export function isValidMyanmarPhone(raw: string): boolean {
+  return /^09\d{7,9}$/.test(normalizePhone(raw));
+}
+
+/* --------------------------- Order creation -------------------------- */
+
+export interface CheckoutInput {
+  customerName: string;
+  phone: string;
+  address: string;
+  landmark: string;
+  note: string;
+  paymentMethod: PaymentMethod;
+}
+
+export type CreateOrderResult =
+  | { ok: true; order: Order }
+  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-phone" | "missing-name" | "missing-address" };
+
+export function orderCode(now: number, seq: number): string {
+  const d = new Date(now);
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  return `SMH-${ymd}-${String(seq).padStart(3, "0")}`;
+}
+
+export function createOrder(args: {
+  cart: Cart;
+  items: MenuItem[];
+  shop: Shop | undefined;
+  ward: Ward | undefined;
+  input: CheckoutInput;
+  acceptTimeoutMinutes: number;
+  existingOrderCount: number;
+  now?: number;
+}): CreateOrderResult {
+  const now = args.now ?? Date.now();
+  const { cart, items, shop, ward, input } = args;
+  if (!shop || cart.lines.length === 0 || !ward) return { ok: false, reason: "empty-cart" };
+  if (!input.customerName.trim()) return { ok: false, reason: "missing-name" };
+  if (!isValidMyanmarPhone(input.phone)) return { ok: false, reason: "invalid-phone" };
+  if (!input.address.trim()) return { ok: false, reason: "missing-address" };
+  if (!shop.isOpen) return { ok: false, reason: "shop-closed" };
+
+  const orderItems = [];
+  for (const line of cart.lines) {
+    const item = items.find((i) => i.id === line.itemId);
+    if (!item || !item.isAvailable) return { ok: false, reason: "sold-out" };
+    orderItems.push({
+      itemId: item.id,
+      name: item.name,
+      option: line.option,
+      unitPrice: item.price,
+      qty: line.qty,
+    });
+  }
+
+  const totals = cartTotals(cart, items, shop, ward);
+  const eta = etaMinutes(shop, ward);
+  const timeout = Math.max(1, Math.round(args.acceptTimeoutMinutes) || 10);
+
+  const order: Order = {
+    id: uid("order"),
+    code: orderCode(now, args.existingOrderCount + 1),
+    shopId: shop.id,
+    shopName: shop.name,
+    customerName: input.customerName.trim(),
+    phone: normalizePhone(input.phone),
+    wardId: ward.id,
+    wardName: ward.name,
+    address: input.address.trim(),
+    landmark: input.landmark.trim(),
+    note: input.note.trim(),
+    paymentMethod: input.paymentMethod,
+    items: orderItems,
+    subtotal: totals.subtotal,
+    deliveryFee: totals.deliveryFee,
+    total: totals.total,
+    etaMinutes: eta,
+    placedAt: now,
+    etaDeadline: now + eta * 60_000,
+    acceptDeadline: now + timeout * 60_000,
+    status: "pending",
+    history: [{ status: "pending", at: now }],
+  };
+  return { ok: true, order };
+}
+
+/* ------------------------- Status transitions ------------------------ */
+
+export type OrderAction = "accept" | "reject" | "preparing" | "ready" | "cancel";
+
+const TRANSITIONS: Record<OrderAction, { from: OrderStatus[]; to: OrderStatus }> = {
+  accept: { from: ["pending"], to: "accepted" },
+  reject: { from: ["pending"], to: "rejected" },
+  preparing: { from: ["accepted"], to: "preparing" },
+  ready: { from: ["accepted", "preparing"], to: "ready" },
+  cancel: { from: ["pending"], to: "cancelled" }, // customer cancel only while pending
+};
+
+export function canTransition(order: Order, action: OrderAction): boolean {
+  return TRANSITIONS[action].from.includes(order.status);
+}
+
+export type TransitionResult =
+  | { ok: true; order: Order }
+  | { ok: false; reason: "invalid-transition"; order: Order };
+
+export function transitionOrder(
+  order: Order,
+  action: OrderAction,
+  now = Date.now(),
+  reason?: string,
+): TransitionResult {
+  if (!canTransition(order, action)) return { ok: false, reason: "invalid-transition", order };
+  const to = TRANSITIONS[action].to;
+  const next: Order = {
+    ...order,
+    status: to,
+    history: [...order.history, { status: to, at: now, reason: reason?.trim() || undefined }],
+    endReason:
+      to === "rejected" || to === "cancelled"
+        ? reason?.trim() || order.endReason
+        : order.endReason,
+  };
+  return { ok: true, order: next };
+}
+
+export function replaceOrder(orders: Order[], next: Order): Order[] {
+  return orders.map((o) => (o.id === next.id ? next : o));
+}
+
+/* ---------------------------- Auto-cancel ---------------------------- */
+
+export const AUTO_CANCEL_REASON = "ဆိုင်က သတ်မှတ်အချိန်အတွင်း လက်မခံလို့ အလိုအလျောက် ပယ်လိုက်ပါတယ်";
+
+/**
+ * Pending orders past their accept deadline become cancelled.
+ * Returns the (possibly unchanged) list plus the orders that just timed out.
+ */
+export function applyAutoCancel(
+  orders: Order[],
+  now = Date.now(),
+): { orders: Order[]; timedOut: Order[] } {
+  const timedOut: Order[] = [];
+  const next = orders.map((o) => {
+    if (o.status === "pending" && now > o.acceptDeadline) {
+      const cancelled: Order = {
+        ...o,
+        status: "cancelled",
+        endReason: AUTO_CANCEL_REASON,
+        history: [...o.history, { status: "cancelled", at: now, reason: AUTO_CANCEL_REASON }],
+      };
+      timedOut.push(cancelled);
+      return cancelled;
+    }
+    return o;
+  });
+  return { orders: timedOut.length ? next : orders, timedOut };
+}
+
+/* ------------------------------ Overdue ------------------------------ */
+
+/** Past the promised ETA and not yet ready / ended. */
+export function isOverdue(order: Order, now = Date.now()): boolean {
+  return (
+    (order.status === "pending" || order.status === "accepted" || order.status === "preparing") &&
+    now > order.etaDeadline
+  );
+}
+
+export function isActiveOrder(order: Order): boolean {
+  return order.status === "pending" || order.status === "accepted" || order.status === "preparing";
+}
+
+/* ------------------------------ Reorder ------------------------------ */
+
+export interface ReorderResult {
+  ok: boolean;
+  reason?: "other-shop" | "shop-closed" | "nothing-available";
+  cart: Cart;
+  added: number;
+  skipped: string[]; // item names that could not be re-added
+}
+
+/**
+ * Add a past order's items back to the cart, respecting the one-shop rule,
+ * closed shops and sold-out items (skipped, reported by name).
+ */
+export function reorderToCart(
+  order: Order,
+  cart: Cart,
+  shops: Shop[],
+  items: MenuItem[],
+): ReorderResult {
+  const shop = shops.find((s) => s.id === order.shopId);
+  if (!shop || !shop.isOpen) {
+    return { ok: false, reason: "shop-closed", cart, added: 0, skipped: order.items.map((i) => i.name) };
+  }
+  if (cart.shopId && cart.shopId !== shop.id && cart.lines.length > 0) {
+    return { ok: false, reason: "other-shop", cart, added: 0, skipped: [] };
+  }
+  let next = cart.shopId === shop.id ? cart : clearCart();
+  let added = 0;
+  const skipped: string[] = [];
+  for (const line of order.items) {
+    const item = items.find((i) => i.id === line.itemId);
+    if (!item || !item.isAvailable) {
+      skipped.push(line.name);
+      continue;
+    }
+    const option = line.option && item.options?.includes(line.option) ? line.option : undefined;
+    const r = addToCart(next, shop, item, line.qty, option);
+    if (r.ok) {
+      next = r.cart;
+      added += line.qty;
+    } else {
+      skipped.push(line.name);
+    }
+  }
+  if (added === 0) return { ok: false, reason: "nothing-available", cart, added: 0, skipped };
+  return { ok: true, cart: next, added, skipped };
+}
+
+/* ------------------------------ Filtering ---------------------------- */
+
+export interface OrderFilter {
+  status?: OrderStatus | "all" | "active" | "overdue";
+  wardId?: string | "all";
+  shopId?: string | "all";
+  query?: string;
+}
+
+export function filterOrders(orders: Order[], filter: OrderFilter, now = Date.now()): Order[] {
+  const q = (filter.query ?? "").trim().toLowerCase();
+  return orders
+    .filter((o) => {
+      if (filter.status && filter.status !== "all") {
+        if (filter.status === "active" && !isActiveOrder(o)) return false;
+        else if (filter.status === "overdue" && !isOverdue(o, now)) return false;
+        else if (filter.status !== "active" && filter.status !== "overdue" && o.status !== filter.status) return false;
+      }
+      if (filter.wardId && filter.wardId !== "all" && o.wardId !== filter.wardId) return false;
+      if (filter.shopId && filter.shopId !== "all" && o.shopId !== filter.shopId) return false;
+      if (q) {
+        const hay = `${o.code} ${o.phone} ${o.customerName} ${o.shopName}`.toLowerCase();
+        if (!hay.includes(q) && !normalizePhone(q) /* keep */) return false;
+        if (!hay.includes(q) && !o.phone.includes(normalizePhone(q))) return false;
+      }
+      return true;
+    })
+    .slice()
+    .sort((a, b) => b.placedAt - a.placedAt);
+}
+
+export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
+  cod: "အိမ်ရောက်မှ ငွေချေ (COD)",
+  kbzpay: "KBZPay",
+  wave: "Wave Money",
+};
+
+export const STATUS_LABELS: Record<OrderStatus, string> = {
+  pending: "ဆိုင်လက်ခံရန် စောင့်နေသည်",
+  accepted: "ဆိုင်က လက်ခံပြီး",
+  preparing: "ပြင်ဆင်နေသည်",
+  ready: "ယူရန် အသင့်ဖြစ်ပြီ",
+  rejected: "ဆိုင်က ငြင်းလိုက်သည်",
+  cancelled: "ပယ်လိုက်သည်",
+};

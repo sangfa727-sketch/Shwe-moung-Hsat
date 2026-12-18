@@ -1,15 +1,22 @@
--- Shwe-moung-Hsat — Milestone 1 schema (planned Supabase backend)
+-- Shwe-moung-Hsat — Milestone 1-2 schema (planned Supabase backend)
 --
--- No Supabase project exists yet, so Milestone 1 runs on on-device
+-- No Supabase project exists yet, so the app runs on on-device
 -- persistence (see lib/store.ts). This file is the intended database shape
--- for when a Supabase project is connected. Orders/riders/settlement tables
--- arrive in Milestone 2-3 and are deliberately not defined here yet.
+-- for when a Supabase project is connected. Rider/settlement tables arrive
+-- in Milestone 3 and are deliberately not defined here yet.
 --
 -- RLS notes (enable before going live):
 --   * wards / shops / menu_categories / menu_items: public SELECT for
 --     browsing; INSERT/UPDATE/DELETE only for the owning shop user
 --     (shops.owner_id = auth.uid()) or a platform admin.
 --   * Ward and city settings: platform admin only.
+--   * orders / order_items: customer sees own orders
+--     (customer_id = auth.uid()); shop owner sees/updates orders for own
+--     shops; platform admin sees all. Status changes should go through a
+--     server-side function that enforces the transition rules and the
+--     accept-timeout auto-cancel, never direct client updates of totals.
+--   * Payment is manual confirmation only (COD / KBZPay / Wave recorded as
+--     payment_method + amount due); no gateway columns until one exists.
 --   * Never expose the service-role key in the client.
 
 create extension if not exists pgcrypto;
@@ -17,6 +24,8 @@ create extension if not exists pgcrypto;
 create table if not exists public.city_settings (
   id boolean primary key default true check (id),
   city_name text not null default '',
+  accept_timeout_minutes integer not null default 10
+    check (accept_timeout_minutes between 1 and 120),
   updated_at timestamptz not null default now()
 );
 
@@ -81,3 +90,56 @@ create policy "public read wards" on public.wards for select using (true);
 create policy "public read shops" on public.shops for select using (true);
 create policy "public read menu_categories" on public.menu_categories for select using (true);
 create policy "public read menu_items" on public.menu_items for select using (true);
+
+-- ------------------------- Milestone 2: orders -------------------------
+
+create table if not exists public.orders (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,                    -- e.g. SMH-20261219-003
+  shop_id uuid not null references public.shops (id) on delete restrict,
+  shop_name text not null,                      -- snapshot
+  customer_id uuid references auth.users (id) on delete set null,
+  customer_name text not null,
+  phone text not null,
+  ward_id uuid not null references public.wards (id) on delete restrict,
+  ward_name text not null,                      -- snapshot
+  address text not null,
+  landmark text not null default '',
+  note text not null default '',
+  payment_method text not null check (payment_method in ('cod', 'kbzpay', 'wave')),
+  subtotal integer not null check (subtotal >= 0),       -- MMK
+  delivery_fee integer not null check (delivery_fee >= 0),
+  total integer not null check (total >= 0),             -- amount due
+  eta_minutes integer not null check (eta_minutes > 0),
+  placed_at timestamptz not null default now(),
+  eta_deadline timestamptz not null,            -- time promise
+  accept_deadline timestamptz not null,         -- auto-cancel after this
+  status text not null default 'pending'
+    check (status in ('pending', 'accepted', 'preparing', 'ready', 'rejected', 'cancelled')),
+  end_reason text,
+  history jsonb not null default '[]'::jsonb,   -- [{status, at, reason?}]
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders (id) on delete cascade,
+  menu_item_id uuid references public.menu_items (id) on delete set null,
+  name text not null,                           -- snapshot
+  option text,
+  unit_price integer not null check (unit_price > 0),  -- MMK snapshot
+  qty integer not null check (qty > 0)
+);
+
+create index if not exists orders_shop_status_idx on public.orders (shop_id, status);
+create index if not exists orders_status_deadline_idx on public.orders (status, accept_deadline);
+create index if not exists orders_customer_idx on public.orders (customer_id);
+create index if not exists order_items_order_id_idx on public.order_items (order_id);
+
+alter table public.orders enable row level security;
+alter table public.order_items enable row level security;
+
+-- No public policies for orders: reads/writes stay closed until customer /
+-- shop-owner / admin policies land together with real auth. Do not add a
+-- permissive policy here just to make the client work.

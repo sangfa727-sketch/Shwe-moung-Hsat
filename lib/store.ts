@@ -1,11 +1,11 @@
 import type { AppState } from "./types";
-import { seedState } from "./seed";
+import { demoOrders, seedState } from "./seed";
 
 /**
- * Data layer for Milestone 1.
+ * Data layer (Milestone 1-2).
  *
  * Planned backend is Supabase (see supabase/schema.sql), but no Supabase
- * project/keys exist yet, so M1 persists on-device in localStorage.
+ * project/keys exist yet, so the app persists on-device in localStorage.
  * Every visible action really works and survives reload on this device;
  * nothing here fakes sync or auth. When Supabase is connected, swap this
  * repository implementation — the UI only talks to these two functions.
@@ -23,6 +23,12 @@ export function loadState(): AppState {
     if (!parsed.cityName || parsed.cityName === "မြို့အမည် မသတ်မှတ်ရသေး") parsed.cityName = "မိုင်းဆတ်";
     if (!parsed.wards.some((w) => w.id === parsed.selectedWardId)) {
       parsed.selectedWardId = parsed.wards[0]?.id ?? "";
+    }
+    // Milestone 2 migration: existing M1 data gains orders + settings
+    // without losing shops/menu/cart already stored on this device.
+    if (!Array.isArray(parsed.orders)) parsed.orders = demoOrders();
+    if (!parsed.settings || !Number.isFinite(parsed.settings.acceptTimeoutMinutes)) {
+      parsed.settings = { acceptTimeoutMinutes: 10 };
     }
     return parsed;
   } catch {

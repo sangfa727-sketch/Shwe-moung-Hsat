@@ -1,4 +1,5 @@
-import type { AppState } from "./types";
+import type { AppState, Order } from "./types";
+import { orderCode } from "./order-logic";
 
 /**
  * Clearly-labelled demo data so Milestone 1 is phone-testable before real
@@ -35,5 +36,76 @@ export function seedState(): AppState {
     items,
     cart: { shopId: null, lines: [] },
     selectedWardId: "ward-1",
+    orders: demoOrders(),
+    settings: { acceptTimeoutMinutes: 10 },
   };
+}
+
+/**
+ * Two clearly-labelled demo orders so the order flow is testable at once:
+ * one waiting for shop acceptance, one being prepared. Times are relative
+ * to first load so neither is already timed out / overdue.
+ */
+export function demoOrders(now = Date.now()): Order[] {
+  const min = 60_000;
+  const preparing: Order = {
+    id: "order-demo-preparing",
+    code: orderCode(now, 1),
+    shopId: "shop-shwe",
+    shopName: "ရွှေတောင် စားသောက်ဆိုင်",
+    customerName: "နမူနာ customer",
+    phone: "09123456789",
+    wardId: "ward-1",
+    wardName: "ရပ်ကွက် (၁)",
+    address: "နမူနာ လိပ်စာ — လမ်းမ၊ အိမ်နံပါတ် ၁",
+    landmark: "ဈေးအနီး",
+    note: "",
+    paymentMethod: "cod",
+    items: [
+      { itemId: "item-rice-chicken", name: "ကြက်သားဟင်း + ထမင်း", option: "အစပ်ပုံမှန်", unitPrice: 4500, qty: 2 },
+    ],
+    subtotal: 9000,
+    deliveryFee: 1000,
+    total: 10000,
+    etaMinutes: 35,
+    placedAt: now - 8 * min,
+    etaDeadline: now + 27 * min,
+    acceptDeadline: now + 2 * min,
+    status: "preparing",
+    history: [
+      { status: "pending", at: now - 8 * min },
+      { status: "accepted", at: now - 6 * min },
+      { status: "preparing", at: now - 5 * min },
+    ],
+    isDemo: true,
+  };
+  const pending: Order = {
+    id: "order-demo-pending",
+    code: orderCode(now, 2),
+    shopId: "shop-shan",
+    shopName: "ရှမ်းတောင်တန်း ရှမ်းခေါက်ဆွဲ",
+    customerName: "နမူနာ customer",
+    phone: "09987654321",
+    wardId: "ward-2",
+    wardName: "ရပ်ကွက် (၂)",
+    address: "နမူနာ လိပ်စာ — ရပ်ကွက်ရုံးရှေ့",
+    landmark: "",
+    note: "အစပ် လျှော့ပေးပါ",
+    paymentMethod: "kbzpay",
+    items: [
+      { itemId: "item-tohu", name: "တိုဟူးနွေး", unitPrice: 3000, qty: 1 },
+      { itemId: "item-shan-noodle", name: "ရှမ်းခေါက်ဆွဲ (ကြက်)", option: "အရည်နဲ့", unitPrice: 3500, qty: 1 },
+    ],
+    subtotal: 6500,
+    deliveryFee: 1500,
+    total: 8000,
+    etaMinutes: 40,
+    placedAt: now - 2 * min,
+    etaDeadline: now + 38 * min,
+    acceptDeadline: now + 8 * min,
+    status: "pending",
+    history: [{ status: "pending", at: now - 2 * min }],
+    isDemo: true,
+  };
+  return [pending, preparing];
 }
