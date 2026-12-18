@@ -27,8 +27,10 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 
 /* ------------------------------ Rider view ------------------------------ */
 
-export function RiderView({ state, setState, showToast }: {
+export function RiderView({ state, setState, showToast, lockedRiderId }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
+  /** Connected mode: အကောင့်နဲ့ ချိတ်ထားတဲ့ rider — ပြောင်းလို့မရ။ */
+  lockedRiderId?: string | null;
 }) {
   const now = useNow();
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -97,23 +99,23 @@ export function RiderView({ state, setState, showToast }: {
   return (
     <div className="rise space-y-3">
       <div className="hero-dark overflow-hidden rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(23,13,7,0.6)]">
-        <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-gold-pale/80">Rider · ဒီစက်မှာပဲ ရွေးပြထားသည်</p>
+        <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-gold-pale/80">{lockedRiderId ? "Rider · ကိုယ့်အကောင့်" : "Rider · ဒီစက်မှာပဲ ရွေးပြထားသည်"}</p>
         <h2 className="mt-1 text-[19px] font-extrabold leading-normal">{rider.name}</h2>
         <p className="mt-0.5 text-sm text-white/70">{rider.phone}{rider.vehicleNote ? ` · ${rider.vehicleNote}` : ""}</p>
-        <button
+        {!lockedRiderId && (<button
           type="button" data-testid="rider-change"
           onClick={() => setState((st) => (st ? { ...st, currentRiderId: null } : st))}
           className="mt-3 min-h-[44px] rounded-full bg-white/10 px-4 text-sm font-bold text-gold-pale ring-1 ring-gold/40 active:scale-[0.98]"
         >
           Rider ပြောင်းရန်
-        </button>
+        </button>)}
         <div className="mt-4 grid grid-cols-3 gap-2 text-center">
           {[
             ["ဒီနေ့ ပို့ပြီး", `${summary.deliveries} ခု`],
             ["COD အပ်ရန်", formatMMK(summary.codCollected)],
             ["ပို့ဆောင်ခ စုစု", formatMMK(summary.deliveryFees)],
           ].map(([label, value]) => (
-            <div key={label} className="rounded-2xl bg-white/10 px-2 py-3 ring-1 ring-white/15">
+            <div key={label} className="rounded-[12px] bg-white/10 px-2 py-3">
               <p className="text-sm font-extrabold leading-normal text-gold-pale">{value}</p>
               <p className="mt-0.5 text-xs font-semibold text-white/65">{label}</p>
             </div>
@@ -436,7 +438,7 @@ export function AdminRiders({ state, setState, showToast }: {
                 ["ဒီနေ့ ပို့ပြီး", `${summary.deliveries} ခု`],
                 ["COD အပ်ရန်", formatMMK(summary.codCollected)],
               ].map(([label, value]) => (
-                <div key={label} className="rounded-2xl bg-white/70 px-2 py-2.5 ring-1 ring-gold/20">
+                <div key={label} className="rounded-[12px] bg-white/60 px-2 py-2.5">
                   <p className="text-sm font-extrabold leading-normal">{value}</p>
                   <p className="text-xs font-semibold text-ink/55">{label}</p>
                 </div>
@@ -670,7 +672,7 @@ export function Settlement({ state, setState, showToast }: {
             ["KBZPay", formatMMK(report.totals.kbzpayAmount), "settlement-total-kbz"],
             ["Wave", formatMMK(report.totals.waveAmount), "settlement-total-wave"],
           ].map(([label, value, testId]) => (
-            <div key={label} className="rounded-2xl bg-white/10 px-2 py-3 ring-1 ring-white/15">
+            <div key={label} className="rounded-[12px] bg-white/10 px-2 py-3">
               <p className="text-sm font-extrabold leading-normal text-gold-pale" data-testid={testId}>{value}</p>
               <p className="mt-0.5 text-xs font-semibold text-white/65">{label}</p>
             </div>

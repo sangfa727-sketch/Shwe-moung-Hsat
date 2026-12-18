@@ -1,0 +1,176 @@
+"use client";
+import React, { useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { authErrorMessage, type Profile } from "@/lib/supabase";
+import { Field, LogoMark, PrimaryBtn, inputCls } from "./ui";
+
+/**
+ * အကောင့်ဝင် / အကောင့်ဖွင့် screen (connected mode မှာပဲ ပေါ်တယ်)။
+ * အကောင့်အသစ်တိုင်း customer အဖြစ် စတယ် — ဆိုင်ရှင်/rider/admin
+ * ဖြစ်ဖို့ admin က promotion လုပ်ပေးရတယ် (docs/SUPABASE_SETUP.md)။
+ */
+export function AuthScreen({ sb, onDone, onGuest, showToast }: {
+  sb: SupabaseClient;
+  onDone: () => void;
+  onGuest: () => void;
+  showToast: (m: string) => void;
+}) {
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    setError("");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Email ပုံစံ မှန်အောင် ထည့်ပေးပါ"); return;
+    }
+    if (password.length < 6) { setError("Password က အနည်းဆုံး ၆ လုံး ရှိရပါမယ်"); return; }
+    if (mode === "signup" && !name.trim()) { setError("နာမည် ထည့်ပေးပါ"); return; }
+    setBusy(true);
+    try {
+      if (mode === "signup") {
+        const { data, error: err } = await sb.auth.signUp({
+          email: email.trim(), password,
+          options: { data: { name: name.trim(), phone: phone.trim() } },
+        });
+        if (err) { setError(authErrorMessage(err)); return; }
+        if (!data.session) {
+          showToast("အကောင့်ဖွင့်ပြီးပါပြီ — email ထဲက အတည်ပြု link ကို နှိပ်ပြီး ဝင်လိုက်ပါ");
+          setMode("login");
+          return;
+        }
+        showToast("အကောင့်ဖွင့်ပြီး ဝင်ပြီးပါပြီ");
+      } else {
+        const { error: err } = await sb.auth.signInWithPassword({
+          email: email.trim(), password,
+        });
+        if (err) { setError(authErrorMessage(err)); return; }
+        showToast("ဝင်ပြီးပါပြီ");
+      }
+      onDone();
+    } catch {
+      setError("အင်တာနက် ချိတ်ဆက်မှု စစ်ပေးပါ");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] flex-col px-4 pb-10 pt-[max(1.25rem,env(safe-area-inset-top))]">
+      <div className="mb-5 text-center">
+        <div className="mb-2 flex justify-center"><LogoMark size={52} /></div>
+        <h1 className="gold-text text-[22px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
+        <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-gold/80">Shwe Mong Hsat</p>
+        <p className="mt-1.5 text-sm text-ink/60">မိုင်းဆတ် · အစားအစာ ပို့ဆောင်မှု</p>
+      </div>
+
+      <div className="card-premium space-y-3.5 rounded-[18px] p-4" data-testid="auth-card">
+        <div className="grid grid-cols-2 gap-1 rounded-full bg-espresso p-1" role="tablist" aria-label="ဝင်ရန် ရွေးချယ်မှု">
+          {([["login", "အကောင့်ဝင်ရန်"], ["signup", "အကောင့်ဖွင့်ရန်"]] as const).map(([value, label]) => (
+            <button key={value} type="button" role="tab" aria-selected={mode === value}
+              data-testid={`auth-tab-${value}`}
+              onClick={() => { setMode(value); setError(""); }}
+              className={`min-h-[46px] rounded-full px-3 text-sm font-extrabold transition active:scale-[0.98] ${mode === value ? "gold-grad text-espresso-deep shadow-gold" : "text-white/60"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === "signup" && (
+          <>
+            <Field label="နာမည်">
+              <input data-testid="auth-name" value={name} onChange={(e) => setName(e.target.value)}
+                className={inputCls} placeholder="နာမည် ထည့်ပါ" autoComplete="name" />
+            </Field>
+            <Field label="ဖုန်းနံပါတ်">
+              <input data-testid="auth-phone" value={phone} onChange={(e) => setPhone(e.target.value)}
+                className={inputCls} placeholder="09xxxxxxxxx" inputMode="tel" autoComplete="tel" />
+            </Field>
+          </>
+        )}
+        <Field label="Email">
+          <input data-testid="auth-email" value={email} onChange={(e) => setEmail(e.target.value)}
+            className={inputCls} placeholder="name@example.com" type="email" autoComplete="email" />
+        </Field>
+        <Field label="Password">
+          <input data-testid="auth-password" value={password} onChange={(e) => setPassword(e.target.value)}
+            className={inputCls} placeholder="အနည်းဆုံး ၆ လုံး" type="password"
+            autoComplete={mode === "signup" ? "new-password" : "current-password"}
+            onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
+        </Field>
+
+        {error && (
+          <p role="alert" data-testid="auth-error"
+            className="rounded-xl bg-chili-soft px-3.5 py-2.5 text-sm font-bold text-chili ring-1 ring-chili/20">
+            {error}
+          </p>
+        )}
+
+        <PrimaryBtn testId="auth-submit" disabled={busy} onClick={() => void submit()}>
+          {busy ? "ခဏစောင့်ပါ…" : mode === "signup" ? "အကောင့်ဖွင့်ရန်" : "ဝင်ရန်"}
+        </PrimaryBtn>
+
+        <p className="text-center text-[13px] leading-relaxed text-ink/55">
+          အကောင့်အသစ်တိုင်း customer အဖြစ် စပါတယ်။ ဆိုင်ရှင် / rider
+          အကောင့်ဖြစ်ဖို့ စီမံခန့်ခွဲသူက ပြောင်းပေးရပါတယ်။
+        </p>
+      </div>
+
+      <button type="button" data-testid="auth-guest" onClick={onGuest}
+        className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-espresso ring-1 ring-gold/40 transition active:scale-[0.98]">
+        ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်
+      </button>
+    </div>
+  );
+}
+
+const ROLE_LABEL: Record<Profile["role"], string> = {
+  customer: "Customer",
+  shop_owner: "ဆိုင်ရှင်",
+  rider: "Rider",
+  admin: "စီမံခန့်ခွဲသူ (Admin)",
+};
+
+/** Admin အပိုင်းထဲက ချိတ်ဆက်မှု အခြေအနေ card။ */
+export function ConnectionCard({ connected, profile, onSignOut }: {
+  connected: boolean;
+  profile: Profile | null;
+  onSignOut?: () => void;
+}) {
+  return (
+    <section className="card-premium space-y-2 rounded-[18px] p-4" aria-label="Supabase ချိတ်ဆက်မှု"
+      data-testid="connection-card">
+      <h3 className="flex items-center gap-2 font-extrabold">
+        <span className={`h-2.5 w-2.5 rounded-full ${connected ? "bg-fresh" : "bg-gold"}`} aria-hidden />
+        {connected ? "Supabase ချိတ်ထားပြီ" : "နမူနာ (demo) mode"}
+      </h3>
+      {connected ? (
+        <>
+          <p className="text-sm leading-relaxed text-ink/65">
+            Data က Supabase မှာ သိမ်းထားပြီး စက်အချင်းချင်း တကယ်
+            update ဖြစ်နေပါတယ်။
+            {profile && <> အခုဝင်ထားတာ: <b>{profile.name || "အမည် မထည့်ရသေး"}</b> · {ROLE_LABEL[profile.role]}</>}
+          </p>
+          {onSignOut && (
+            <button type="button" data-testid="sign-out" onClick={onSignOut}
+              className="min-h-[46px] rounded-full bg-espresso-soft px-5 text-sm font-extrabold text-espresso ring-1 ring-gold/30 transition active:scale-[0.98]">
+              အကောင့်ထွက်ရန်
+            </button>
+          )}
+        </>
+      ) : (
+        <p className="text-sm leading-relaxed text-ink/65">
+          အခုအဆင့်မှာ data က ဒီစက်ထဲမှာပဲ ရှိပါတယ် — စက်အချင်းချင်း
+          မချိတ်ရသေးပါ။ Supabase project ဖန်တီးပြီး
+          <b> lib/supabase-config.ts </b>
+          မှာ Project URL နဲ့ anon key ဖြည့်လိုက်ရင် တကယ် ချိတ်သွားပါမယ်။
+          အဆင့်ဆင့်ကို <b>docs/SUPABASE_SETUP.md</b> မှာ ကြည့်ပါ။
+        </p>
+      )}
+    </section>
+  );
+}

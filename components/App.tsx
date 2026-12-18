@@ -12,6 +12,12 @@ import {
 } from "@/lib/order-logic";
 import { riderActiveDeliveries } from "@/lib/rider-logic";
 import { AdminOrders, Checkout, CustomerOrders, OwnerOrders } from "./Orders";
+import { AuthScreen, ConnectionCard } from "./Auth";
+import { isSupabaseConfigured } from "@/lib/supabase-config";
+import {
+  fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
+  syncStateDiff, visibleTabs, type Profile,
+} from "@/lib/supabase";
 import { AdminRiders, RiderView, Settlement } from "./Rider";
 import { Chip, ConfirmDialog, EmptyState, Field, LogoMark, PrimaryBtn, Sheet, Stepper, Toggle, artClass, inputCls } from "./ui";
 
@@ -20,15 +26,110 @@ type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider
 const SHOP_CATEGORIES = ["မြန်မာစာ", "ရှမ်းစာ", "အကင်", "လက်ဖက်ရည်ဆိုင်", "အချိုပွဲ", "အခြား"];
 
 export default function App() {
-  const [state, setState] = useState<AppState | null>(null);
+  const sb = getSupabase();
+  const connected = isSupabaseConfigured() && sb !== null;
+  const [state, setRawState] = useState<AppState | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [authChecked, setAuthChecked] = useState(!connected);
+  const [guest, setGuest] = useState(false);
+  const [remoteError, setRemoteError] = useState("");
+  const profileRef = useRef<Profile | null>(null);
+  profileRef.current = profile;
+  const syncChain = useRef<Promise<void>>(Promise.resolve());
+
+  // Connected mode: state အပြောင်းအလဲတိုင်းကို Supabase ဆီ diff sync ပို့တယ်။
+  // Demo mode မှာတော့ အရင်အတိုင်း စက်ထဲမှာပဲ သိမ်းတယ်။
+  const setState: React.Dispatch<React.SetStateAction<AppState | null>> = (action) => {
+    setRawState((prev) => {
+      const next = typeof action === "function"
+        ? (action as (p: AppState | null) => AppState | null)(prev)
+        : action;
+      if (connected && sb && profileRef.current && prev && next && next !== prev) {
+        const from = prev; const to = next; const prof = profileRef.current;
+        syncChain.current = syncChain.current
+          .then(() => syncStateDiff(sb, from, to, { profile: prof }))
+          .catch(async () => {
+            showToast("သိမ်းတာ မအောင်မြင်ပါ — နောက်ဆုံးအခြေအနေကို ပြန်ဖတ်နေပါတယ်");
+            try {
+              const slice = await fetchRemoteSlice(sb);
+              setRawState((cur) => (cur ? mergeRemoteSlice(cur, slice) : cur));
+            } catch { /* offline — နောက် realtime/fetch မှာ ပြန်ကိုက်မယ် */ }
+          });
+      }
+      return next;
+    });
+  };
   const [view, setView] = useState<View>("home");
   const [shopDetailId, setShopDetailId] = useState<string | null>(null);
   const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => { setState(loadState()); }, []);
-  useEffect(() => { if (state) saveState(state); }, [state]);
+  useEffect(() => {
+    const initial = loadState();
+    // Connected mode: remote data မရောက်ခင် demo data ကို အစစ်လို မပြပါ။
+    setRawState(connected
+      ? { ...initial, shops: [], items: [], orders: [], riders: [], cart: clearCart() }
+      : initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { if (state && !connected) saveState(state); }, [state, connected]);
+
+  // Connected mode: session/profile ဖတ်၊ remote data ဖတ်၊ realtime နားထောင်။
+  useEffect(() => {
+    if (!connected || !sb) return;
+    let alive = true;
+    async function refresh() {
+      try {
+        const slice = await fetchRemoteSlice(sb!);
+        if (!alive) return;
+        setRemoteError("");
+        setRawState((cur) => (cur ? mergeRemoteSlice(cur, slice) : cur));
+      } catch {
+        if (alive) setRemoteError("Supabase နဲ့ ချိတ်လို့မရပါ — config နဲ့ အင်တာနက် စစ်ပေးပါ");
+      }
+    }
+    async function loadSession() {
+      const { data } = await sb!.auth.getSession();
+      const user = data.session?.user;
+      if (!alive) return;
+      if (user) {
+        try {
+          let prof = await fetchProfile(sb!, user.id);
+          if (!prof) {
+            await sb!.from("profiles").insert({
+              id: user.id, role: "customer",
+              name: String(user.user_metadata?.name ?? ""),
+              phone: String(user.user_metadata?.phone ?? ""),
+            });
+            prof = await fetchProfile(sb!, user.id);
+          }
+          if (!alive) return;
+          setProfile(prof);
+          if (prof?.role === "rider" && prof.riderId) {
+            setRawState((cur) => (cur ? { ...cur, currentRiderId: prof.riderId } : cur));
+          }
+        } catch {
+          if (alive) setRemoteError("Profile ဖတ်လို့မရပါ — schema.sql run ပြီးပြီလား စစ်ပေးပါ");
+        }
+      } else {
+        setProfile(null);
+      }
+      setAuthChecked(true);
+      await refresh();
+    }
+    void loadSession();
+    const { data: authSub } = sb.auth.onAuthStateChange(() => { void loadSession(); });
+    const channel = sb.channel("shwe-live")
+      .on("postgres_changes", { event: "*", schema: "public" }, () => { void refresh(); })
+      .subscribe();
+    return () => {
+      alive = false;
+      authSub.subscription.unsubscribe();
+      void sb.removeChannel(channel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected]);
 
   // Auto-cancel pending orders the shop did not accept in time.
   useEffect(() => {
@@ -53,7 +154,15 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(""), 2600);
   }
 
-  if (!state) {
+  if (connected && sb && authChecked && !profile && !guest) {
+    return (
+      <AuthScreen sb={sb} showToast={showToast}
+        onDone={() => setGuest(false)}
+        onGuest={() => setGuest(true)} />
+    );
+  }
+
+  if (!state || (connected && !authChecked)) {
     return (
       <main className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] items-center justify-center px-6">
         <div className="text-center"><div className="mb-2 flex justify-center"><LogoMark size={52} /></div><p className="font-bold">ရွှေမိုင်းဆတ်</p><p className="mt-1 text-sm text-ink/60">ဖွင့်နေပါသည်…</p></div>
@@ -69,6 +178,7 @@ export default function App() {
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
+  const tabs = visibleTabs(connected, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
@@ -113,12 +223,23 @@ export default function App() {
             <div className="flex min-w-0 items-center gap-2.5">
               <LogoMark size={40} />
               <div className="min-w-0">
-                <h1 className="gold-text text-[20px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
-                <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-gold-pale/80">Shwe Mong Hsat</p>
-                <p className="mt-0.5 text-[13px] text-white/75">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
+                <h1 className="gold-text whitespace-nowrap text-[20px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
+                <p className="whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.18em] text-gold-pale/80">Shwe Mong Hsat</p>
+                <p className="mt-0.5 truncate text-[13px] text-white/75">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
-            <button type="button" data-testid="nav-rider" onClick={() => { setView("rider"); setShopDetailId(null); }}
+            {!connected && (
+              <span data-testid="demo-badge" className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-2 py-1 text-[10px] font-extrabold text-gold-pale ring-1 ring-gold/40">
+                နမူနာ demo
+              </span>
+            )}
+            {connected && !profile && (
+              <button type="button" data-testid="nav-signin" onClick={() => setGuest(false)}
+                className="flex min-h-[44px] shrink-0 items-center rounded-full bg-white/10 px-4 text-sm font-extrabold text-gold-pale ring-1 ring-gold/40 transition active:scale-[0.97]">
+                ဝင်ရန်
+              </button>
+            )}
+            {tabs.rider && (<button type="button" data-testid="nav-rider" onClick={() => { setView("rider"); setShopDetailId(null); }}
               aria-current={view === "rider" ? "page" : undefined}
               className={`relative flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.97] ${view === "rider" ? "gold-grad text-espresso-deep shadow-gold ring-gold/60" : "bg-white/10 text-gold-pale ring-gold/40"}`}>
               Rider
@@ -127,13 +248,18 @@ export default function App() {
                   {riderBadgeCount}
                 </span>
               )}
-            </button>
+            </button>)}
           </div>
         </div>
         <div className="gold-rule h-[2px] w-full opacity-70" aria-hidden />
       </header>
 
       <main className="px-3.5 pt-3">
+        {remoteError && (
+          <p role="alert" data-testid="remote-error" className="mb-3 rounded-xl bg-chili-soft px-3.5 py-2.5 text-sm font-bold text-chili ring-1 ring-chili/20">
+            {remoteError}
+          </p>
+        )}
         {view === "home" && !shopDetailId && (
           <Home state={state} setState={setState} selectedWard={selectedWard}
             onOpenShop={(id) => setShopDetailId(id)} showToast={showToast} />
@@ -145,7 +271,10 @@ export default function App() {
         {view === "cart" && (
           <CartView state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
             onBrowse={() => { setView("home"); setShopDetailId(null); }}
-            onCheckout={() => setView("checkout")} />
+            onCheckout={() => {
+              if (connected && !profile) { setGuest(false); showToast("Order တင်ဖို့ အကောင့်ဝင်ပေးပါ"); return; }
+              setView("checkout");
+            }} />
         )}
         {view === "checkout" && (
           <Checkout state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
@@ -164,10 +293,18 @@ export default function App() {
             onBrowse={() => { setView("home"); setShopDetailId(null); }} />
         )}
         {view === "owner" && (
-          <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction} />
+          <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
+            ownShopId={connected && profile?.role === "shop_owner" ? profile.shopId : undefined} />
         )}
-        {view === "admin" && <Admin state={state} setState={setState} showToast={showToast} />}
-        {view === "rider" && <RiderView state={state} setState={setState} showToast={showToast} />}
+        {view === "admin" && (
+          <Admin state={state} setState={setState} showToast={showToast}
+            connected={connected} profile={profile}
+            onSignOut={connected && sb ? () => { void sb.auth.signOut(); setView("home"); } : undefined} />
+        )}
+        {view === "rider" && (
+          <RiderView state={state} setState={setState} showToast={showToast}
+            lockedRiderId={connected && profile?.role === "rider" ? profile.riderId : null} />
+        )}
       </main>
 
       {totals.itemCount > 0 && view === "home" && (
@@ -182,14 +319,15 @@ export default function App() {
       )}
 
       <nav className="fixed inset-x-0 bottom-0 z-40" aria-label="အဓိက မီနူး">
-        <div className="glass-dark mx-auto grid w-full max-w-[440px] grid-cols-5 border-t border-gold/25 pb-[env(safe-area-inset-bottom)] sm:border-x sm:border-gold/25">
-          {([
-            ["home", "ဆိုင်များ", "⌂", 0],
-            ["cart", "ခြင်း", "▦", totals.itemCount],
-            ["orders", "Order", "☰", activeOrderCount],
-            ["owner", "ဆိုင်ရှင်", "✎", pendingCount],
-            ["admin", "စီမံခန့်ခွဲ", "⚙", adminAttentionCount],
-          ] as [View, string, string, number][]).map(([v, label, icon, badge]) => (
+        <div className="glass-dark mx-auto grid w-full max-w-[440px] border-t border-gold/25 pb-[env(safe-area-inset-bottom)] sm:border-x sm:border-gold/25"
+          style={{ gridTemplateColumns: `repeat(${[tabs.home, tabs.cart, tabs.orders, tabs.owner, tabs.admin].filter(Boolean).length}, minmax(0, 1fr))` }}>
+          {(([
+            ["home", "ဆိုင်များ", "⌂", 0, tabs.home],
+            ["cart", "ခြင်း", "▦", totals.itemCount, tabs.cart],
+            ["orders", "Order", "☰", activeOrderCount, tabs.orders],
+            ["owner", "ဆိုင်ရှင်", "✎", pendingCount, tabs.owner],
+            ["admin", "စီမံခန့်ခွဲ", "⚙", adminAttentionCount, tabs.admin],
+          ] as [View, string, string, number, boolean][]).filter(([, , , , show]) => show)).map(([v, label, icon, badge]) => (
             <button
               key={v} type="button" data-testid={`nav-${v}`}
               onClick={() => { setView(v); if (v !== "home") setShopDetailId(null); }}
@@ -591,73 +729,107 @@ function Row({ label, value, bold, testId }: { label: string; value: string; bol
 
 /* ------------------------------ Owner ------------------------------ */
 
-function Owner({ state, setState, showToast, onOrderAction }: {
+function Owner({ state, setState, showToast, onOrderAction, ownShopId }: {
   state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>; showToast: (m: string) => void;
   onOrderAction: (order: Order, action: OrderAction, reason?: string) => void;
+  /** Connected shop_owner: ကိုယ့်ဆိုင်ပဲ ပြတယ်။ */
+  ownShopId?: string | null;
 }) {
-  const [tab, setTab] = useState<"orders" | "menu">("menu");
-  const [shopId, setShopId] = useState(state.shops[0]?.id ?? "");
+  const visibleShops = ownShopId ? state.shops.filter((sh) => sh.id === ownShopId) : state.shops;
+  const [tab, setTab] = useState<"orders" | "menu" | "settings">("orders");
+  const [shopId, setShopId] = useState(ownShopId ?? state.shops[0]?.id ?? "");
   const [creatingShop, setCreatingShop] = useState(state.shops.length === 0);
   const [editingItem, setEditingItem] = useState<MenuItem | "new" | null>(null);
   const [deleteItemId, setDeleteItemId] = useState<string | null>(null);
-  const shop = state.shops.find((s) => s.id === shopId) ?? state.shops[0];
+  const shop = visibleShops.find((s) => s.id === shopId) ?? visibleShops[0];
   const shopItems = shop ? state.items.filter((i) => i.shopId === shop.id) : [];
 
-  return (
-    <div className="rise space-y-3.5">
-      <div>
-        <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight"><span className="gold-grad h-5 w-1 rounded-full" aria-hidden />ဆိုင်ရှင် အပိုင်း</h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink/65">
-          Order လက်ခံတာ၊ ပြင်ဆင်တာနဲ့ ကိုယ့်ဆိုင်ရဲ့ menu တင်/ပြင်တာကို ဒီကနေ လုပ်လို့ရပါတယ်။
-        </p>
-      </div>
+  const todayOrders = shop
+    ? state.orders.filter((o) => o.shopId === shop.id
+        && new Date(o.placedAt).toDateString() === new Date().toDateString())
+    : [];
+  const pendingOrders = shop
+    ? state.orders.filter((o) => o.shopId === shop.id && o.status === "pending").length
+    : 0;
 
-      <div className="grid grid-cols-2 gap-1 rounded-full bg-espresso p-1 shadow-lg" role="tablist" aria-label="ဆိုင်ရှင် အပိုင်း ရွေးရန်">
+  return (
+    <div className="rise space-y-3">
+      {/* ဆိုင်အကျဉ်း — ဖွင့်/ပိတ် + ဒီနေ့ order */}
+      <section className="card-premium rounded-[16px] p-3.5" aria-label="ဆိုင်အကျဉ်း">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="truncate text-[16px] font-extrabold leading-normal tracking-tight">
+              {shop ? shop.name : "ဆိုင် မရှိသေးပါ"}
+            </h2>
+            <p className="mt-0.5 text-[13px] font-semibold text-ink/55">
+              ဒီနေ့ order {todayOrders.length} ခု
+              {pendingOrders > 0 && <span className="text-chili"> · လက်ခံရန် စောင့် {pendingOrders} ခု</span>}
+            </p>
+          </div>
+          {shop && (
+            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${shop.isOpen ? "bg-fresh-soft text-fresh ring-1 ring-fresh/25" : "bg-black/10 text-ink/55"}`}>
+              {shop.isOpen ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+            </span>
+          )}
+        </div>
+      </section>
+
+      <div className="grid grid-cols-3 gap-1 rounded-full bg-espresso p-1" role="tablist" aria-label="ဆိုင်ရှင် အပိုင်း ရွေးရန်">
         {([
-          ["orders", `Order များ${shop ? ` (${state.orders.filter((o) => o.shopId === shop.id && o.status === "pending").length} စောင့်)` : ""}`],
-          ["menu", "ဆိုင် နှင့် Menu"],
-        ] as ["orders" | "menu", string][]).map(([value, label]) => (
+          ["orders", pendingOrders > 0 ? `Order (${pendingOrders})` : "Order"],
+          ["menu", "Menu"],
+          ["settings", "ဆိုင် setting"],
+        ] as ["orders" | "menu" | "settings", string][]).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value} data-testid={`owner-tab-${value}`}
             onClick={() => setTab(value)}
-            className={`min-h-[48px] rounded-full px-3 font-extrabold transition active:scale-[0.98] ${tab === value ? "gold-grad text-espresso-deep shadow-gold" : "text-white/60"}`}>
+            className={`min-h-[46px] rounded-full px-2 text-sm font-extrabold transition active:scale-[0.98] ${tab === value ? "gold-grad text-espresso-deep shadow-gold" : "text-white/60"}`}>
             {label}
           </button>
         ))}
-      </div>
-
-      <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ဆိုင်ရွေးရန်">
-        {state.shops.map((s) => (
-          <Chip key={s.id} testId={`owner-shop-${s.id}`} active={!creatingShop && shop?.id === s.id}
-            onClick={() => { setShopId(s.id); setCreatingShop(false); }}>
-            {s.name}
-          </Chip>
-        ))}
-        <Chip testId="owner-new-shop" active={creatingShop} onClick={() => setCreatingShop(true)}>+ ဆိုင်အသစ်</Chip>
       </div>
 
       {tab === "orders" && !creatingShop && shop && (
         <OwnerOrders state={state} shop={shop} onAction={onOrderAction} />
       )}
       {tab === "orders" && (creatingShop || !shop) && (
-        <EmptyState title="ဆိုင် အရင် ရွေးပါ" body="Order ကြည့်ဖို့ အပေါ်က ဆိုင်တစ်ခုကို ရွေးပေးပါ။" />
+        <EmptyState title="ဆိုင် မရှိသေးပါ" body="ဆိုင် setting မှာ ဆိုင်အရင် ဖွင့်ပေးပါ။" />
       )}
 
-      {tab === "menu" && (creatingShop ? (
-        <ShopForm state={state} initial={null} submitLabel="ဆိုင်အသစ် ဖွင့်ရန်"
-          onSubmit={(s) => {
-            setState((st) => (st ? { ...st, shops: upsertShop(st.shops, s) } : st));
-            setShopId(s.id); setCreatingShop(false);
-            showToast("ဆိုင်အသစ် ဖွင့်ပြီးပါပြီ");
-          }} />
-      ) : shop ? (
-        <>
-          <ShopForm key={shop.id} state={state} initial={shop} submitLabel="ဆိုင်အချက်အလက် သိမ်းရန်"
-            onSubmit={(s) => {
-              setState((st) => (st ? { ...st, shops: upsertShop(st.shops, s) } : st));
-              showToast("ဆိုင်အချက်အလက် သိမ်းပြီးပါပြီ");
-            }} />
+      {tab === "settings" && (
+        <div className="space-y-3">
+          <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ဆိုင်ရွေးရန်">
+            {visibleShops.map((s) => (
+              <Chip key={s.id} testId={`owner-shop-${s.id}`} active={!creatingShop && shop?.id === s.id}
+                onClick={() => { setShopId(s.id); setCreatingShop(false); }}>
+                {s.name}
+              </Chip>
+            ))}
+            {!ownShopId && (
+              <Chip testId="owner-new-shop" active={creatingShop} onClick={() => setCreatingShop(true)}>+ ဆိုင်အသစ်</Chip>
+            )}
+          </div>
+          {creatingShop ? (
+            <ShopForm state={state} initial={null} submitLabel="ဆိုင်အသစ် ဖွင့်ရန်"
+              onSubmit={(s) => {
+                setState((st) => (st ? { ...st, shops: upsertShop(st.shops, s) } : st));
+                setShopId(s.id); setCreatingShop(false); setTab("menu");
+                showToast("ဆိုင်အသစ် ဖွင့်ပြီးပါပြီ");
+              }} />
+          ) : shop ? (
+            <ShopForm key={shop.id} state={state} initial={shop} submitLabel="ဆိုင်အချက်အလက် သိမ်းရန်"
+              onSubmit={(s) => {
+                setState((st) => (st ? { ...st, shops: upsertShop(st.shops, s) } : st));
+                showToast("ဆိုင်အချက်အလက် သိမ်းပြီးပါပြီ");
+              }} />
+          ) : (
+            <EmptyState title="ဆိုင် မရှိသေးပါ" body="“ဆိုင်အသစ်” ကို နှိပ်ပြီး ဆိုင်ဖွင့်လိုက်ပါ။" />
+          )}
+        </div>
+      )}
 
-          <section aria-label="Menu စာရင်း" className="space-y-3">
+      {tab === "menu" && (shop && !creatingShop ? (
+        <>
+          <section aria-label="Menu စာရင်း" className="space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <h3 className="font-bold">Menu ({shopItems.length} မျိုး)</h3>
               <button type="button" data-testid="owner-add-item" onClick={() => setEditingItem("new")}
@@ -666,9 +838,10 @@ function Owner({ state, setState, showToast, onOrderAction }: {
               </button>
             </div>
             {shopItems.length === 0 && <EmptyState title="Menu မရှိသေးပါ" body="“အစားအစာ ထည့်ရန်” ကို နှိပ်ပြီး ပထမဆုံး menu တင်လိုက်ပါ။" />}
+            <div className="card-premium divide-y divide-gold/15 overflow-hidden rounded-[16px]">
             {shopItems.map((item) => (
-              <article key={item.id} className="card-premium rounded-[16px] p-3">
-                <div className="flex gap-3">
+              <article key={item.id} className="p-3">
+                <div className="flex items-center gap-3">
                   {item.photoDataUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={item.photoDataUrl} alt={item.name} className="h-12 w-12 shrink-0 rounded-[12px] object-cover shadow-sm ring-1 ring-gold/25" />
@@ -690,18 +863,19 @@ function Owner({ state, setState, showToast, onOrderAction }: {
                       showToast(v ? `${item.name} ပြန်ရောင်းပါပြီ` : `${item.name} ကုန်ပြီလို့ မှတ်ပြီးပါပြီ`);
                     }} />
                 </div>
-                <div className="mt-3 grid grid-cols-2 gap-2">
+                <div className="mt-1.5 flex items-center gap-1 pl-[60px]">
                   <button type="button" onClick={() => setEditingItem(item)}
-                    className="min-h-[44px] rounded-full bg-espresso-soft font-bold text-espresso ring-1 ring-gold/30 active:scale-[0.98]">ပြင်ရန်</button>
+                    className="min-h-[44px] rounded-full px-3 text-sm font-extrabold text-espresso active:scale-[0.98]">ပြင်ရန်</button>
                   <button type="button" onClick={() => setDeleteItemId(item.id)}
-                    className="min-h-[44px] rounded-full bg-chili-soft font-bold text-chili ring-1 ring-chili/20 active:scale-[0.98]">ဖျက်ရန်</button>
+                    className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/45 active:scale-[0.98]">ဖျက်ရန်</button>
                 </div>
               </article>
             ))}
+            </div>
           </section>
         </>
       ) : (
-        <EmptyState title="ဆိုင် မရှိသေးပါ" body="“ဆိုင်အသစ်” ကို နှိပ်ပြီး ဆိုင်ဖွင့်လိုက်ပါ။" />
+        <EmptyState title="ဆိုင် မရှိသေးပါ" body="ဆိုင် setting မှာ ဆိုင်အရင် ဖွင့်ပေးပါ။" />
       ))}
 
       {editingItem && shop && (
@@ -886,13 +1060,15 @@ function ItemFormSheet({ shop, initial, existingCategories, onClose, onSubmit }:
 
 /* ------------------------------ Admin ------------------------------ */
 
-function Admin({ state, setState, showToast }: {
+function Admin({ state, setState, showToast, connected, profile, onSignOut }: {
   state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>; showToast: (m: string) => void;
+  connected?: boolean; profile?: Profile | null; onSignOut?: () => void;
 }) {
   const [cityName, setCityName] = useState(state.cityName);
   const [editingWard, setEditingWard] = useState<Ward | "new" | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [tab, setTab] = useState<"orders" | "riders" | "settlement" | "settings">("orders");
+  const [timeoutInput, setTimeoutInput] = useState(String(state.settings.acceptTimeoutMinutes));
 
   function tryDeleteWard(ward: Ward) {
     const result = deleteWard(state, ward.id);
@@ -911,20 +1087,42 @@ function Admin({ state, setState, showToast }: {
   }
 
   return (
-    <div className="rise space-y-3.5">
-      <div>
-        <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight"><span className="gold-grad h-5 w-1 rounded-full" aria-hidden />စီမံခန့်ခွဲမှု</h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink/65">
-          Order စောင့်ကြည့်တာ၊ rider ပေးတာ၊ ငွေရှင်းတမ်းနဲ့ မြို့/ရပ်ကွက် သတ်မှတ်တာကို ဒီကနေ လုပ်လို့ရပါတယ်။
-        </p>
-      </div>
+    <div className="rise space-y-3">
+      {/* Dashboard အကျဉ်း — ဒီနေ့ + ဆုံးဖြတ်ပေးရန်ရှိတာ */}
+      <section className="card-premium rounded-[16px] p-3.5" aria-label="ဒီနေ့ အကျဉ်း" data-testid="admin-dashboard">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-[16px] font-extrabold tracking-tight">ဒီနေ့</h2>
+          <span className="text-[13px] font-semibold text-ink/55">{state.cityName}</span>
+        </div>
+        <div className="mt-2.5 grid grid-cols-4 gap-2 text-center">
+          {([
+            ["Order", state.orders.filter((o) => new Date(o.placedAt).toDateString() === new Date().toDateString()).length, false],
+            ["လက်ခံရန် စောင့်", state.orders.filter((o) => o.status === "pending").length, false],
+            ["Rider မပေးရသေး", state.orders.filter(isUnassignedReady).length, state.orders.some(isUnassignedReady)],
+            ["ပို့ပြီး", state.orders.filter((o) => o.status === "delivered" && o.deliveredAt && new Date(o.deliveredAt).toDateString() === new Date().toDateString()).length, false],
+          ] as [string, number, boolean][]).map(([label, count, alert]) => (
+            <div key={label} className="rounded-[12px] bg-white/60 px-1 py-2.5">
+              <p className={`text-[17px] font-extrabold leading-tight ${alert ? "text-chili" : ""}`}>{count}</p>
+              <p className="text-[11px] font-semibold leading-normal text-ink/55">{label}</p>
+            </div>
+          ))}
+        </div>
+        {(state.orders.some(isUnassignedReady) || state.orders.some((o) => o.status === "delivery_failed")) && (
+          <p className="mt-2.5 text-sm font-bold text-chili" role="alert">
+            ဆုံးဖြတ်ပေးရန်ရှိပါတယ် —{" "}
+            {state.orders.filter(isUnassignedReady).length > 0 && `rider မပေးရသေး ${state.orders.filter(isUnassignedReady).length} ခု`}
+            {state.orders.filter(isUnassignedReady).length > 0 && state.orders.some((o) => o.status === "delivery_failed") && " · "}
+            {state.orders.some((o) => o.status === "delivery_failed") && `ပို့လို့မရခဲ့ ${state.orders.filter((o) => o.status === "delivery_failed").length} ခု`}
+          </p>
+        )}
+      </section>
 
-      <div className="grid grid-cols-4 gap-1 rounded-full bg-espresso p-1 shadow-lg" role="tablist" aria-label="စီမံခန့်ခွဲမှု ရွေးရန်">
+      <div className="grid grid-cols-4 gap-1 rounded-full bg-espresso p-1" role="tablist" aria-label="စီမံခန့်ခွဲမှု ရွေးရန်">
         {([
           ["orders", "Order"],
           ["riders", "Rider"],
           ["settlement", "ငွေရှင်း"],
-          ["settings", "မြို့/ရပ်"],
+          ["settings", "Setting"],
         ] as ["orders" | "riders" | "settlement" | "settings", string][]).map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value} data-testid={`admin-tab-${value}`}
             onClick={() => setTab(value)}
@@ -938,6 +1136,30 @@ function Admin({ state, setState, showToast }: {
       {tab === "riders" && <AdminRiders state={state} setState={setState} showToast={showToast} />}
       {tab === "settlement" && <Settlement state={state} setState={setState} showToast={showToast} />}
       {tab === "settings" && (<>
+
+      <ConnectionCard connected={Boolean(connected)} profile={profile ?? null} onSignOut={onSignOut} />
+
+      <section className="card-premium space-y-2.5 rounded-[16px] p-3.5" aria-label="ဆိုင်လက်ခံချိန် သတ်မှတ်ချက်">
+        <h3 className="font-extrabold">ဆိုင် လက်ခံရမည့် အချိန်</h3>
+        <p className="text-sm leading-relaxed text-ink/60">
+          ဆိုင်က ဒီမိနစ်အတွင်း လက်မခံရင် order အလိုအလျောက် ပယ်သွားပါမယ်။
+          အခု သတ်မှတ်ထားတာ · {state.settings.acceptTimeoutMinutes} မိနစ်
+        </p>
+        <div className="flex gap-2">
+          <input data-testid="accept-timeout" value={timeoutInput} onChange={(e) => setTimeoutInput(e.target.value)}
+            className={inputCls} inputMode="numeric" type="number" min={1} max={120} aria-label="လက်ခံရမည့် မိနစ်" />
+          <button type="button" data-testid="accept-timeout-save"
+            onClick={() => {
+              const n = Number(timeoutInput);
+              if (!Number.isFinite(n) || n < 1 || n > 120) { showToast("၁–၁၂၀ မိနစ်အတွင်း ထည့်ပေးပါ"); return; }
+              setState((st) => (st ? { ...st, settings: { ...st.settings, acceptTimeoutMinutes: Math.round(n) } } : st));
+              showToast(`လက်ခံချိန် ${Math.round(n)} မိနစ် သတ်မှတ်ပြီးပါပြီ`);
+            }}
+            className="gold-grad min-h-[48px] shrink-0 rounded-full px-6 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+            သိမ်းရန်
+          </button>
+        </div>
+      </section>
 
       <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="မြို့နာမည်">
         <Field label="မြို့နာမည်">
@@ -972,18 +1194,18 @@ function Admin({ state, setState, showToast }: {
                   </p>
                 </div>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="mt-1 flex items-center gap-1">
                 <button type="button" onClick={() => setEditingWard(ward)}
-                  className="min-h-[44px] rounded-full bg-espresso-soft font-bold text-espresso ring-1 ring-gold/30 active:scale-[0.98]">ပြင်ရန်</button>
+                  className="min-h-[44px] rounded-full px-3 text-sm font-extrabold text-espresso active:scale-[0.98]">ပြင်ရန်</button>
                 <button type="button" data-testid={`ward-delete-${ward.id}`} onClick={() => tryDeleteWard(ward)}
-                  className="min-h-[44px] rounded-full bg-chili-soft font-bold text-chili ring-1 ring-chili/20 active:scale-[0.98]">ဖျက်ရန်</button>
+                  className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/45 active:scale-[0.98]">ဖျက်ရန်</button>
               </div>
             </article>
           );
         })}
       </section>
 
-      <section className="card-premium rounded-[18px] p-4">
+      {!connected && (<section className="card-premium rounded-[18px] p-4">
         <h3 className="font-bold">နမူနာ အချက်အလက်</h3>
         <p className="mt-1 text-sm leading-relaxed text-ink/65">
           အခုအဆင့်မှာ အချက်အလက်တွေက ဒီဖုန်း/စက်ထဲမှာပဲ သိမ်းထားပါတယ်။ နမူနာအတိုင်း ပြန်စချင်ရင် ပြန်လည်စတင်လို့ရပါတယ်။
@@ -992,7 +1214,7 @@ function Admin({ state, setState, showToast }: {
           className="mt-3 min-h-[50px] w-full rounded-2xl bg-espresso-soft font-bold text-espresso ring-1 ring-gold/30 active:scale-[0.99]">
           နမူနာအတိုင်း ပြန်စရန်
         </button>
-      </section>
+      </section>)}
 
       </>)}
 

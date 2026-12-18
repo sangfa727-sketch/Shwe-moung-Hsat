@@ -476,7 +476,7 @@ export function OwnerOrders({ state, shop, onAction }: {
             လက်ခံမယ်
           </button>
           <button type="button" data-testid={`order-reject-${order.id}`} onClick={() => { setRejectId(order.id); setRejectReason(""); }}
-            className="min-h-[48px] rounded-full bg-chili-soft font-bold text-chili ring-1 ring-chili/25 active:scale-[0.98]">
+            className="min-h-[48px] rounded-full font-bold text-ink/55 ring-1 ring-black/10 active:scale-[0.98]">
             ငြင်းမယ်
           </button>
         </div>
@@ -484,14 +484,14 @@ export function OwnerOrders({ state, shop, onAction }: {
     }
     if (order.status === "accepted") {
       return (
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" data-testid={`order-preparing-${order.id}`} onClick={() => onAction(order, "preparing")}
-            className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
-            ပြင်ဆင်နေပြီ
-          </button>
+        <div className="grid grid-cols-[1fr_auto] gap-2">
           <button type="button" data-testid={`order-ready-${order.id}`} onClick={() => onAction(order, "ready")}
-            className="min-h-[48px] rounded-full bg-fresh font-extrabold text-white shadow active:scale-[0.98]">
+            className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
             အသင့်ဖြစ်ပြီ
+          </button>
+          <button type="button" data-testid={`order-preparing-${order.id}`} onClick={() => onAction(order, "preparing")}
+            className="min-h-[48px] rounded-full px-4 font-bold text-espresso ring-1 ring-gold/35 active:scale-[0.98]">
+            ပြင်ဆင်နေပြီ
           </button>
         </div>
       );
@@ -499,7 +499,7 @@ export function OwnerOrders({ state, shop, onAction }: {
     if (order.status === "preparing") {
       return (
         <button type="button" data-testid={`order-ready-${order.id}`} onClick={() => onAction(order, "ready")}
-          className="min-h-[48px] w-full rounded-full bg-fresh font-extrabold text-white shadow active:scale-[0.98]">
+          className="gold-grad min-h-[48px] w-full rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
           ယူရန် အသင့်ဖြစ်ပြီ
         </button>
       );
@@ -510,7 +510,7 @@ export function OwnerOrders({ state, shop, onAction }: {
   return (
     <div className="space-y-3">
       {pending.length > 0 && (
-        <p className="rounded-2xl bg-chili px-4 py-3 font-extrabold text-white shadow-lg" role="status" data-testid="owner-pending-alert">
+        <p className="rounded-[14px] bg-espresso px-3.5 py-2.5 text-sm font-extrabold text-gold-pale" role="status" data-testid="owner-pending-alert">
           Order အသစ် {pending.length} ခု လက်ခံရန် စောင့်နေပါတယ်
         </p>
       )}
@@ -521,27 +521,27 @@ export function OwnerOrders({ state, shop, onAction }: {
         <OrderCard key={order.id} order={order} now={now} showCustomer defaultOpen={order.status === "pending"}>
           {actionBtn(order)}
           {order.status === "ready" && (
-            <p className="rounded-2xl bg-fresh-soft px-4 py-3 text-sm font-semibold text-fresh ring-1 ring-fresh/25">
+            <p className="text-sm font-semibold text-ink/60">
               အသင့်ဖြစ်ပြီ — Admin က rider ပေးဖို့ စောင့်နေပါတယ်။
             </p>
           )}
           {order.status === "assigned" && (
-            <p className="rounded-2xl bg-espresso px-4 py-3 text-sm font-semibold leading-relaxed text-gold-pale ring-1 ring-gold/30">
+            <p className="text-sm font-semibold leading-relaxed text-ink/60">
               Rider ပေးပြီး — {order.riderName ?? ""}{order.riderPhone ? ` · ${order.riderPhone}` : ""} လာယူပါမယ်။
             </p>
           )}
           {order.status === "picked_up" && (
-            <p className="rounded-2xl bg-fresh-soft px-4 py-3 text-sm font-semibold text-fresh ring-1 ring-fresh/25">
+            <p className="text-sm font-semibold text-ink/60">
               Rider {order.riderName ?? ""} ယူသွားပြီး — customer ဆီ ပို့ဆောင်နေပါတယ်။
             </p>
           )}
           {order.status === "delivered" && (
-            <p className="rounded-2xl bg-fresh-soft px-4 py-3 text-sm font-semibold text-fresh ring-1 ring-fresh/25">
+            <p className="text-sm font-semibold text-ink/60">
               ပို့ဆောင်ပြီး{order.deliveredAt ? ` · ${formatClock(order.deliveredAt)}` : ""}{order.riderName ? ` · ${order.riderName}` : ""}။
             </p>
           )}
           {order.status === "delivery_failed" && (
-            <p className="rounded-2xl bg-chili-soft px-4 py-3 text-sm font-semibold leading-relaxed text-chili ring-1 ring-chili/25">
+            <p className="text-sm font-semibold leading-relaxed text-chili">
               ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason ?? ""} Admin က ပြန်စီစဉ်ပါမယ်။
             </p>
           )}
@@ -629,9 +629,9 @@ export function AssignControls({ state, setState, showToast, order }: {
   }
 
   return (
-    <div className="space-y-3 rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-gold/25" data-testid={`assign-${order.id}`}>
+    <div className="space-y-2.5 border-t border-gold/20 pt-3" data-testid={`assign-${order.id}`}>
       {order.status === "delivery_failed" && (
-        <p className="rounded-xl bg-chili px-3 py-2 text-sm font-extrabold leading-relaxed text-white" role="alert">
+        <p className="text-sm font-extrabold leading-relaxed text-chili" role="alert">
           ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason ?? ""} ပြန်ပို့ခိုင်းမလား၊ ပယ်မလား ဆုံးဖြတ်ပေးပါ။
         </p>
       )}
@@ -673,7 +673,7 @@ export function AssignControls({ state, setState, showToast, order }: {
       {order.status === "delivery_failed" && (
         <button type="button" data-testid={`admin-cancel-${order.id}`}
           onClick={() => { setCancelReason(""); setCancelOpen(true); }}
-          className="min-h-[48px] w-full rounded-full bg-chili-soft font-bold text-chili ring-1 ring-chili/25 active:scale-[0.98]">
+          className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/45 active:scale-[0.98]">
           Order ပယ်မယ် (အကြောင်းရင်းနဲ့)
         </button>
       )}
@@ -709,7 +709,7 @@ export function AdminOrders({ state, setState, showToast }: {
   const [wardId, setWardId] = useState<string>("all");
   const [shopId, setShopId] = useState<string>("all");
   const [query, setQuery] = useState("");
-  const [timeoutInput, setTimeoutInput] = useState(String(state.settings.acceptTimeoutMinutes));
+  const [filterOpen, setFilterOpen] = useState(false);
 
   const orders = useMemo(
     () => filterOrders(state.orders, { status, wardId, shopId, query }, now),
@@ -735,48 +735,56 @@ export function AdminOrders({ state, setState, showToast }: {
     ["cancelled", "ပယ်ထားသည်"],
   ];
 
+  const extraFilters = (wardId !== "all" ? 1 : 0) + (shopId !== "all" ? 1 : 0);
   return (
     <div className="space-y-3">
-      {(unassignedReadyCount > 0 || failedCount > 0) && (
-        <p className="rounded-2xl bg-chili px-4 py-3 font-extrabold leading-relaxed text-white shadow-lg" role="alert" data-testid="admin-attention">
-          {unassignedReadyCount > 0 && <>အသင့်ဖြစ်ပြီး rider မပေးရသေးတဲ့ order {unassignedReadyCount} ခု ရှိပါတယ်။ </>}
-          {failedCount > 0 && <>ပို့လို့မရခဲ့တဲ့ order {failedCount} ခု ဆုံးဖြတ်ပေးရန် ရှိပါတယ်။</>}
-        </p>
-      )}
-      <div className="grid grid-cols-4 gap-2 text-center" aria-label="Order အကျဉ်း">
-        {[
-          ["ဆောင်ရွက်ဆဲ", activeCount, false],
-          ["လက်ခံရန် စောင့်", pendingCount, false],
-          ["Rider မပေးရသေး", unassignedReadyCount, unassignedReadyCount > 0],
-          ["အချိန်ကျော်", overdueCount, overdueCount > 0],
-        ].map(([label, count, alert]) => (
-          <div key={label as string} className={`rounded-[14px] px-1 py-3 ring-1 ${alert ? "bg-chili text-white ring-chili" : "card-premium ring-gold/20"}`}>
-            <p className="text-lg font-extrabold">{count}</p>
-            <p className="text-xs font-semibold leading-normal opacity-75">{label}</p>
-          </div>
-        ))}
+      <div className="flex gap-2">
+        <input data-testid="admin-order-search" value={query} onChange={(e) => setQuery(e.target.value)}
+          placeholder="Code၊ ဖုန်း၊ နာမည် ရှာရန်" className={inputCls} type="search" aria-label="Order ရှာရန်" />
+        <button type="button" data-testid="admin-filter-open" onClick={() => setFilterOpen(true)}
+          className={`min-h-[48px] shrink-0 rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.98] ${extraFilters ? "gold-grad text-espresso-deep shadow-gold ring-gold/50" : "bg-white/70 text-espresso ring-gold/35"}`}>
+          စစ်ထုတ်ရန်{extraFilters ? ` (${extraFilters})` : ""}
+        </button>
       </div>
-
-      <input data-testid="admin-order-search" value={query} onChange={(e) => setQuery(e.target.value)}
-        placeholder="Order code၊ ဖုန်း၊ နာမည်၊ rider နဲ့ ရှာရန်" className={inputCls} type="search" aria-label="Order ရှာရန်" />
-
       <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="အခြေအနေ စစ်ထုတ်ရန်">
         {statusChips.map(([value, label]) => (
           <Chip key={value} testId={`admin-status-${value}`} active={status === value} onClick={() => setStatus(value)}>{label}</Chip>
         ))}
       </div>
-      <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ရပ်ကွက် စစ်ထုတ်ရန်">
-        <Chip testId="admin-ward-all" active={wardId === "all"} onClick={() => setWardId("all")}>ရပ်ကွက် အားလုံး</Chip>
-        {state.wards.map((w) => (
-          <Chip key={w.id} testId={`admin-ward-${w.id}`} active={wardId === w.id} onClick={() => setWardId(w.id)}>{w.name}</Chip>
-        ))}
-      </div>
-      <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="ဆိုင် စစ်ထုတ်ရန်">
-        <Chip testId="admin-shop-all" active={shopId === "all"} onClick={() => setShopId("all")}>ဆိုင် အားလုံး</Chip>
-        {state.shops.map((s) => (
-          <Chip key={s.id} testId={`admin-shop-${s.id}`} active={shopId === s.id} onClick={() => setShopId(s.id)}>{s.name}</Chip>
-        ))}
-      </div>
+      {filterOpen && (
+        <Sheet title="စစ်ထုတ်ရန်" onClose={() => setFilterOpen(false)}>
+          <div className="space-y-4">
+            <div>
+              <p className="mb-2 text-sm font-extrabold">ရပ်ကွက်</p>
+              <div className="flex flex-wrap gap-1.5">
+                <Chip testId="admin-ward-all" active={wardId === "all"} onClick={() => setWardId("all")}>အားလုံး</Chip>
+                {state.wards.map((w) => (
+                  <Chip key={w.id} testId={`admin-ward-${w.id}`} active={wardId === w.id} onClick={() => setWardId(w.id)}>{w.name}</Chip>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 text-sm font-extrabold">ဆိုင်</p>
+              <div className="flex flex-wrap gap-1.5">
+                <Chip testId="admin-shop-all" active={shopId === "all"} onClick={() => setShopId("all")}>အားလုံး</Chip>
+                {state.shops.map((sh) => (
+                  <Chip key={sh.id} testId={`admin-shop-${sh.id}`} active={shopId === sh.id} onClick={() => setShopId(sh.id)}>{sh.name}</Chip>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => { setWardId("all"); setShopId("all"); }}
+                className="min-h-[48px] rounded-full font-bold text-ink/55 ring-1 ring-black/10 active:scale-[0.98]">
+                ရှင်းရန်
+              </button>
+              <button type="button" data-testid="admin-filter-done" onClick={() => setFilterOpen(false)}
+                className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+                ပြီးပြီ
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      )}
 
       {orders.length === 0 && (
         <EmptyState title="Order မတွေ့ပါ" body="ရွေးထားတဲ့ စစ်ထုတ်မှုနဲ့ ကိုက်ညီတဲ့ order မရှိပါ။" />
@@ -787,28 +795,6 @@ export function AdminOrders({ state, setState, showToast }: {
           <AssignControls state={state} setState={setState} showToast={showToast} order={order} />
         </OrderCard>
       ))}
-
-      <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="ဆိုင်လက်ခံချိန် သတ်မှတ်ချက်">
-        <h3 className="font-extrabold">ဆိုင် လက်ခံရမည့် အချိန်</h3>
-        <p className="text-sm leading-relaxed text-ink/65">
-          ဆိုင်က ဒီမိနစ်အတွင်း လက်မခံရင် order အလိုအလျောက် ပယ်သွားပါမယ်။
-        </p>
-        <div className="flex gap-2">
-          <input data-testid="accept-timeout" value={timeoutInput} onChange={(e) => setTimeoutInput(e.target.value)}
-            className={inputCls} inputMode="numeric" type="number" min={1} max={120} aria-label="လက်ခံရမည့် မိနစ်" />
-          <button type="button" data-testid="accept-timeout-save"
-            onClick={() => {
-              const n = Number(timeoutInput);
-              if (!Number.isFinite(n) || n < 1 || n > 120) { showToast("၁–၁၂၀ မိနစ်အတွင်း ထည့်ပေးပါ"); return; }
-              setState((st) => (st ? { ...st, settings: { ...st.settings, acceptTimeoutMinutes: Math.round(n) } } : st));
-              showToast(`လက်ခံချိန် ${Math.round(n)} မိနစ် သတ်မှတ်ပြီးပါပြီ`);
-            }}
-            className="gold-grad min-h-[48px] shrink-0 rounded-2xl px-6 font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
-            သိမ်းရန်
-          </button>
-        </div>
-        <p className="text-sm text-ink/55">အခု သတ်မှတ်ထားတာ · {state.settings.acceptTimeoutMinutes} မိနစ်</p>
-      </section>
     </div>
   );
 }

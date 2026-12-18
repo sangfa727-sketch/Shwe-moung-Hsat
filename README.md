@@ -100,3 +100,19 @@ Live URL: https://sangfa727-sketch.github.io/Shwe-moung-Hsat/
 Local မှာ Pages ပုံစံအတိုင်း စမ်းချင်ရင် `npm run build:pages` လို့ run ပြီး
 `out/` folder ကို `/Shwe-moung-Hsat/` subpath အောက်မှာ serve လုပ်ကြည့်ပါ။
 ပုံမှန် `npm run dev` ကတော့ root (`/`) မှာပဲ အလုပ်လုပ်ပါတယ်။
+
+## Supabase ချိတ်ဆက်မှု
+
+Config (`lib/supabase-config.ts`) ဗလာဖြစ်နေသရွေ့ app က နမူနာ (demo)
+mode နဲ့ စက်တစ်လုံးတည်းထဲမှာ အလုပ်လုပ်ပါတယ်။ Supabase project
+ဖန်တီးပြီး `supabase/schema.sql` ကို SQL Editor မှာ run၊ Project URL
+နဲ့ anon/publishable key ကို `lib/supabase-config.ts` မှာ ဖြည့်ပြီး
+deploy လုပ်လိုက်ရင်:
+
+- Email/password အကောင့် (customer / ဆိုင်ရှင် / rider / admin role)
+- ဆိုင်/menu/order/rider/ငွေရှင်း data စက်အချင်းချင်း realtime update
+- Menu ပုံတွေ Storage bucket ဆီ တက်တယ်
+- RLS policy တွေက data ကို ကာကွယ်တယ် (anon key ပဲ သုံးတယ်၊
+  service_role key လုံးဝ မပါဘူး)
+
+အဆင့်ဆင့်ကို [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) မှာ ကြည့်ပါ။
