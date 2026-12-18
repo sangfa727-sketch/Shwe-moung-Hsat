@@ -4,8 +4,8 @@ export function formatMMK(amount: number): string {
   return `${Math.round(amount).toLocaleString("en-US")} ကျပ်`;
 }
 
-export function lineKey(line: Pick<CartLine, "itemId" | "option">): string {
-  return `${line.itemId}::${line.option ?? ""}`;
+export function lineKey(line: Pick<CartLine, "itemId" | "option" | "note">): string {
+  return `${line.itemId}::${line.option ?? ""}::${(line.note ?? "").trim()}`;
 }
 
 export type AddResult =
@@ -69,17 +69,18 @@ export function isShopOpenNow(shop: Shop, now = Date.now()): boolean {
 }
 
 /** Add an item to the cart, enforcing the one-shop-only rule. */
-export function addToCart(cart: Cart, shop: Shop, item: MenuItem, qty = 1, option?: string): AddResult {
+export function addToCart(cart: Cart, shop: Shop, item: MenuItem, qty = 1, option?: string, note?: string): AddResult {
   if (!isShopOpenNow(shop)) return { ok: false, reason: "shop-closed", cart };
   if (!item.isAvailable) return { ok: false, reason: "sold-out", cart };
   if (cart.shopId && cart.shopId !== shop.id && cart.lines.length > 0) {
     return { ok: false, reason: "other-shop", cart };
   }
-  const key = lineKey({ itemId: item.id, option });
+  const cleanNote = note?.trim() || undefined;
+  const key = lineKey({ itemId: item.id, option, note: cleanNote });
   const lines = cart.lines.map((l) => ({ ...l }));
   const existing = lines.find((l) => lineKey(l) === key);
   if (existing) existing.qty += qty;
-  else lines.push({ itemId: item.id, option, qty });
+  else lines.push({ itemId: item.id, option, qty, note: cleanNote });
   return { ok: true, cart: { shopId: shop.id, lines } };
 }
 
@@ -87,6 +88,26 @@ export function setLineQty(cart: Cart, key: string, qty: number): Cart {
   const lines = cart.lines
     .map((l) => (lineKey(l) === key ? { ...l, qty } : l))
     .filter((l) => l.qty > 0);
+  return { shopId: lines.length ? cart.shopId : null, lines };
+}
+
+/**
+ * Edit one cart line (Section 4): change option and/or per-item note.
+ * If the edited line now matches another line, quantities merge so the
+ * cart never shows duplicate rows.
+ */
+export function updateCartLine(
+  cart: Cart, key: string, patch: { option?: string; note?: string },
+): Cart {
+  const lines: CartLine[] = [];
+  for (const l of cart.lines) {
+    const next = lineKey(l) === key
+      ? { ...l, option: patch.option, note: patch.note?.trim() || undefined }
+      : { ...l };
+    const dup = lines.find((x) => lineKey(x) === lineKey(next));
+    if (dup) dup.qty += next.qty;
+    else lines.push(next);
+  }
   return { shopId: lines.length ? cart.shopId : null, lines };
 }
 

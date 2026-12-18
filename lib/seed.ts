@@ -30,7 +30,7 @@ export function seedState(): AppState {
     { id: "item-mohinga", shopId: "shop-tea", name: "မုန့်ဟင်းခါး", price: 3000, category: "မုန့်ဟင်းခါး", description: "ငါးခူ မုန့်ဟင်းခါး", isAvailable: true, isDemo: true },
   ];
   return {
-    schemaVersion: 6,
+    schemaVersion: 7,
     cityName: "မိုင်းဆတ်",
     wards,
     shops,
@@ -43,6 +43,7 @@ export function seedState(): AppState {
     // Commission rate deliberately unset — model not decided yet.
     settings: { acceptTimeoutMinutes: 10, commissionPercent: null },
     settlementMarks: {},
+    customer: { name: "", phone: "", addresses: [], favouriteShopIds: [] },
   };
 }
 

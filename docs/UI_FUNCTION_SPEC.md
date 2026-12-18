@@ -6,14 +6,14 @@
 > functions described here** — so every screen, field, action and state below
 > is factual to the shipped UI, not aspirational.
 >
-> **Program order:** 1 Shop owner ✅ (this section) → 2 Admin → 3 Rider →
-> 4 Customer final check → backend spec/build.
+> **Program order:** 1 Shop owner ✅ → 2 Admin ✅ → 3 Rider ✅ →
+> 4 Customer final check ✅ → **backend spec/build (this document, final)**.
 >
 > **Current data reality:** on-device only (`localStorage`, store schema
-> **v4**, key `shwe-moung-hsat-m1-v1`), clearly labelled **နမူနာ demo**.
+> **v7**, key `shwe-moung-hsat-m1-v1`), clearly labelled **နမူနာ demo**.
 > A Supabase layer exists in the repo but is **paused** by user direction;
-> new Section-1 fields are not yet in `supabase/schema.sql` or the row
-> mappers — the backend build must add them (listed per entity below).
+> Section 1–4 fields marked ★ are not yet in `supabase/schema.sql` or the
+> row mappers — the backend build must add them (listed per entity below).
 > Money is MMK (integer ကျပ်). Times are epoch ms unless noted.
 > City: မိုင်းဆတ်, organised by wards (ရပ်ကွက်).
 
@@ -467,5 +467,164 @@ on-device preview; connected mode: account rider locked to own work.
 
 ---
 
-## Later sections (to be appended as built)
-- **Section 4 — Customer final check:** _pending._
+## Section 4 — Customer (ဝယ်သူ) — final check
+
+Layout/placement was already user-approved; this section polished and
+completed functions only. No fake promo/discount/rating/calories.
+
+### 4.1 Home (ဆိုင်များ)
+- Ward selector chips (fee + minutes banner for the selected ward;
+  fee is by **customer ward**), search across shops **and menu items**
+  (item results list with shop + price + sold-out/closed state, tap →
+  shop), category circles, "ဒီရပ်ကွက်က ဆိုင်များသာ" toggle.
+- **Sort chips (real fields only):** ဖွင့်ထားတာ အရင် (default) /
+  အမြန်ဆုံး ရောက်မည် (prep + ward delivery minutes) / အနည်းဆုံး
+  မှာရတာ နည်းတာ (min-order ascending). Open shops always above closed.
+- **♥ favourite toggle** on every shop card (persisted), "♥ အကြိုက်ဆုံးသာ"
+  filter; **recently-ordered shops** shortcut row from real order
+  history (cancelled/rejected skipped).
+- Shop card: cover/art, name, category·ward, demo badge, state pill
+  (ဖွင့်ထားသည် / ပိတ်ထားသည် / ယာယီရပ်ထားသည် / ဖွင့်ချိန် HH:MM–HH:MM /
+  ဒီနေ့ ပိတ်ရက်), ETA chip, delivery fee, min-order.
+- **Cart bar (non-blocking):** compact floating pill (max 340px, not
+  full-width), shows item count + total + min-order remaining; page
+  gets extra bottom scroll padding while it is visible so the last
+  card always scrolls fully clear and stays tappable.
+
+### 4.2 Shop detail
+- Header card: cover, name, category·ward, state pill, ♥ favourite,
+  description, address/landmark, hours, ETA breakdown, fee, min-order,
+  big **call shop** button when a phone exists.
+- **Menu search** within the shop + **sticky category chip nav**
+  (tap scrolls to the category section).
+- Item rows: photo/art, name, ★ လူကြိုက်များ, description, price,
+  sold-out/closed state, quick add / stepper. Tapping the item opens
+  the **item detail sheet**: photo, description, options with price
+  deltas, **per-item note**, quantity, total-priced add button;
+  blocked state explained instead of a dead button.
+- One-shop cart rule: adding from another shop asks to clear first.
+
+### 4.3 Cart (ခြင်း)
+- Lines with option + per-item note shown; quantity stepper, remove,
+  **edit sheet** (change option/note; duplicates merge), clear-cart
+  confirm, sold-out line warning.
+- Totals card: subtotal, ward delivery fee, total, ETA; closed-shop
+  alert; **min-order progress bar** + remaining amount; checkout
+  button disabled with the reason visible above it.
+- Empty state with browse CTA.
+
+### 4.4 Checkout
+- Order summary (items incl. notes, fee, total, ETA breakdown).
+- **Saved-address picker** (label chips + "လိပ်စာ အသစ်"); selecting one
+  fills ward/address/landmark and updates fee/total. Name/phone
+  prefilled from the customer profile; default address prefilled.
+- Ward chips (fee shown, totals update live), address/landmark/note,
+  **"ဒီလိပ်စာ သိမ်းထားမယ်"** toggle + label for new addresses.
+- Payment: COD / KBZPay / Wave — manual confirmation only, honest
+  note that in-app transfer is not possible yet (no gateway).
+- **Review card** before submit (name/phone/address/ward/payment/
+  total/ETA), Burmese validation errors, **duplicate-submit guard**
+  (button disables while submitting), accept-timeout explanation.
+- On success the profile (name/phone) and optionally the address are
+  saved for next time.
+
+### 4.5 Orders (Order)
+- Grouped **ဆောင်ရွက်ဆဲ → ပို့ဆောင်ပြီး (5 + more) → ပယ်ပြီး/ငြင်းပြီး**.
+- Most recent active order is prominent: status + **live ETA countdown**
+  banner (minutes left, or minutes overdue in red), expanded timeline.
+- Timeline all states with timestamps, rider name + tappable phone,
+  delivered on-time/late vs promised ETA, reject/cancel/fail reasons.
+- Actions: big **call rider** when assigned, cancel (pending only,
+  confirm), **copy order summary** (real clipboard), **reorder**
+  (respects sold-out/closed/one-shop/min-order via cart rules, skipped
+  items reported by name). Empty state with CTA.
+
+### 4.6 Customer profile (ကိုယ်ရေး — header button, no extra tab)
+- Honest demo/connected note (data on this device).
+- Name/phone edit (Myanmar phone validated/normalised), default
+  address shown, **address book** (add/edit/delete/set-default, ward +
+  fee per address), ♥ favourite shops (tap → shop, ♥ to remove),
+  recently-ordered shortcuts, orders shortcut.
+
+### 4.7 Notifications & overlays (app-wide rule)
+- **Toasts never block:** single small pill below the header,
+  `pointer-events: none`, auto-dismiss ~2.6s, replaced (never stacked)
+  by the next toast. Taps pass through to cards beneath.
+- Floating bars (cart bar, bottom nav) are compact pills and the page
+  always carries enough bottom scroll padding for the last card to
+  clear them. Banners/alerts are in-flow. Sheets are modal by design
+  with a close button and backdrop tap.
+
+### 4.8 Entities & fields this section adds (backend build list)
+- ★ `customer_profiles(user_id, name, phone)` — or columns on
+  `profiles`; customer reads/writes own row only.
+- ★ `customer_addresses(id, user_id, label, ward_id, address,
+  landmark, is_default)` — exactly one default per user (partial
+  unique index); ward must exist; fee/minutes always derived from the
+  ward row at order time, never stored on the address.
+- ★ `customer_favourite_shops(user_id, shop_id, created_at)` PK
+  (user_id, shop_id); own rows only.
+- ★ `order_items.note text` (per-item note snapshot) and cart lines
+  carry `note` client-side; lines differing only by note are separate.
+- Derived: shop sort modes, item search, recently-ordered shops,
+  min-order progress, ETA countdown, customer order groups.
+- Server rules: order creation re-validates shop open (manual toggle +
+  hours + closed days + suspension), item availability, option
+  validity, min-order, ward fee, phone format — never trust client
+  totals; snapshot item name/option/note/unit price; one shop per
+  order; duplicate-submit protection (idempotency key per checkout).
+
+### 4.9 Honest limits of this section today
+- On-device/demo only: favourites/addresses/profile live in
+  `localStorage`; orders do not reach another phone until the backend
+  is connected. No push notifications, no payment gateway, no GPS.
+- Not device-verified: headless 390×844 journey + unit tests only.
+
+---
+
+## Backend build summary (for ChatGPT)
+
+**Entities:** `profiles` (role customer/shop_owner/rider/admin),
+`wards` (fee, minutes, sort_order), `shops` (owner, ward, category,
+description, phone, address, landmark, cover, is_open, open/close
+time, closed_days, prep_minutes, min_order, is_suspended +
+suspend_reason, menu_categories), `menu_items` (shop, name, price,
+category, description, photo, is_available, options + option_prices,
+is_popular), `riders` (name, phone, vehicle, is_active, is_online,
+user_id), `orders` (code, shop, customer snapshot, ward snapshot,
+address/landmark/note, payment_method, subtotal, delivery_fee, total,
+eta/accept deadlines, status, history, rider snapshot + timestamps,
+prep_extra_minutes, cod_collected + cod_note, fail/cancel reasons,
+picked_item_keys, rider_notes), `order_items` (snapshots incl. note),
+`settings` (city, accept_timeout, commission_percent nullable),
+`settlement_marks` (date × shop/rider, paid_at),
+`customer_addresses`, `customer_favourite_shops`.
+
+**Order status flow:** pending → accepted → preparing → ready →
+assigned → picked_up → delivered; side exits rejected (pending),
+cancelled (pending by customer; admin with reason; auto-cancel on
+accept timeout — server job), delivery_failed (rider, reason) →
+reassign (assigned) or admin cancel. Early rider assignment while
+accepted/preparing is allowed; ready then goes straight to assigned.
+Every transition is role-checked server-side (customer own pending
+cancel; owner own shop accept/reject/preparing/ready; admin assign/
+reassign/unassign/cancel/suspend/settle; rider own assigned pickup/
+deliver/fail) and appended to history with timestamp + reason.
+
+**Money rules:** integer MMK; total = item subtotal (option deltas
+included) + customer-ward delivery fee; ETA = shop prep (+ owner
+prep-extra on accept) + ward delivery minutes; COD collected ≠ total
+requires a note; KBZPay/Wave are manual-confirmation records only.
+Commission is calculated **only** when admin sets a percent, on item
+subtotal; delivery fees are always reported separately.
+
+**Open business questions (owner must decide — do not invent):**
+1. Commission rate/model (currently unset; UI shows မသတ်မှတ်ရသေး).
+2. Who keeps the delivery fee (platform / rider / split).
+3. Real ward list with fees/minutes, real shops/menus, rider roster.
+4. Payment beyond COD + manual KBZPay/Wave (gateway? QR?).
+5. Notifications (push / Telegram bot) and account auth method.
+6. Backend hosting choice (Supabase layer exists in-repo, paused;
+   schema/RLS in `supabase/schema.sql`, setup in
+   `docs/SUPABASE_SETUP.md` — Sections 1–4 ★ fields must be added).
+

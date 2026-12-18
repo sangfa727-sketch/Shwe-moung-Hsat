@@ -4,7 +4,7 @@ import type { AppState, Order, OrderStatus, PaymentMethod, Shop, Ward } from "@/
 import { cartTotals, formatMMK, unitPriceWithOption } from "@/lib/logic";
 import {
   PAYMENT_LABELS, STATUS_LABELS, createOrder, filterOrders, isActiveOrder,
-  isOverdue, isUnassignedReady, isValidMyanmarPhone, replaceOrder, type OrderAction,
+  isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, replaceOrder, type OrderAction,
 } from "@/lib/order-logic";
 import {
   adminCancelFailed, assignRider, canAssignRider, deliveredTiming, isRiderOnline, unassignRider,
@@ -17,6 +17,9 @@ import {
   adminCancelOrder, bulkAssignRider, canAdminCancel, filterByDateRange, groupAdminOrders,
 } from "@/lib/admin-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, copyToClipboard, inputCls } from "./ui";
+import {
+  defaultAddress, ensureCustomer, etaMinutesLeft, groupCustomerOrders, upsertAddress,
+} from "@/lib/customer-logic";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 
@@ -213,7 +216,7 @@ export function OrderCard({
           <div className="space-y-1.5 rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-primary/20">
             {order.items.map((i, idx) => (
               <div key={idx} className="flex items-baseline justify-between gap-3 text-sm">
-                <span>{i.name}{i.option ? ` (${i.option})` : ""} × {i.qty}</span>
+                <span>{i.name}{i.option ? ` (${i.option})` : ""} × {i.qty}{i.note ? <span className="block text-[13px] font-semibold text-teal">မှတ်ချက် · {i.note}</span> : null}</span>
                 <span className="shrink-0 font-semibold">{formatMMK(i.unitPrice * i.qty)}</span>
               </div>
             ))}
@@ -253,13 +256,28 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
 }) {
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
-  const [landmark, setLandmark] = useState("");
+  const customer = ensureCustomer(state.customer);
+  const savedDefault = defaultAddress(customer);
+  const [name, setName] = useState(customer.name);
+  const [phone, setPhone] = useState(customer.phone);
+  const [address, setAddress] = useState(savedDefault?.address ?? "");
+  const [landmark, setLandmark] = useState(savedDefault?.landmark ?? "");
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(savedDefault?.id ?? null);
+  const [saveAddress, setSaveAddress] = useState(!savedDefault);
+  const [addressLabel, setAddressLabel] = useState("အိမ်");
   const [note, setNote] = useState("");
   const [payment, setPayment] = useState<PaymentMethod>("cod");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+
+  // Prefill the default address's ward once, so fee/total match it.
+  useEffect(() => {
+    if (savedDefault && savedDefault.wardId !== selectedWard.id &&
+        state.wards.some((w) => w.id === savedDefault.wardId)) {
+      setState((st) => (st ? { ...st, selectedWardId: savedDefault.wardId } : st));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!shop || state.cart.lines.length === 0) {
     return (
@@ -271,6 +289,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
   }
 
   function submit() {
+    if (submitting) return; // duplicate-submit guard
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.name = "နာမည် ထည့်ပေးပါ";
     if (!isValidMyanmarPhone(phone)) errs.phone = "ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)";
@@ -288,6 +307,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
       existingOrderCount: state.orders.length,
     });
     if (!result.ok) {
+      setSubmitting(false);
       showToast(
         result.reason === "shop-closed" ? "ဆိုင် ပိတ်သွားပါပြီ"
         : result.reason === "below-minimum" ? `အနည်းဆုံး ${formatMMK(shop?.minOrder ?? 0)} ဖိုး မှာပေးပါ`
@@ -296,6 +316,22 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
       );
       return;
     }
+    setSubmitting(true);
+    // Remember profile (and the address, if asked) for next time.
+    setState((st) => {
+      if (!st) return st;
+      let cust = { ...ensureCustomer(st.customer), name: name.trim(), phone: normalizePhone(phone) };
+      const duplicate = cust.addresses.some(
+        (a) => a.wardId === selectedWard.id && a.address === address.trim(),
+      );
+      if (saveAddress && !duplicate) {
+        cust = upsertAddress(cust, {
+          label: addressLabel, wardId: selectedWard.id,
+          address, landmark, isDefault: cust.addresses.length === 0,
+        });
+      }
+      return { ...st, customer: cust };
+    });
     onDone(result.order);
   }
 
@@ -316,7 +352,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
           if (!item) return null;
           return (
             <div key={`${line.itemId}-${line.option ?? ""}`} className="flex items-baseline justify-between gap-3 text-sm">
-              <span>{item.name}{line.option ? ` (${line.option})` : ""} × {line.qty}</span>
+              <span>{item.name}{line.option ? ` (${line.option})` : ""} × {line.qty}{line.note ? <span className="block text-[13px] font-semibold text-teal">မှတ်ချက် · {line.note}</span> : null}</span>
               <span className="shrink-0 font-semibold">{formatMMK(unitPriceWithOption(item, line.option) * line.qty)}</span>
             </div>
           );
@@ -338,6 +374,29 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
       </section>
 
       <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="ပို့ရမည့်သူ အချက်အလက်">
+        {customer.addresses.length > 0 && (
+          <div>
+            <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">သိမ်းထားသော လိပ်စာ ရွေးရန်</span>
+            <div className="flex flex-wrap gap-2">
+              {customer.addresses.map((a) => (
+                <Chip key={a.id} testId={`co-saved-${a.id}`} active={selectedAddressId === a.id}
+                  onClick={() => {
+                    setSelectedAddressId(a.id);
+                    setAddress(a.address);
+                    setLandmark(a.landmark);
+                    setSaveAddress(false);
+                    setState((st) => (st ? { ...st, selectedWardId: a.wardId } : st));
+                  }}>
+                  {a.label}{a.isDefault ? " · အဓိက" : ""}
+                </Chip>
+              ))}
+              <Chip testId="co-saved-new" active={selectedAddressId === null}
+                onClick={() => { setSelectedAddressId(null); setAddress(""); setLandmark(""); setSaveAddress(true); }}>
+                လိပ်စာ အသစ်
+              </Chip>
+            </div>
+          </div>
+        )}
         <Field label="နာမည်">
           <input data-testid="co-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="သင့်နာမည်" autoComplete="name" />
         </Field>
@@ -351,19 +410,34 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
           <div className="flex flex-wrap gap-2">
             {state.wards.map((w) => (
               <Chip key={w.id} testId={`co-ward-${w.id}`} active={w.id === selectedWard.id}
-                onClick={() => setState((s) => (s ? { ...s, selectedWardId: w.id } : s))}>
+                onClick={() => { setSelectedAddressId(null); setState((s) => (s ? { ...s, selectedWardId: w.id } : s)); }}>
                 {w.name} · {formatMMK(w.deliveryFee)}
               </Chip>
             ))}
           </div>
         </div>
         <Field label="လိပ်စာ">
-          <input data-testid="co-address" value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} placeholder="လမ်း၊ အိမ်နံပါတ်" autoComplete="street-address" />
+          <input data-testid="co-address" value={address} onChange={(e) => { setAddress(e.target.value); setSelectedAddressId(null); }} className={inputCls} placeholder="လမ်း၊ အိမ်နံပါတ်" autoComplete="street-address" />
         </Field>
         {errors.address && <p role="alert" className={errCls}>{errors.address}</p>}
         <Field label="အနီးအနား အမှတ်အသား (မထည့်လည်းရ)">
           <input data-testid="co-landmark" value={landmark} onChange={(e) => setLandmark(e.target.value)} className={inputCls} placeholder="ဥပမာ — ဈေးအနီး၊ ကျောင်းရှေ့" />
         </Field>
+        {selectedAddressId === null && (
+          <div className="space-y-2">
+            <button type="button" data-testid="co-save-address" aria-pressed={saveAddress}
+              onClick={() => setSaveAddress(!saveAddress)}
+              className="flex min-h-[48px] w-full items-center justify-between rounded-2xl bg-white/80 px-4 font-semibold ring-1 ring-primary/25 active:scale-[0.99]">
+              ဒီလိပ်စာ သိမ်းထားမယ်
+              <span className={`flex h-7 w-7 items-center justify-center rounded-full font-extrabold ${saveAddress ? "primary-grad text-primary-ink" : "bg-black/10 text-transparent"}`} aria-hidden>✓</span>
+            </button>
+            {saveAddress && (
+              <Field label="လိပ်စာ အမည်">
+                <input data-testid="co-address-label" value={addressLabel} onChange={(e) => setAddressLabel(e.target.value)} className={inputCls} placeholder="အိမ် / အလုပ်" />
+              </Field>
+            )}
+          </div>
+        )}
         <Field label="မှတ်ချက် (မထည့်လည်းရ)">
           <input data-testid="co-note" value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} placeholder="ဥပမာ — အစပ် လျှော့ပေးပါ" />
         </Field>
@@ -388,8 +462,16 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
         ))}
       </section>
 
-      <PrimaryBtn testId="checkout-submit" onClick={submit}>
-        Order တင်မယ် · {formatMMK(totals.total)}
+      <section className="space-y-1.5 rounded-[16px] bg-teal px-4 py-3 text-sm leading-relaxed text-white/85" aria-label="မတင်ခင် ပြန်စစ်ရန်" data-testid="checkout-review">
+        <p className="font-extrabold text-primary-pale">မတင်ခင် ပြန်စစ်ပေးပါ</p>
+        <p>{name.trim() || "နာမည် မထည့်ရသေး"} · {phone.trim() || "ဖုန်း မထည့်ရသေး"}</p>
+        <p>{address.trim() || "လိပ်စာ မထည့်ရသေး"}{landmark.trim() ? ` (${landmark.trim()})` : ""} · {selectedWard.name}</p>
+        <p>{PAYMENT_LABELS[payment]} · စုစုပေါင်း <b className="text-primary-pale">{formatMMK(totals.total)}</b>
+          {totals.etaMinutes !== null ? ` · ခန့်မှန်း ${totals.etaMinutes} မိနစ်` : ""}</p>
+      </section>
+
+      <PrimaryBtn testId="checkout-submit" disabled={submitting} onClick={submit}>
+        {submitting ? "တင်နေပါသည်…" : `Order တင်မယ် · ${formatMMK(totals.total)}`}
       </PrimaryBtn>
       <p className="text-center text-sm leading-relaxed text-ink/55">
         ဆိုင်က {state.settings.acceptTimeoutMinutes} မိနစ်အတွင်း လက်မခံရင် order အလိုအလျောက် ပယ်သွားပါမယ်။
@@ -400,50 +482,115 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
 
 /* --------------------------- Customer orders --------------------------- */
 
-export function CustomerOrders({ state, focusOrderId, onCancel, onReorder, onBrowse }: {
+export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReorder, onBrowse }: {
   state: AppState;
   focusOrderId: string | null;
+  showToast: (m: string) => void;
   onCancel: (order: Order) => void;
   onReorder: (order: Order) => void;
   onBrowse: () => void;
 }) {
-  const now = useNow();
+  const now = useNow(15000);
   const [cancelId, setCancelId] = useState<string | null>(null);
-  const orders = useMemo(() => filterOrders(state.orders, {}, now), [state.orders, now]);
+  const [showAllDone, setShowAllDone] = useState(false);
+  const groups = useMemo(() => groupCustomerOrders(state.orders), [state.orders]);
   const cancelOrder = state.orders.find((o) => o.id === cancelId);
+  const total = groups.active.length + groups.done.length + groups.ended.length;
+
+  async function copySummary(order: Order) {
+    const ok = await copyToClipboard(orderSummaryText(order));
+    showToast(ok ? `Order ${order.code} အကျဉ်း ကူးပြီးပါပြီ` : "ကူးလို့မရပါ — ထပ်ကြိုးစားကြည့်ပါ");
+  }
+
+  function actions(order: Order) {
+    return (
+      <div className="space-y-2">
+        {isActiveOrder(order) && order.riderPhone && (
+          <a href={`tel:${order.riderPhone}`} data-testid={`order-rider-call-btn-${order.id}`}
+            className="flex min-h-[50px] items-center justify-center rounded-full bg-teal px-5 font-extrabold text-primary-pale shadow active:scale-[0.98]">
+            Rider {order.riderName ?? ""} ကို ခေါ်ရန် · {order.riderPhone}
+          </a>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {order.status === "pending" && (
+            <button type="button" data-testid={`order-cancel-${order.id}`} onClick={() => setCancelId(order.id)}
+              className="min-h-[48px] flex-1 rounded-full bg-danger-soft px-4 font-bold text-danger ring-1 ring-danger/25 active:scale-[0.98]">
+              Order ပယ်ရန်
+            </button>
+          )}
+          <button type="button" data-testid={`order-copy-${order.id}`} onClick={() => void copySummary(order)}
+            className="min-h-[48px] flex-1 rounded-full bg-white px-4 font-bold text-teal ring-1 ring-primary/35 active:scale-[0.98]">
+            အကျဉ်း ကူးရန်
+          </button>
+          <button type="button" data-testid={`order-reorder-${order.id}`} onClick={() => onReorder(order)}
+            className="primary-grad min-h-[48px] flex-1 rounded-full px-4 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
+            ပြန်မှာရန်
+          </button>
+        </div>
+        {order.status === "ready" && (
+          <p className="rounded-2xl bg-success-soft px-4 py-3 text-sm font-semibold leading-relaxed text-success ring-1 ring-success/25">
+            အစားအစာ အသင့်ဖြစ်ပါပြီ။ Rider ပေးပြီးရင် ဒီနေရာမှာ rider နာမည်နဲ့ ဖုန်း ပေါ်လာပါမယ်။
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  function section(title: string, orders: Order[], prominentFirst = false) {
+    if (orders.length === 0) return null;
+    return (
+      <section aria-label={title} className="space-y-2">
+        <h3 className="flex items-center gap-2 text-[14px] font-extrabold tracking-tight">
+          <span className="primary-grad h-4 w-1 rounded-full" aria-hidden />
+          {title}
+          <span className="rounded-full bg-teal px-2 py-0.5 text-[11px] font-extrabold text-primary-pale">{orders.length}</span>
+        </h3>
+        {orders.map((order, idx) => {
+          const left = etaMinutesLeft(order, now);
+          const prominent = prominentFirst && idx === 0;
+          return (
+            <div key={order.id} className={prominent ? "rounded-[18px] ring-2 ring-primary/70" : ""}>
+              {prominent && (
+                <p className={`rounded-t-[18px] px-4 py-2.5 text-sm font-extrabold ${left < 0 ? "bg-danger text-white" : "bg-teal text-primary-pale"}`}
+                  data-testid="active-order-banner" role="status">
+                  {STATUS_LABELS[order.status]} ·{" "}
+                  {left >= 0
+                    ? `ရောက်ရန် ခန့်မှန်း ${left} မိနစ် ကျန် (${formatClock(order.etaDeadline)} အတွင်း)`
+                    : `သတ်မှတ်ချိန်ထက် ${-left} မိနစ် ကျော်နေပါတယ်`}
+                </p>
+              )}
+              <OrderCard order={order} now={now} defaultOpen={order.id === focusOrderId || prominent}>
+                {actions(order)}
+              </OrderCard>
+            </div>
+          );
+        })}
+      </section>
+    );
+  }
+
+  const visibleDone = showAllDone ? groups.done : groups.done.slice(0, 5);
 
   return (
-    <div className="rise space-y-3">
+    <div className="rise space-y-3.5">
       <h2 className="flex items-center gap-2 text-[16px] font-extrabold tracking-tight">
         <span className="primary-grad h-5 w-1 rounded-full" aria-hidden />မှာထားသော Order များ
       </h2>
-      {orders.length === 0 && (
+      {total === 0 && (
         <>
           <EmptyState title="Order မရှိသေးပါ" body="ဆိုင်က အစားအစာ ရွေးပြီး order တင်လိုက်ပါ။" />
           <PrimaryBtn onClick={onBrowse}>ဆိုင်များ ကြည့်ရန်</PrimaryBtn>
         </>
       )}
-      {orders.map((order) => (
-        <OrderCard key={order.id} order={order} now={now} defaultOpen={order.id === focusOrderId}>
-          <div className="flex flex-wrap gap-2">
-            {order.status === "pending" && (
-              <button type="button" data-testid={`order-cancel-${order.id}`} onClick={() => setCancelId(order.id)}
-                className="min-h-[48px] flex-1 rounded-full bg-danger-soft px-5 font-bold text-danger ring-1 ring-danger/25 active:scale-[0.98]">
-                Order ပယ်ရန်
-              </button>
-            )}
-            <button type="button" data-testid={`order-reorder-${order.id}`} onClick={() => onReorder(order)}
-              className="primary-grad min-h-[48px] flex-1 rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
-              ပြန်မှာရန်
-            </button>
-          </div>
-          {order.status === "ready" && (
-            <p className="rounded-2xl bg-success-soft px-4 py-3 text-sm font-semibold leading-relaxed text-success ring-1 ring-success/25">
-              အစားအစာ အသင့်ဖြစ်ပါပြီ။ Rider ပေးပြီးရင် ဒီနေရာမှာ rider နာမည်နဲ့ ဖုန်း ပေါ်လာပါမယ်။
-            </p>
-          )}
-        </OrderCard>
-      ))}
+      {section("ဆောင်ရွက်ဆဲ", groups.active, true)}
+      {section("ပို့ဆောင်ပြီး", visibleDone)}
+      {groups.done.length > 5 && (
+        <button type="button" data-testid="orders-done-more" onClick={() => setShowAllDone(!showAllDone)}
+          className="min-h-[44px] w-full rounded-full bg-white/85 text-sm font-extrabold text-teal shadow-sm ring-1 ring-primary/30 active:scale-[0.98]">
+          {showAllDone ? "အနည်းငယ်သာ ပြရန်" : `နောက်ထပ် ${groups.done.length - 5} ခု ပြရန်`}
+        </button>
+      )}
+      {section("ပယ်ပြီး / ငြင်းပြီး", groups.ended)}
 
       {cancelOrder && (
         <ConfirmDialog
