@@ -314,15 +314,15 @@ export default function App() {
         <button
           type="button" data-testid="cart-bar"
           onClick={() => setView("cart")}
-          className="primary-grad fixed inset-x-3.5 bottom-[76px] z-40 mx-auto flex min-h-[50px] w-[calc(100%-28px)] max-w-[412px] items-center justify-between rounded-xl px-4 text-[15px] font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/60 transition active:scale-[0.99]"
+          className="primary-grad fixed inset-x-3.5 bottom-[96px] z-40 mx-auto flex min-h-[54px] w-[calc(100%-28px)] max-w-[412px] items-center justify-between rounded-full px-5 text-[15px] font-extrabold text-primary-ink shadow-primary transition active:scale-[0.98]"
         >
           <span>ခြင်း · {totals.itemCount} မျိုး</span>
           <span>{formatMMK(totals.total)} · ကြည့်ရန် ›</span>
         </button>
       )}
 
-      <nav className="fixed inset-x-0 bottom-0 z-40" aria-label="အဓိက မီနူး">
-        <div className="glass-dark mx-auto grid w-full max-w-[440px] border-t border-primary/25 pb-[env(safe-area-inset-bottom)] sm:border-x sm:border-primary/25"
+      <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" aria-label="အဓိက မီနူး">
+        <div className="glass-dark mx-auto grid w-full max-w-[416px] rounded-[28px] px-1.5 py-1.5 shadow-[0_18px_36px_-16px_rgba(7,46,44,0.7)] ring-1 ring-white/10"
           style={{ gridTemplateColumns: `repeat(${[tabs.home, tabs.cart, tabs.orders, tabs.owner, tabs.admin].filter(Boolean).length}, minmax(0, 1fr))` }}>
           {(([
             ["home", "ဆိုင်များ", "⌂", 0, tabs.home],
@@ -335,9 +335,9 @@ export default function App() {
               key={v} type="button" data-testid={`nav-${v}`}
               onClick={() => { setView(v); if (v !== "home") setShopDetailId(null); }}
               aria-current={view === v ? "page" : undefined}
-              className={`relative flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-xs font-semibold transition ${view === v || (v === "cart" && view === "checkout") ? "text-primary-pale" : "text-white/50"}`}
+              className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-full text-xs font-semibold transition ${view === v || (v === "cart" && view === "checkout") ? "text-primary-pale" : "text-white/50"}`}
             >
-              <span className={`relative flex h-7 w-11 items-center justify-center rounded-full text-base leading-none transition ${view === v || (v === "cart" && view === "checkout") ? "primary-grad text-primary-ink shadow-primary" : ""}`} aria-hidden>
+              <span className={`relative flex h-8 w-12 items-center justify-center rounded-full text-base leading-none transition ${view === v || (v === "cart" && view === "checkout") ? "primary-grad text-primary-ink shadow-primary" : ""}`} aria-hidden>
                 {icon}
                 {badge > 0 && (
                   <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-extrabold text-white shadow" data-testid={`nav-badge-${v}`}>
@@ -352,7 +352,7 @@ export default function App() {
       </nav>
 
       {toast && (
-        <div role="status" className="toast-in glass-dark fixed inset-x-4 bottom-36 z-50 mx-auto max-w-[400px] rounded-xl px-4 py-3 text-center text-sm font-semibold text-primary-pale shadow-2xl ring-1 ring-primary/40">
+        <div role="status" className="toast-in glass-dark fixed inset-x-4 bottom-40 z-50 mx-auto max-w-[400px] rounded-full px-5 py-3 text-center text-sm font-semibold text-primary-pale shadow-2xl ring-1 ring-white/10">
           {toast}
         </div>
       )}
@@ -402,7 +402,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
 
       <div>
         <input data-testid="search" value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="ဆိုင် သို့မဟုတ် အစားအစာ ရှာရန်" className={inputCls} type="search" aria-label="ရှာရန်" />
+          placeholder="ဆိုင် သို့မဟုတ် အစားအစာ ရှာရန်" className="min-h-[52px] w-full rounded-full bg-white px-5 py-2.5 text-base text-ink shadow-[0_10px_24px_-16px_rgba(120,84,20,0.55)] ring-1 ring-line outline-none transition placeholder:text-ink/35 focus:ring-2 focus:ring-primary-bright" type="search" aria-label="ရှာရန်" />
       </div>
 
       <div className="no-scrollbar -mx-3.5 flex gap-1.5 overflow-x-auto px-3.5 pb-1" aria-label="အမျိုးအစား">
@@ -414,12 +414,12 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
 
       <section aria-label="ဆိုင်စာရင်း" className="space-y-2">
         {shops.length === 0 && <EmptyState title="ဆိုင် မတွေ့ပါ" body="ရှာထားတာ သို့မဟုတ် ရွေးထားတဲ့ အမျိုးအစားနဲ့ ကိုက်ညီတဲ့ ဆိုင် မရှိသေးပါ။" />}
-        {shops.map((shop) => {
+        {shops.map((shop, shopIdx) => {
           const ward = state.wards.find((w) => w.id === shop.wardId);
           const openNow = isShopOpenNow(shop);
           return (
             <button key={shop.id} type="button" data-testid={`shop-${shop.id}`} onClick={() => onOpenShop(shop.id)}
-              className="card-premium flex w-full items-center gap-3 rounded-[16px] p-3 text-left transition active:scale-[0.995]">
+              className={`card-premium ${shopIdx % 2 === 1 ? "card-tint-teal" : ""} flex w-full items-center gap-3 p-3 text-left transition active:scale-[0.99]`}>
               {shop.coverPhotoDataUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={shop.coverPhotoDataUrl} alt="" className={`h-14 w-14 shrink-0 rounded-[14px] object-cover shadow-sm ring-1 ring-primary/25 ${openNow ? "" : "art-dim"}`} />
@@ -823,7 +823,7 @@ function Admin({ state, setState, showToast, connected, profile, onSignOut }: {
         )}
       </section>
 
-      <div className="grid grid-cols-4 gap-1 rounded-full bg-teal p-1" role="tablist" aria-label="စီမံခန့်ခွဲမှု ရွေးရန်">
+      <div className="grid grid-cols-4 gap-1 rounded-full bg-teal p-1 shadow-[0_14px_28px_-18px_rgba(7,46,44,0.8)]" role="tablist" aria-label="စီမံခန့်ခွဲမှု ရွေးရန်">
         {([
           ["orders", "Order"],
           ["riders", "Rider"],

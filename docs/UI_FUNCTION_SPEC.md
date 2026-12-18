@@ -46,7 +46,15 @@ theme/background and `app/layout.tsx` themeColor match.
 | `danger` | `#B42318` (+soft `#FDECEA`) | reject, overdue, errors, COD collect |
 
 Category art thumbnails use turmeric/teal/green gradients (`art-*` in
-`globals.css`). Desktop ambient around the 440px app column is deep teal
+`globals.css`). Premium style layer (user refinement 2026-12-19, reference food-app
+finish, layout/placement unchanged): 22px card radii with pastel
+turmeric/teal tinted surfaces (shop cards alternate), layered soft
+shadows instead of hard borders, pill primary buttons/cart bar with
+smooth turmeric gradient + coloured shadow, floating pill bottom-nav
+with active pill highlight, pill search bar, 28px sheet radii, rounded
+food-art thumbnails, gentle press scale + transitions.
+
+Desktop ambient around the 440px app column is deep teal
 (`#0E3A38 → #07211F`) with a turmeric glow.
 
 ---

@@ -173,7 +173,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId }: 
         )}
       </section>
 
-      <div className="grid grid-cols-4 gap-1 rounded-full bg-teal p-1" role="tablist" aria-label="ဆိုင်ရှင် အပိုင်း ရွေးရန်">
+      <div className="grid grid-cols-4 gap-1 rounded-full bg-teal p-1 shadow-[0_14px_28px_-18px_rgba(7,46,44,0.8)]" role="tablist" aria-label="ဆိုင်ရှင် အပိုင်း ရွေးရန်">
         {([
           ["orders", summary && summary.pending > 0 ? `Order (${summary.pending})` : "Order"],
           ["menu", "Menu"],
