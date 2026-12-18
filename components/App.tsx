@@ -2,27 +2,27 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, MenuItem, Order, Shop, Ward } from "@/lib/types";
 import {
-  addToCart, cartTotals, clearCart, deleteWard, etaMinutes, formatMMK,
-  isShopOpenNow, lineKey, optionDelta, setLineQty, uid, unitPriceWithOption,
-  upsertWard,
+  addToCart, cartTotals, clearCart, etaMinutes, formatMMK,
+  isShopOpenNow, lineKey, optionDelta, setLineQty, unitPriceWithOption,
 } from "@/lib/logic";
 import { acceptWithPrep, listCategories } from "@/lib/owner-logic";
-import { loadState, resetState, saveState } from "@/lib/store";
+import { loadState, saveState } from "@/lib/store";
 import {
   applyAutoCancel, isActiveOrder, isUnassignedReady, reorderToCart, replaceOrder, transitionOrder,
   type OrderAction,
 } from "@/lib/order-logic";
 import { riderActiveDeliveries } from "@/lib/rider-logic";
-import { AdminOrders, Checkout, CustomerOrders } from "./Orders";
+import { Checkout, CustomerOrders } from "./Orders";
+import { Admin } from "./Admin";
 import { Owner } from "./Owner";
-import { AuthScreen, ConnectionCard } from "./Auth";
+import { AuthScreen } from "./Auth";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import {
   fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
 } from "@/lib/supabase";
-import { AdminRiders, RiderView, Settlement } from "./Rider";
-import { CategoryIcon, Chip, ConfirmDialog, EmptyState, Field, LogoMark, PinIcon, PrimaryBtn, Sheet, Stepper, Toggle, artClass, inputCls } from "./ui";
+import { RiderView } from "./Rider";
+import { CategoryIcon, Chip, ConfirmDialog, EmptyState, LogoMark, PinIcon, PrimaryBtn, Sheet, Stepper, artClass, inputCls } from "./ui";
 
 type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider";
 
@@ -448,7 +448,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
                     </span>
                   </span>
                   <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${openNow ? "bg-success-soft text-success ring-1 ring-success/25" : "bg-black/10 text-ink/55"}`}>
-                    {openNow ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+                    {shop.isSuspended ? "ယာယီရပ်ထားသည်" : openNow ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
                   </span>
                 </span>
                 {shop.description && <span className="mt-0.5 block truncate text-[13px] text-ink/65">{shop.description}</span>}
@@ -505,7 +505,7 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
   }
 
   function requestAdd(item: MenuItem) {
-    if (!isShopOpenNow(shop!)) { showToast("ဆိုင် ပိတ်ထားပါတယ်"); return; }
+    if (!isShopOpenNow(shop!)) { showToast(shop!.isSuspended ? "ဆိုင် ယာယီရပ်ထားပါတယ်" : "ဆိုင် ပိတ်ထားပါတယ်"); return; }
     if (!item.isAvailable) { showToast("ဒီအစားအစာ ကုန်နေပါတယ်"); return; }
     if (item.options && item.options.length > 0) setOptionItem(item);
     else doAdd(item, 1);
@@ -530,7 +530,7 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
               <p className="text-xs font-semibold text-ink/55">{shop.category} · {state.wards.find((w) => w.id === shop.wardId)?.name ?? ""}</p>
             </div>
             <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${openNow ? "bg-success-soft text-success ring-1 ring-success/25" : "bg-black/10 text-ink/55"}`}>
-              {openNow ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
+              {shop.isSuspended ? "ယာယီရပ်ထားသည်" : openNow ? "● ဖွင့်ထားသည်" : "ပိတ်ထားသည်"}
             </span>
           </div>
           {shop.description && <p className="mt-0.5 truncate text-[13px] text-ink/65">{shop.description}</p>}
@@ -771,225 +771,5 @@ function Row({ label, value, bold, testId }: { label: string; value: string; bol
       <span className={bold ? "text-primary-pale" : "text-white/70"}>{label}</span>
       <span data-testid={testId} className={bold ? "primary-text text-[22px]" : "font-semibold"}>{value}</span>
     </div>
-  );
-}
-
-/* ------------------------------ Admin ------------------------------ */
-
-function Admin({ state, setState, showToast, connected, profile, onSignOut }: {
-  state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>; showToast: (m: string) => void;
-  connected?: boolean; profile?: Profile | null; onSignOut?: () => void;
-}) {
-  const [cityName, setCityName] = useState(state.cityName);
-  const [editingWard, setEditingWard] = useState<Ward | "new" | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [tab, setTab] = useState<"orders" | "riders" | "settlement" | "settings">("orders");
-  const [timeoutInput, setTimeoutInput] = useState(String(state.settings.acceptTimeoutMinutes));
-
-  function tryDeleteWard(ward: Ward) {
-    const result = deleteWard(state, ward.id);
-    if (!result.ok) {
-      showToast(result.reason === "in-use"
-        ? `${ward.name} မှာ ဆိုင်တွေ ရှိနေလို့ ဖျက်လို့မရပါ`
-        : "နောက်ဆုံး ရပ်ကွက်ကို ဖျက်လို့မရပါ");
-      return;
-    }
-    setState((st) => st ? {
-      ...st,
-      wards: result.wards,
-      selectedWardId: st.selectedWardId === ward.id ? result.wards[0].id : st.selectedWardId,
-    } : st);
-    showToast(`${ward.name} ကို ဖျက်ပြီးပါပြီ`);
-  }
-
-  return (
-    <div className="rise space-y-3">
-      {/* Dashboard အကျဉ်း — ဒီနေ့ + ဆုံးဖြတ်ပေးရန်ရှိတာ */}
-      <section className="card-premium rounded-[16px] p-3.5" aria-label="ဒီနေ့ အကျဉ်း" data-testid="admin-dashboard">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="text-[16px] font-extrabold tracking-tight">ဒီနေ့</h2>
-          <span className="text-[13px] font-semibold text-ink/55">{state.cityName}</span>
-        </div>
-        <div className="mt-2.5 grid grid-cols-4 gap-2 text-center">
-          {([
-            ["Order", state.orders.filter((o) => new Date(o.placedAt).toDateString() === new Date().toDateString()).length, false],
-            ["လက်ခံရန် စောင့်", state.orders.filter((o) => o.status === "pending").length, false],
-            ["Rider မပေးရသေး", state.orders.filter(isUnassignedReady).length, state.orders.some(isUnassignedReady)],
-            ["ပို့ပြီး", state.orders.filter((o) => o.status === "delivered" && o.deliveredAt && new Date(o.deliveredAt).toDateString() === new Date().toDateString()).length, false],
-          ] as [string, number, boolean][]).map(([label, count, alert]) => (
-            <div key={label} className="rounded-[12px] bg-white/60 px-1 py-2.5">
-              <p className={`text-[17px] font-extrabold leading-tight ${alert ? "text-danger" : ""}`}>{count}</p>
-              <p className="text-[11px] font-semibold leading-normal text-ink/55">{label}</p>
-            </div>
-          ))}
-        </div>
-        {(state.orders.some(isUnassignedReady) || state.orders.some((o) => o.status === "delivery_failed")) && (
-          <p className="mt-2.5 text-sm font-bold text-danger" role="alert">
-            ဆုံးဖြတ်ပေးရန်ရှိပါတယ် —{" "}
-            {state.orders.filter(isUnassignedReady).length > 0 && `rider မပေးရသေး ${state.orders.filter(isUnassignedReady).length} ခု`}
-            {state.orders.filter(isUnassignedReady).length > 0 && state.orders.some((o) => o.status === "delivery_failed") && " · "}
-            {state.orders.some((o) => o.status === "delivery_failed") && `ပို့လို့မရခဲ့ ${state.orders.filter((o) => o.status === "delivery_failed").length} ခု`}
-          </p>
-        )}
-      </section>
-
-      <div className="grid grid-cols-4 gap-1 rounded-full bg-teal p-1 shadow-[0_14px_28px_-18px_rgba(7,46,44,0.8)]" role="tablist" aria-label="စီမံခန့်ခွဲမှု ရွေးရန်">
-        {([
-          ["orders", "Order"],
-          ["riders", "Rider"],
-          ["settlement", "ငွေရှင်း"],
-          ["settings", "Setting"],
-        ] as ["orders" | "riders" | "settlement" | "settings", string][]).map(([value, label]) => (
-          <button key={value} type="button" role="tab" aria-selected={tab === value} data-testid={`admin-tab-${value}`}
-            onClick={() => setTab(value)}
-            className={`min-h-[48px] rounded-full px-1 text-sm font-extrabold transition active:scale-[0.98] ${tab === value ? "primary-grad text-primary-ink shadow-primary" : "text-white/60"}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "orders" && <AdminOrders state={state} setState={setState} showToast={showToast} />}
-      {tab === "riders" && <AdminRiders state={state} setState={setState} showToast={showToast} />}
-      {tab === "settlement" && <Settlement state={state} setState={setState} showToast={showToast} />}
-      {tab === "settings" && (<>
-
-      <ConnectionCard connected={Boolean(connected)} profile={profile ?? null} onSignOut={onSignOut} />
-
-      <section className="card-premium space-y-2.5 rounded-[16px] p-3.5" aria-label="ဆိုင်လက်ခံချိန် သတ်မှတ်ချက်">
-        <h3 className="font-extrabold">ဆိုင် လက်ခံရမည့် အချိန်</h3>
-        <p className="text-sm leading-relaxed text-ink/60">
-          ဆိုင်က ဒီမိနစ်အတွင်း လက်မခံရင် order အလိုအလျောက် ပယ်သွားပါမယ်။
-          အခု သတ်မှတ်ထားတာ · {state.settings.acceptTimeoutMinutes} မိနစ်
-        </p>
-        <div className="flex gap-2">
-          <input data-testid="accept-timeout" value={timeoutInput} onChange={(e) => setTimeoutInput(e.target.value)}
-            className={inputCls} inputMode="numeric" type="number" min={1} max={120} aria-label="လက်ခံရမည့် မိနစ်" />
-          <button type="button" data-testid="accept-timeout-save"
-            onClick={() => {
-              const n = Number(timeoutInput);
-              if (!Number.isFinite(n) || n < 1 || n > 120) { showToast("၁–၁၂၀ မိနစ်အတွင်း ထည့်ပေးပါ"); return; }
-              setState((st) => (st ? { ...st, settings: { ...st.settings, acceptTimeoutMinutes: Math.round(n) } } : st));
-              showToast(`လက်ခံချိန် ${Math.round(n)} မိနစ် သတ်မှတ်ပြီးပါပြီ`);
-            }}
-            className="primary-grad min-h-[48px] shrink-0 rounded-full px-6 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
-            သိမ်းရန်
-          </button>
-        </div>
-      </section>
-
-      <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="မြို့နာမည်">
-        <Field label="မြို့နာမည်">
-          <input data-testid="city-name" value={cityName} onChange={(e) => setCityName(e.target.value)} className={inputCls} placeholder="မြို့နာမည် ထည့်ပါ" />
-        </Field>
-        <PrimaryBtn testId="city-save" onClick={() => {
-          if (!cityName.trim()) { showToast("မြို့နာမည် ထည့်ပေးပါ"); return; }
-          setState((st) => (st ? { ...st, cityName: cityName.trim() } : st));
-          showToast("မြို့နာမည် သိမ်းပြီးပါပြီ");
-        }}>
-          မြို့နာမည် သိမ်းရန်
-        </PrimaryBtn>
-      </section>
-
-      <section aria-label="ရပ်ကွက်စာရင်း" className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="font-bold">ရပ်ကွက်များ ({state.wards.length})</h3>
-          <button type="button" data-testid="admin-add-ward" onClick={() => setEditingWard("new")}
-            className="primary-grad min-h-[44px] rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 transition active:scale-[0.97]">
-            + ရပ်ကွက် ထည့်ရန်
-          </button>
-        </div>
-        {state.wards.map((ward) => {
-          const shopCount = state.shops.filter((s) => s.wardId === ward.id).length;
-          return (
-            <article key={ward.id} className="card-premium rounded-[16px] p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h4 className="font-bold">{ward.name}{ward.isDemo && <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary ring-1 ring-primary/30">နမူနာ</span>}</h4>
-                  <p className="mt-1 text-sm text-ink/65">
-                    ပို့ဆောင်ခ {formatMMK(ward.deliveryFee)} · ပို့ဆောင်ချိန် {ward.deliveryMinutes} မိနစ် · ဆိုင် {shopCount} ဆိုင်
-                  </p>
-                </div>
-              </div>
-              <div className="mt-1 flex items-center gap-1">
-                <button type="button" onClick={() => setEditingWard(ward)}
-                  className="min-h-[44px] rounded-full px-3 text-sm font-extrabold text-teal active:scale-[0.98]">ပြင်ရန်</button>
-                <button type="button" data-testid={`ward-delete-${ward.id}`} onClick={() => tryDeleteWard(ward)}
-                  className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/45 active:scale-[0.98]">ဖျက်ရန်</button>
-              </div>
-            </article>
-          );
-        })}
-      </section>
-
-      {!connected && (<section className="card-premium rounded-[18px] p-4">
-        <h3 className="font-bold">နမူနာ အချက်အလက်</h3>
-        <p className="mt-1 text-sm leading-relaxed text-ink/65">
-          အခုအဆင့်မှာ အချက်အလက်တွေက ဒီဖုန်း/စက်ထဲမှာပဲ သိမ်းထားပါတယ်။ နမူနာအတိုင်း ပြန်စချင်ရင် ပြန်လည်စတင်လို့ရပါတယ်။
-        </p>
-        <button type="button" onClick={() => setConfirmReset(true)}
-          className="mt-3 min-h-[50px] w-full rounded-2xl bg-teal-soft font-bold text-teal ring-1 ring-primary/30 active:scale-[0.99]">
-          နမူနာအတိုင်း ပြန်စရန်
-        </button>
-      </section>)}
-
-      </>)}
-
-      {editingWard && (
-        <WardFormSheet initial={editingWard === "new" ? null : editingWard}
-          onClose={() => setEditingWard(null)}
-          onSubmit={(ward) => {
-            setState((st) => (st ? { ...st, wards: upsertWard(st.wards, ward) } : st));
-            setEditingWard(null);
-            showToast(editingWard === "new" ? "ရပ်ကွက် အသစ် ထည့်ပြီးပါပြီ" : "ရပ်ကွက် ပြင်ပြီးပါပြီ");
-          }} />
-      )}
-
-      {confirmReset && (
-        <ConfirmDialog title="နမူနာအတိုင်း ပြန်စမလား?"
-          body="ထည့်ထားတဲ့ ဆိုင်၊ menu၊ ရပ်ကွက်၊ order တွေနဲ့ ခြင်းထဲက ပစ္စည်းတွေ ပျောက်ပြီး နမူနာအချက်အလက် ပြန်ပေါ်လာပါမယ်။"
-          confirmLabel="ပြန်စမယ်"
-          onCancel={() => setConfirmReset(false)}
-          onConfirm={() => { setConfirmReset(false); setState(resetState()); setCityName("မိုင်းဆတ်"); showToast("နမူနာအတိုင်း ပြန်စပြီးပါပြီ"); }} />
-      )}
-    </div>
-  );
-}
-
-function WardFormSheet({ initial, onClose, onSubmit }: {
-  initial: Ward | null; onClose: () => void; onSubmit: (w: Ward) => void;
-}) {
-  const [name, setName] = useState(initial?.name ?? "");
-  const [fee, setFee] = useState(initial ? String(initial.deliveryFee) : "");
-  const [minutes, setMinutes] = useState(initial ? String(initial.deliveryMinutes) : "");
-  const [error, setError] = useState("");
-
-  function submit() {
-    if (!name.trim()) { setError("ရပ်ကွက် နာမည် ထည့်ပေးပါ"); return; }
-    const feeNum = Number(fee);
-    const minNum = Number(minutes);
-    if (!Number.isFinite(feeNum) || feeNum < 0) { setError("ပို့ဆောင်ခကို မှန်အောင် ထည့်ပေးပါ"); return; }
-    if (!Number.isFinite(minNum) || minNum <= 0 || minNum > 240) { setError("ပို့ဆောင်ချိန်ကို ၁–၂၄၀ မိနစ်အတွင်း ထည့်ပေးပါ"); return; }
-    onSubmit({
-      id: initial?.id ?? uid("ward"), name: name.trim(),
-      deliveryFee: Math.round(feeNum), deliveryMinutes: Math.round(minNum), isDemo: initial?.isDemo,
-    });
-  }
-
-  return (
-    <Sheet title={initial ? "ရပ်ကွက် ပြင်ရန်" : "ရပ်ကွက် အသစ် ထည့်ရန်"} onClose={onClose}>
-      <div className="space-y-3">
-        <Field label="ရပ်ကွက် နာမည်">
-          <input data-testid="ward-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="ဥပမာ — ရပ်ကွက် (၁)" />
-        </Field>
-        <Field label="ပို့ဆောင်ခ (ကျပ်)">
-          <input data-testid="ward-fee" value={fee} onChange={(e) => setFee(e.target.value)} className={inputCls} inputMode="numeric" type="number" min={0} placeholder="1000" />
-        </Field>
-        <Field label="ပို့ဆောင်ချိန် (မိနစ်)">
-          <input data-testid="ward-minutes" value={minutes} onChange={(e) => setMinutes(e.target.value)} className={inputCls} inputMode="numeric" type="number" min={1} max={240} placeholder="20" />
-        </Field>
-        {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
-        <PrimaryBtn testId="ward-save" onClick={submit}>{initial ? "ပြင်ထားတာ သိမ်းရန်" : "ရပ်ကွက် ထည့်ရန်"}</PrimaryBtn>
-      </div>
-    </Sheet>
   );
 }

@@ -30,6 +30,11 @@ export interface Shop {
   /** Minimum food subtotal (MMK) to place an order; 0/undefined = none. */
   minOrder?: number;
   coverPhotoDataUrl?: string; // on-device photo; storage URL later
+  /* --- Section 2 (admin): platform suspension --- */
+  /** Admin suspended this shop: ordering blocked regardless of the
+   *  owner's open toggle/hours, labelled ယာယီရပ်ထားသည် to customers. */
+  isSuspended?: boolean;
+  suspendReason?: string;
   /** Owner-ordered menu category names (items reference by name). */
   menuCategories?: string[];
 }
@@ -173,4 +178,7 @@ export interface AppState {
   /** On-device rider role preview selection (no real auth yet). */
   currentRiderId: string | null;
   settings: AppSettings;
+  /** Section 2: settlement paid marks, key = `YYYY-MM-DD|shop|<id>` or
+   *  `YYYY-MM-DD|rider|<id>` → when admin marked it settled/paid. */
+  settlementMarks?: Record<string, { paidAt: number }>;
 }

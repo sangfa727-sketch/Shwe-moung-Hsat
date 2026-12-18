@@ -284,8 +284,105 @@ server job (today it only runs while a client is open).
 
 ---
 
-## Later sections (to be appended as built)
+---
 
-- **Section 2 — Admin:** _pending._
+## Section 2 — Admin (စီမံခန့်ခွဲ)
+
+Built 2026-12-19. Tabs (scrollable pill bar): **ပင်မ · Order · ဆိုင်များ ·
+Rider · ရပ်ကွက် · ငွေရှင်း · အစီရင်ခံ · Setting**. Calm solid cards,
+glass header/nav only; every control performs on-device.
+
+### 2.1 Dashboard (ပင်မ)
+- Today: orders placed, delivered, pending, cancelled+rejected;
+  revenue split **COD collected vs KBZPay/Wave prepaid** (delivered only).
+- **Needs-attention queue**, ranked: delivery_failed → ready-unassigned →
+  overdue (past ETA, active) → pending too long (≥5 min placed or ≤2 min
+  to auto-cancel). Tap → Order tab.
+- Last-7-days bar chart (orders/day + delivered + revenue), top shops
+  by delivered food subtotal (7 days), quick-action tiles to each tab.
+
+### 2.2 Orders
+- Search (code/phone/name/shop/rider), status chips with counts,
+  filter sheet: **date (today / 7 days / custom range)**, ward, shop.
+- Results **grouped**: ဆုံးဖြတ်ပေးရန် / ဆောင်ရွက်ဆဲ / ပို့ဆောင်ပြီး /
+  ပယ်-ငြင်းထားသည်; overdue ring + pill.
+- Detail (expand): timeline, items, totals, payment, customer/address.
+  Actions: **call customer / shop (if phone) / rider (if assigned)**,
+  **copy summary** (real clipboard), assign/reassign/unassign rider,
+  failed-delivery retry or cancel, **admin cancel with reason** for any
+  active order except picked_up (reason shown to customer).
+- **Bulk assign**: select assignable orders (accepted/preparing/ready/
+  assigned/failed) + one active rider → assign all; ineligible skipped
+  and reported by count.
+
+### 2.3 Shops (ဆိုင်များ)
+- Search; per shop: open state, today orders/pending, today delivered
+  sales, menu count + sold-out count.
+- **Add shop / edit profile** (same form as owner settings), **view menu
+  read-only**, **suspend/activate**: suspended shop blocks ordering
+  everywhere (cart/checkout/reorder) and is labelled
+  `ယာယီရပ်ထားသည်` to customers, with optional reason; owner sees a
+  suspended banner. In-flight orders continue.
+- **Delete guard**: shop with any order history cannot be deleted
+  (suspend instead); never-ordered shop deletes with its menu items.
+
+### 2.4 Riders
+- **Assign board** on top: ready-unassigned orders with one-tap rider
+  chips. Roster: add/edit, active toggle (inactive cannot be assigned),
+  today deliveries + COD held, active deliveries list, delete guard
+  while delivering.
+
+### 2.5 Wards & fees (ရပ်ကွက်)
+- CRUD fee/minutes with live customer preview (fee + example ETA),
+  **↑↓ reorder** (customer ward selector follows this order),
+  delete guards (shop inside / last ward), shop+order counts per ward.
+
+### 2.6 Settlement (ငွေရှင်း)
+- Date prev/next/today + date input; per-shop and per-rider tables
+  (food subtotal, delivery fees separate, COD, KBZPay, Wave);
+  commission only when admin set % (unset = shown as မသတ်မှတ်ရသေး,
+  never invented; 0% is a real setting).
+- **Mark settled/paid** per shop and per rider per day (toggle,
+  persisted), copy-as-text, CSV download.
+
+### 2.7 Reports (အစီရင်ခံ)
+- Range presets 7 / 30 days / this month / custom dates (placed date).
+- Totals (placed, delivered, cancelled+rejected, food subtotal,
+  delivery fees, COD, prepaid), by-status, by-ward, by-shop tables;
+  CSV export of the same numbers.
+
+### 2.8 Settings
+- City name, accept timeout (1–120 min), commission % (blank = unset).
+- Connection status card (demo labelled while Supabase unconfigured).
+- **JSON backup export/import** (demo mode): full state file, validated
+  before applying, confirm dialog with counts; import replaces state
+  and runs migrations. Reset-to-demo with confirm.
+
+### 2.9 Entities & fields this section adds (backend build list)
+- ★ `shops.is_suspended boolean`, `shops.suspend_reason text null` —
+  server must block order creation for suspended shops and expose the
+  label/reason to customers/owner.
+- ★ `settlement_marks (date, kind shop|rider, entity_id, paid_at,
+  marked_by)` unique per (date, kind, entity_id); admin-only write.
+- ★ `wards.sort_order int` (UI keeps array order today).
+- Derived (no storage): dashboard aggregates, attention queue rules
+  (failed / ready-unassigned / overdue / pending ≥5min or ≤2min to
+  deadline), 7-day series, top shops, range reports — implement as
+  queries/views; revenue = COD collected + prepaid totals of delivered.
+- Server rules: admin cancel allowed from pending/accepted/preparing/
+  ready/assigned/delivery_failed with mandatory reason, never
+  picked_up/delivered/ended; bulk assign must re-check rider active +
+  order assignable per row; shop delete forbidden when orders exist;
+  ward delete forbidden while shops reference it or it is the last ward.
+
+### 2.10 Honest limits of this section today
+- On-device/demo only until backend exists; backup is a local JSON file.
+- New Section-2 fields are not in `supabase/schema.sql`/row mappers yet
+  (Supabase paused by user direction) — listed above for the backend.
+- Not device-verified: headless 390×844 flow + unit tests only.
+
+---
+
+## Later sections (to be appended as built)
 - **Section 3 — Rider:** _pending._
 - **Section 4 — Customer final check:** _pending._
