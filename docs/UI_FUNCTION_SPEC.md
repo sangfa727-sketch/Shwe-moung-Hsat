@@ -93,16 +93,22 @@ unchanged; utilities in `app/globals.css`):
 ## Section 1 — Shop owner (ဆိုင်ရှင်)
 
 Entry: bottom nav **ဆိုင်ရှင်** (badge = pending orders across shops in demo;
-own shop when connected as `shop_owner`). Role gating (PR #5): demo mode
-previews every shop with a shop switcher + “+ ဆိုင်အသစ်”; a connected
-`shop_owner` sees **only their own shop**, no switcher, no create.
+own shops when connected as `shop_owner`). **Shop registration (owner
+applies → admin approves):** one owner account may own **many shops**
+(branches); each shop is applied for separately via
+“+ ဆိုင်ဖွင့်ရန် လျှောက်ထားရန်” and starts `approvalStatus: "pending"` —
+invisible to customers, not orderable — until admin approves it in
+§2.3. Rejection carries a reason the owner sees, with re-apply.
+The owner section only ever lists/manages **their own shops**
+(`shop.ownerId`); the switcher chips show pending/rejected state.
+Demo mode uses a labelled demo owner who owns the seed shops.
 Four tabs: **Order · Menu · အရောင်း (Sales) · Setting**.
 
 ### 1.0 Owner header (always visible above the tabs)
 
 | Element | Behaviour / data |
 |---|---|
-| Shop switcher chips | Demo/admin only, shown when >1 shop. Switching re-scopes every tab. “+ ဆိုင်အသစ်” opens the create-shop form (Setting tab). |
+| Shop switcher chips | Own shops only, always shown. Switching re-scopes every tab. Pending/rejected suffix on the chip. “+ ဆိုင်ဖွင့်ရန် လျှောက်ထားရန်” opens the application form (Setting tab); submitting creates a **pending** shop, not a live one. |
 | Cover thumb / art initial | `shop.coverPhotoDataUrl` if set, else category art + first letter. Dimmed when effectively closed. |
 | Shop name + နမူနာ badge | `shop.name`, `shop.isDemo`. |
 | Meta line | `shop.category · ward.name · openTime–closeTime` (hours only when set). |
@@ -318,7 +324,14 @@ glass header/nav only; every control performs on-device.
 ### 2.3 Shops (ဆိုင်များ)
 - Search; per shop: open state, today orders/pending, today delivered
   sales, menu count + sold-out count.
-- **Add shop / edit profile** (same form as owner settings), **view menu
+- **Application queue** on top of Shops (badge on the ဆိုင်များ tab and a
+  dashboard alert when >0): each pending application shows shop, ward,
+  owner, phone, address, menu count, with **အတည်ပြုရန်** (shop goes
+  live to customers) / **ပယ်ချရန်** (reason required, owner sees it and
+  can re-apply) / Menu preview. Customers only ever see
+  `approvalStatus: "approved"` shops (home, search, favourites, detail).
+- **Add shop / edit profile** (same form as owner settings; admin-added
+  shops are approved immediately), **view menu
   read-only**, **suspend/activate**: suspended shop blocks ordering
   everywhere (cart/checkout/reorder) and is labelled
   `ယာယီရပ်ထားသည်` to customers, with optional reason; owner sees a

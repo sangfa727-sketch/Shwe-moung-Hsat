@@ -403,6 +403,9 @@ export function parseImportedState(text: string): ImportResult {
       commissionPercent: s.settings?.commissionPercent ?? null,
     },
     settlementMarks: s.settlementMarks && typeof s.settlementMarks === "object" ? s.settlementMarks : {},
+    currentOwnerId: typeof s.currentOwnerId === "string" ? s.currentOwnerId : undefined,
+    currentOwnerName: typeof s.currentOwnerName === "string" ? s.currentOwnerName : undefined,
+    customer: s.customer && typeof s.customer === "object" ? s.customer : undefined,
   };
   return { ok: true, state };
 }

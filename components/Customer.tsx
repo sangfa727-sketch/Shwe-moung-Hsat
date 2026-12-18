@@ -7,6 +7,7 @@ import {
   recentlyOrderedShops, setDefaultAddress, shopClosedLabel,
   toggleFavourite, upsertAddress,
 } from "@/lib/customer-logic";
+import { isShopApproved } from "@/lib/shop-registration";
 import { isValidMyanmarPhone, normalizePhone } from "@/lib/order-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, inputCls } from "./ui";
 
@@ -195,7 +196,7 @@ export function CustomerProfileView({ state, setState, showToast, connected, onO
   const [error, setError] = useState("");
   const favourites = customer.favouriteShopIds
     .map((id) => state.shops.find((s) => s.id === id))
-    .filter((s): s is Shop => !!s);
+    .filter((s): s is Shop => !!s && isShopApproved(s));
   const recent = recentlyOrderedShops(state.orders, state.shops);
   const def = defaultAddress(customer);
 

@@ -36,7 +36,7 @@ export function parseTimeToMinutes(raw: string | undefined): number | null {
 
 export type ShopOpenState =
   | { open: true }
-  | { open: false; reason: "suspended" | "manual" | "closed-day" | "outside-hours" };
+  | { open: false; reason: "not-approved" | "suspended" | "manual" | "closed-day" | "outside-hours" };
 
 /**
  * Effective open state (Section 1): the owner's manual toggle is the
@@ -47,6 +47,10 @@ export type ShopOpenState =
  * hours after midnight.
  */
 export function shopOpenState(shop: Shop, now = Date.now()): ShopOpenState {
+  // Unapproved registration (pending/rejected) is never orderable.
+  if (shop.approvalStatus && shop.approvalStatus !== "approved") {
+    return { open: false, reason: "not-approved" };
+  }
   // Admin suspension (Section 2) overrides everything else.
   if (shop.isSuspended) return { open: false, reason: "suspended" };
   if (!shop.isOpen) return { open: false, reason: "manual" };

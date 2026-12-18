@@ -1,5 +1,6 @@
 import type { AppState, Order, Rider } from "./types";
 import { orderCode } from "./order-logic";
+import { DEMO_OWNER_ID, DEMO_OWNER_NAME } from "./shop-registration";
 
 /**
  * Clearly-labelled demo data so Milestone 1 is phone-testable before real
@@ -13,10 +14,10 @@ export function seedState(): AppState {
     { id: "ward-3", name: "ရပ်ကွက် (၃)", deliveryFee: 2000, deliveryMinutes: 40, isDemo: true },
   ];
   const shops = [
-    { id: "shop-shwe", name: "ရွှေတောင် စားသောက်ဆိုင်", wardId: "ward-1", category: "မြန်မာစာ", description: "နမူနာဆိုင် — ထမင်းဟင်း၊ ကြက်သားဟင်း", prepMinutes: 15, isOpen: true, isDemo: true },
-    { id: "shop-shan", name: "ရှမ်းတောင်တန်း ရှမ်းခေါက်ဆွဲ", wardId: "ward-2", category: "ရှမ်းစာ", description: "နမူနာဆိုင် — ရှမ်းခေါက်ဆွဲ၊ တိုဟူးနွေး", prepMinutes: 10, isOpen: true, isDemo: true },
-    { id: "shop-grill", name: "ညဈေး အကင်ဆိုင်", wardId: "ward-1", category: "အကင်", description: "နမူနာဆိုင် — ကြက်ကင်၊ ဝက်ကင်", prepMinutes: 25, isOpen: true, isDemo: true },
-    { id: "shop-tea", name: "မနက်ခင်း လက်ဖက်ရည်ဆိုင်", wardId: "ward-3", category: "လက်ဖက်ရည်ဆိုင်", description: "နမူနာဆိုင် — လက်ဖက်ရည်၊ မုန့်ဟင်းခါး", prepMinutes: 10, isOpen: false, isDemo: true },
+    { id: "shop-shwe", name: "ရွှေတောင် စားသောက်ဆိုင်", wardId: "ward-1", category: "မြန်မာစာ", description: "နမူနာဆိုင် — ထမင်းဟင်း၊ ကြက်သားဟင်း", prepMinutes: 15, isOpen: true, isDemo: true, ownerId: DEMO_OWNER_ID, ownerName: DEMO_OWNER_NAME, approvalStatus: "approved" as const },
+    { id: "shop-shan", name: "ရှမ်းတောင်တန်း ရှမ်းခေါက်ဆွဲ", wardId: "ward-2", category: "ရှမ်းစာ", description: "နမူနာဆိုင် — ရှမ်းခေါက်ဆွဲ၊ တိုဟူးနွေး", prepMinutes: 10, isOpen: true, isDemo: true, ownerId: DEMO_OWNER_ID, ownerName: DEMO_OWNER_NAME, approvalStatus: "approved" as const },
+    { id: "shop-grill", name: "ညဈေး အကင်ဆိုင်", wardId: "ward-1", category: "အကင်", description: "နမူနာဆိုင် — ကြက်ကင်၊ ဝက်ကင်", prepMinutes: 25, isOpen: true, isDemo: true, ownerId: DEMO_OWNER_ID, ownerName: DEMO_OWNER_NAME, approvalStatus: "approved" as const },
+    { id: "shop-tea", name: "မနက်ခင်း လက်ဖက်ရည်ဆိုင်", wardId: "ward-3", category: "လက်ဖက်ရည်ဆိုင်", description: "နမူနာဆိုင် — လက်ဖက်ရည်၊ မုန့်ဟင်းခါး", prepMinutes: 10, isOpen: false, isDemo: true, ownerId: DEMO_OWNER_ID, ownerName: DEMO_OWNER_NAME, approvalStatus: "approved" as const },
   ];
   const items = [
     { id: "item-rice-chicken", shopId: "shop-shwe", name: "ကြက်သားဟင်း + ထမင်း", price: 4500, category: "ထမင်းဟင်း", description: "ကြက်သားဆီပြန်၊ ထမင်းဖြူ", isAvailable: true, options: ["အစပ်နည်း", "အစပ်ပုံမှန်", "အစပ်များ"], isDemo: true },
@@ -30,7 +31,7 @@ export function seedState(): AppState {
     { id: "item-mohinga", shopId: "shop-tea", name: "မုန့်ဟင်းခါး", price: 3000, category: "မုန့်ဟင်းခါး", description: "ငါးခူ မုန့်ဟင်းခါး", isAvailable: true, isDemo: true },
   ];
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     cityName: "မိုင်းဆတ်",
     wards,
     shops,
@@ -40,6 +41,8 @@ export function seedState(): AppState {
     orders: demoOrders(),
     riders: demoRiders(),
     currentRiderId: null,
+    currentOwnerId: DEMO_OWNER_ID,
+    currentOwnerName: DEMO_OWNER_NAME,
     // Commission rate deliberately unset — model not decided yet.
     settings: { acceptTimeoutMinutes: 10, commissionPercent: null },
     settlementMarks: {},

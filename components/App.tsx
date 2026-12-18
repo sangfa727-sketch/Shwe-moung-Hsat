@@ -18,6 +18,7 @@ import {
   type OrderAction,
 } from "@/lib/order-logic";
 import { riderActiveDeliveries } from "@/lib/rider-logic";
+import { customerVisibleShops, isShopApproved } from "@/lib/shop-registration";
 import { Checkout, CustomerOrders } from "./Orders";
 import { Admin } from "./Admin";
 import { Owner } from "./Owner";
@@ -322,7 +323,9 @@ export default function App() {
         )}
         {view === "owner" && (
           <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
-            ownShopId={connected && profile?.role === "shop_owner" ? profile.shopId : undefined} />
+            ownShopId={connected && profile?.role === "shop_owner" ? profile.shopId : undefined}
+            ownerId={connected && profile?.role === "shop_owner" ? profile.id : undefined}
+            ownerName={connected && profile?.role === "shop_owner" ? profile.name : undefined} />
         )}
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
@@ -404,18 +407,19 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
   const [wardOnly, setWardOnly] = useState(false);
   const [favOnly, setFavOnly] = useState(false);
   const [sort, setSort] = useState<ShopSort>("open");
-  const categories = useMemo(() => ["အားလုံး", ...Array.from(new Set(state.shops.map((s) => s.category)))], [state.shops]);
+  const visibleShops = useMemo(() => customerVisibleShops(state.shops), [state.shops]);
+  const categories = useMemo(() => ["အားလုံး", ...Array.from(new Set(visibleShops.map((s) => s.category)))], [visibleShops]);
   const customer = ensureCustomer(state.customer);
   const recentShops = useMemo(
-    () => recentlyOrderedShops(state.orders, state.shops),
-    [state.orders, state.shops],
+    () => recentlyOrderedShops(state.orders, visibleShops),
+    [state.orders, visibleShops],
   );
   const itemMatches = useMemo(
-    () => searchMenuItems(state.shops, state.items, search),
-    [state.shops, state.items, search],
+    () => searchMenuItems(visibleShops, state.items, search),
+    [visibleShops, state.items, search],
   );
 
-  const filtered = state.shops.filter((s) => {
+  const filtered = visibleShops.filter((s) => {
     if (category !== "အားလုံး" && s.category !== category) return false;
     if (wardOnly && s.wardId !== selectedWard.id) return false;
     if (favOnly && !isFavourite(customer, s.id)) return false;
@@ -560,7 +564,8 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
   state: AppState; setState: React.Dispatch<React.SetStateAction<AppState | null>>;
   shopId: string; selectedWard: Ward; onBack: () => void; showToast: (m: string) => void;
 }) {
-  const shop = state.shops.find((s) => s.id === shopId);
+  const foundShop = state.shops.find((s) => s.id === shopId);
+  const shop = foundShop && isShopApproved(foundShop) ? foundShop : undefined;
   const [optionItem, setOptionItem] = useState<MenuItem | null>(null);
   const [menuSearch, setMenuSearch] = useState("");
   const [activeCat, setActiveCat] = useState<string | null>(null);

@@ -1,5 +1,6 @@
 import type { AppState } from "./types";
 import { demoOrders, demoOrdersM3, demoRiders, seedState } from "./seed";
+import { DEMO_OWNER_ID, DEMO_OWNER_NAME } from "./shop-registration";
 
 /**
  * Data layer (Milestone 1-3).
@@ -14,7 +15,7 @@ import { demoOrders, demoOrdersM3, demoRiders, seedState } from "./seed";
  * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
  */
 const KEY = "shwe-moung-hsat-m1-v1";
-export const CURRENT_SCHEMA_VERSION = 7;
+export const CURRENT_SCHEMA_VERSION = 8;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
 export function migrateState(parsed: AppState): AppState {
@@ -84,6 +85,18 @@ export function migrateState(parsed: AppState): AppState {
     }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
+  // Shop-registration migration: existing shops were already live, so
+  // they count as approved and belong to the on-device demo owner —
+  // the owner section keeps managing them, customers keep seeing them.
+  if (version < 8) {
+    for (const shop of parsed.shops) {
+      if (!shop.ownerId) { shop.ownerId = DEMO_OWNER_ID; shop.ownerName = DEMO_OWNER_NAME; }
+      if (!shop.approvalStatus) shop.approvalStatus = "approved";
+    }
+    if (!parsed.currentOwnerId) parsed.currentOwnerId = DEMO_OWNER_ID;
+    if (!parsed.currentOwnerName) parsed.currentOwnerName = DEMO_OWNER_NAME;
+    parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
+  }
   // Defensive defaults for partially-shaped stored data.
   if (!Array.isArray(parsed.riders)) parsed.riders = [];
   if (parsed.currentRiderId === undefined) parsed.currentRiderId = null;
@@ -96,6 +109,8 @@ export function migrateState(parsed: AppState): AppState {
   if (!Array.isArray(parsed.customer.favouriteShopIds)) parsed.customer.favouriteShopIds = [];
   if (typeof parsed.customer.name !== "string") parsed.customer.name = "";
   if (typeof parsed.customer.phone !== "string") parsed.customer.phone = "";
+  if (!parsed.currentOwnerId) parsed.currentOwnerId = DEMO_OWNER_ID;
+  if (!parsed.currentOwnerName) parsed.currentOwnerName = DEMO_OWNER_NAME;
   return parsed;
 }
 

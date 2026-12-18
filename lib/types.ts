@@ -6,6 +6,10 @@ export interface Ward {
   isDemo?: boolean;
 }
 
+/** Shop registration state: owner applies, admin approves.
+ *  Undefined (demo/legacy/admin-added) counts as approved. */
+export type ShopApprovalStatus = "pending" | "approved" | "rejected";
+
 export interface Shop {
   id: string;
   name: string;
@@ -37,6 +41,17 @@ export interface Shop {
   suspendReason?: string;
   /** Owner-ordered menu category names (items reference by name). */
   menuCategories?: string[];
+  /* --- Shop registration: owner applies, admin approves --- */
+  /** Owning account id. One owner may own many shops (branches);
+   *  each shop is applied for / approved separately. */
+  ownerId?: string;
+  ownerName?: string;
+  /** Only "approved" shops are visible to customers. */
+  approvalStatus?: ShopApprovalStatus;
+  /** Admin's rejection reason, shown to the owner. */
+  rejectionReason?: string;
+  appliedAt?: number;
+  reviewedAt?: number;
 }
 
 export interface MenuItem {
@@ -208,6 +223,9 @@ export interface AppState {
   riders: Rider[];
   /** On-device rider role preview selection (no real auth yet). */
   currentRiderId: string | null;
+  /** On-device shop-owner identity (demo owner until accounts connect). */
+  currentOwnerId?: string;
+  currentOwnerName?: string;
   settings: AppSettings;
   /** Section 2: settlement paid marks, key = `YYYY-MM-DD|shop|<id>` or
    *  `YYYY-MM-DD|rider|<id>` → when admin marked it settled/paid. */
