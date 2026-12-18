@@ -59,17 +59,18 @@ export function Chip({ active, onClick, children, testId }: { active?: boolean; 
   );
 }
 
-export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({ on, onChange, label, testId }: { on: boolean; onChange: (v: boolean) => void; label: string; testId?: string }) {
   return (
     <button
       type="button"
       role="switch"
+      data-testid={testId}
       aria-checked={on}
       aria-label={label}
       onClick={(e) => { e.stopPropagation(); onChange(!on); }}
-      className={`relative h-9 w-[60px] shrink-0 rounded-full shadow-inner transition ${on ? "gold-grad" : "bg-black/20"}`}
+      className={`relative h-11 w-[64px] shrink-0 rounded-full shadow-inner transition ${on ? "gold-grad" : "bg-black/20"}`}
     >
-      <span className={`absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-all ${on ? "left-[29px]" : "left-1"}`} />
+      <span className={`absolute top-[6px] h-8 w-8 rounded-full bg-white shadow transition-all ${on ? "left-[30px]" : "left-[6px]"}`} />
     </button>
   );
 }
@@ -157,4 +158,24 @@ export function EmptyState({ title, body }: { title: string; body: string }) {
       <p className="mt-1 text-sm leading-relaxed text-ink/60">{body}</p>
     </div>
   );
+}
+
+/** Copy text for real: Clipboard API with a textarea fallback.
+ *  Returns true only when the copy actually happened. */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
 }

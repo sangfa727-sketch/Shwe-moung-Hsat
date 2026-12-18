@@ -1,0 +1,220 @@
+# UI / Function Spec — ရွှေမိုင်းဆတ် (Shwe Moung Hsat)
+
+> **Purpose.** The UI is being built section by section, functionally complete
+> on-device first. When all sections are done, this document is handed to
+> ChatGPT to build the database/backend **from the actual UI, pages and
+> functions described here** — so every screen, field, action and state below
+> is factual to the shipped UI, not aspirational.
+>
+> **Program order:** 1 Shop owner ✅ (this section) → 2 Admin → 3 Rider →
+> 4 Customer final check → backend spec/build.
+>
+> **Current data reality:** on-device only (`localStorage`, store schema
+> **v4**, key `shwe-moung-hsat-m1-v1`), clearly labelled **နမူနာ demo**.
+> A Supabase layer exists in the repo but is **paused** by user direction;
+> new Section-1 fields are not yet in `supabase/schema.sql` or the row
+> mappers — the backend build must add them (listed per entity below).
+> Money is MMK (integer ကျပ်). Times are epoch ms unless noted.
+> City: မိုင်းဆတ်, organised by wards (ရပ်ကွက်).
+
+---
+
+## Section 1 — Shop owner (ဆိုင်ရှင်)
+
+Entry: bottom nav **ဆိုင်ရှင်** (badge = pending orders across shops in demo;
+own shop when connected as `shop_owner`). Role gating (PR #5): demo mode
+previews every shop with a shop switcher + “+ ဆိုင်အသစ်”; a connected
+`shop_owner` sees **only their own shop**, no switcher, no create.
+Four tabs: **Order · Menu · အရောင်း (Sales) · Setting**.
+
+### 1.0 Owner header (always visible above the tabs)
+
+| Element | Behaviour / data |
+|---|---|
+| Shop switcher chips | Demo/admin only, shown when >1 shop. Switching re-scopes every tab. “+ ဆိုင်အသစ်” opens the create-shop form (Setting tab). |
+| Cover thumb / art initial | `shop.coverPhotoDataUrl` if set, else category art + first letter. Dimmed when effectively closed. |
+| Shop name + နမူနာ badge | `shop.name`, `shop.isDemo`. |
+| Meta line | `shop.category · ward.name · openTime–closeTime` (hours only when set). |
+| **Open/closed toggle** (prominent, calm) | Writes `shop.isOpen` immediately + toast. State label underneath: `● ဖွင့်ထားသည်` / `ပိတ်ထားသည်` / `ဒီနေ့ ပိတ်ရက်` / `ဖွင့်ချိန်ပြင်ပ`. |
+| Today summary (4 cells) | Orders placed today · pending (red when >0) · kitchen (accepted+preparing) · ready (ready+assigned). Derived from orders, see §1.5. |
+| Sales line | Delivered today count + sales today (food subtotal of delivered-today orders). |
+| New-order alert | When pending > 0 and not on Order tab: dark banner “Order အသစ် N ခု…” tapping it opens Order tab. |
+| Closed-by-hours notice | When toggle is ON but hours/closed-day make it effectively closed: explains customer cannot order + where to change it. |
+
+**Effective open rule** (used by customer add-to-cart, checkout, shop badges):
+`isOpen` is the master switch; `closedDays` and the `openTime–closeTime`
+window can only close further. `closeTime ≤ openTime` = past midnight
+(e.g. 17:00–02:00); the small-hours part belongs to the previous day's
+session for closed-day purposes. No hours set = manual toggle only.
+
+### 1.1 Orders tab
+
+Status-grouped list, groups in work order, newest first inside a group,
+empty groups hidden, count badge per group:
+
+| Group | Statuses | Primary action (one per state) |
+|---|---|---|
+| Order အသစ် — လက်ခံရန် | `pending` | **လက်ခံမယ်** (+ prep adjust, below) · secondary ငြင်းမယ် |
+| ပြင်ဆင်ရန် | `accepted` | **ပြင်ဆင်စမယ်** · secondary အသင့်ဖြစ်ပြီ |
+| ပြင်ဆင်ရန် | `preparing` | **ယူရန် အသင့်ဖြစ်ပြီ** |
+| အသင့်ဖြစ်ပြီ — Rider စောင့်နေသည် | `ready`, `assigned` | none (note: waiting admin/rider, rider name+phone when assigned) |
+| ပို့ဆောင်နေသည် | `picked_up`, `delivery_failed` | none (note; failed shows reason, admin re-plans) |
+| ပြီးဆုံးပြီး | `delivered`, `rejected`, `cancelled` | none; first 5 shown + “နောက်ထပ် N ခု ပြရန်” |
+
+- **New-order alert banner** at top when pending > 0.
+- **Order card** (tap body → detail sheet; action buttons are separate tap
+  targets and never open the sheet): customer name (+နမူနာ), code ·
+  placed time · ward, item lines summary, payment label · total,
+  prep-extra note, ETA promise; pending cards show a **live accept
+  countdown** `လက်ခံရန် M:SS ကျန်` (red ≤ 2:00) to `acceptDeadline`;
+  overdue active orders get a red ring + “အချိန်ကျော်နေသည်”.
+- **Prep-time adjustment on accept:** chips `ပုံမှန် / +5 / +10 / +15 မိနစ်`
+  on each pending card (and in the detail sheet). Accepting writes
+  `status=accepted`, `prepExtraMinutes`, and moves `etaMinutes` +
+  `etaDeadline` by the same amount, so customer/rider see one honest ETA.
+  History event records “ပြင်ဆင်ချိန် +N မိနစ်”.
+- **Reject:** sheet with reason chips (ပစ္စည်းကုန်နေပါတယ် / ဆိုင်
+  အလုပ်များနေပါတယ် / ဒီနေ့ ပိတ်တော့မှာပါ) + free text; reason is stored as
+  `endReason` and shown to the customer. Cancel ≠ reject.
+- **Auto-cancel** (existing): pending past `acceptDeadline` → `cancelled`
+  with a fixed Burmese reason; checked every 15 s while the app is open.
+- **Order detail sheet:** code, customer, placed/ETA times, status pill,
+  item lines with option + line totals, subtotal, delivery fee (ward),
+  total, payment method, phone, address + landmark + ward, note, rider
+  (when assigned), full status timeline with event times, state note,
+  **Customer ကို ခေါ်ရန်** (`tel:` link), **အကျဉ်း ကူးရန်** (copies a
+  plain-text summary: code/shop/status, items, subtotal, fee, total +
+  payment, customer + phone, address, note, prep-extra, ETA — clipboard
+  API with fallback, toast only on real success), and the same primary
+  action as the card.
+- Empty state when the shop has no orders.
+
+### 1.2 Menu tab
+
+- Header: `Menu (N မျိုး · ကုန်နေ M)` + **+ အစားအစာ ထည့်ရန်**.
+- **Search** own menu (name/description/category) + **category filter
+  chips** (အားလုံး + categories in owner order) + **⚙ အမျိုးအစား စီမံရန်**.
+- **Bulk actions** (confirm dialog, shop-wide): အားလုံး ကုန်ပြီ မှတ်ရန် /
+  အားလုံး ပြန်ရောင်းရန် → sets `isAvailable` on every item of the shop.
+- Items **grouped by category** in owner category order (popular first
+  within a group) when unfiltered; flat list when searching/filtering.
+- **Item row:** photo or category art, name (+ ★ လူကြိုက်များ badge),
+  category · price · option count, ရောင်းနေသည်/ကုန်ပြီ, availability
+  **toggle** (immediate + toast), actions **ပြင်ရန် / မိတ္တူ / ဖျက်ရန်**
+  (44px targets). Duplicate creates “name (မိတ္တူ)”, copies options/prices,
+  never demo-flagged. Delete asks confirm; past orders keep their snapshot.
+- **Category manager sheet:** each category with item count, **↑ ↓ reorder**
+  (this order is the customer menu order), **rename** (updates saved order
+  + every item using it), **delete guarded** — a category still holding
+  items cannot be deleted (toast explains; move/delete items first),
+  **add** new (empty categories persist so items can be added into them).
+  Duplicate/empty names rejected with Burmese toasts.
+- **Item add/edit sheet fields:**
+  - name (required), price MMK (required, > 0)
+  - category (free text + existing-category chips; a new name is appended
+    to the shop's category order on save)
+  - description
+  - **options editor:** rows of option name + **price delta** (+ကျပ်,
+    ≥ 0, max 8, duplicates rejected). Customer picks one option; the delta
+    is added to the unit price everywhere (option sheet chip shows
+    `(+N ကျပ်)`, cart, checkout, order snapshot `unitPrice`).
+  - photo (device pick, downscaled ≤800px JPEG data URL; replace/remove)
+  - ရောင်းနေသည်/ကုန်ပြီ toggle, **★ လူကြိုက်များ** toggle (badged and
+    listed first in its category on the customer menu)
+  - Burmese validation errors inline; save toast.
+- Empty states: no menu yet (CTA button), no search results (clear-search).
+
+### 1.3 Sales tab (အရောင်း) — read-only, derived from orders
+
+- **Today card:** orders placed today, delivered today, sales today
+  (food subtotal of delivered-today; delivery fee excluded — labelled).
+- **Last 7 days:** per-day delivered sales bars (by `deliveredAt` date),
+  7-day delivered count + sales total.
+- **Top items (7 days):** by qty among delivered orders, with amount.
+- **Own-shop settlement (today, read-only):** delivered count, food
+  subtotal, delivery fees (shown separately — ownership undecided, never
+  merged into shop money), COD collected by riders, KBZPay total, Wave
+  total, commission: `မသတ်မှတ်ရသေး` while `settings.commissionPercent`
+  is null (never invented); when set, commission = % of food subtotal and
+  net = subtotal − commission. **ငွေရှင်းတမ်း ကူးရန်** copies it as text.
+- No editing here; commission rate itself is an Admin setting (Section 2).
+
+### 1.4 Setting tab (shop settings)
+
+Grouped calm form; one save button; **✓ သိမ်းပြီးပါပြီ** feedback + toast;
+editing after save clears the saved banner. Create-shop uses the same form.
+
+| Group | Fields |
+|---|---|
+| ဆိုင်အချက်အလက် | cover photo (upload/replace/remove), name (required), ward chips (required), shop category chips (မြန်မာစာ/ရှမ်းစာ/အကင်/လက်ဖက်ရည်ဆိုင်/အချိုပွဲ/အခြား), description, **phone** (Myanmar mobile validated + normalised; shown on customer shop detail as `tel:`), **address**, **landmark** |
+| ဖွင့်ချိန်နှင့် မှာယူမှု | open/closed toggle, **open time / close time** (`HH:MM`; both or neither; equal rejected; overnight allowed; “အချိန် ရှင်းရန်” clears), **closed days** chips (တနင်္ဂနွေ…စနေ), prep minutes (0–240), **minimum order** MMK (food subtotal; empty = none; enforced in cart + checkout + order creation) |
+
+Customer-visible effects (layout unchanged): cover thumb on shop card/detail,
+effective-open badge, minimum-order label on shop card + cart warning with
+remaining amount + checkout blocked, address/landmark/hours/phone line on
+shop detail, category order + popular badge/order on the menu, option deltas
+in prices.
+
+### 1.5 Entities & fields this section needs (backend build list)
+
+Existing entities are in `lib/types.ts`; **Section-1 additions are marked ★**
+(all optional in the on-device model for migration safety; backend should
+model them properly, e.g. `menu_categories` and `menu_item_options` tables
+instead of name-keyed JSON).
+
+**Shop** — `id, name, wardId→Ward, category, description, prepMinutes,
+isOpen, isDemo`, ★`phone, address, landmark, openTime "HH:MM", closeTime
+"HH:MM", closedDays int[0..6], minOrder MMK, coverPhoto (storage URL),
+menuCategories string[] (ordered)`, plus owner link `ownerId→Profile`
+(already in paused schema).
+
+**MenuItem** — `id, shopId→Shop, name, price MMK, category (name),
+description, photo (storage URL), isAvailable, options string[], isDemo`,
+★`optionPrices {optionName: deltaMMK}, isPopular bool`.
+Backend note: options want their own rows `(itemId, name, priceDelta,
+sortOrder)`; an order line must snapshot name + unit price (already does).
+
+**Order** (owner-relevant fields) — `id, code, shopId, shopName snapshot,
+customerName, phone, wardId, wardName snapshot, address, landmark, note,
+paymentMethod cod|kbzpay|wave, items[{itemId, name, option, unitPrice, qty}]
+snapshots, subtotal, deliveryFee, total, etaMinutes, placedAt, etaDeadline,
+acceptDeadline, status, history[{status, at, reason}], endReason,
+riderId/riderName/riderPhone snapshots, assignedAt, readyAt, pickedUpAt,
+deliveredAt, codCollected, codNote, deliveryFailReason, failedAt, isDemo`,
+★`prepExtraMinutes`.
+Statuses: `pending → accepted → preparing → ready → assigned → picked_up →
+delivered`, plus `rejected, cancelled, delivery_failed` (see order-logic
+transitions; ready-with-early-rider goes straight to `assigned`).
+
+**Derived (no storage needed, but backend queries must support):**
+today summary, 7-day sales by delivered date, top items, own-shop daily
+settlement, pending counts/badges. `settings.commissionPercent (null =
+unset)` and `settings.acceptTimeoutMinutes` are global (Admin section).
+
+**Rules the backend must enforce server-side** (today client-side):
+only the owning `shop_owner` (or admin) can mutate a shop/menu/its orders;
+accept only from `pending` (with optional prep-extra moving ETA);
+reject only from `pending` with reason; category delete blocked while
+items reference it; option delta ≥ 0; minimum order + effective-open +
+sold-out checked at order creation; accept-deadline auto-cancel needs a
+server job (today it only runs while a client is open).
+
+### 1.6 Honest limits of this section today
+
+- On-device/demo only: owner actions persist in this browser's
+  `localStorage`; another phone does not see them. No push notification
+  for new orders (in-app banner/badge only, app must be open).
+- Connected (Supabase) mode is paused: Section-1 fields would not survive
+  a remote refetch until the backend build adds them.
+- Photos are data URLs on-device (storage later); large photos can hit
+  storage quota (save failures are swallowed to keep the app usable).
+- Sales/settlement derive from orders stored on this device.
+- Not device-verified: verified headless at 390×844 + unit tests only.
+
+---
+
+## Later sections (to be appended as built)
+
+- **Section 2 — Admin:** _pending._
+- **Section 3 — Rider:** _pending._
+- **Section 4 — Customer final check:** _pending._

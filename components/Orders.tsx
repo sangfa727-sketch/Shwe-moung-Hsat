@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
 import type { AppState, Order, OrderStatus, PaymentMethod, Shop, Ward } from "@/lib/types";
-import { cartTotals, formatMMK } from "@/lib/logic";
+import { cartTotals, formatMMK, unitPriceWithOption } from "@/lib/logic";
 import {
   PAYMENT_LABELS, STATUS_LABELS, createOrder, filterOrders, isActiveOrder,
   isOverdue, isUnassignedReady, isValidMyanmarPhone, replaceOrder, type OrderAction,
@@ -9,7 +9,11 @@ import {
 import {
   adminCancelFailed, assignRider, canAssignRider, deliveredTiming, unassignRider,
 } from "@/lib/rider-logic";
-import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, inputCls } from "./ui";
+import {
+  OWNER_GROUP_LABELS, PREP_EXTRA_CHOICES, acceptSecondsLeft, formatCountdown,
+  groupOwnerOrders, orderSummaryText,
+} from "@/lib/owner-logic";
+import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, copyToClipboard, inputCls } from "./ui";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 
@@ -283,6 +287,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
     if (!result.ok) {
       showToast(
         result.reason === "shop-closed" ? "ဆိုင် ပိတ်သွားပါပြီ"
+        : result.reason === "below-minimum" ? `အနည်းဆုံး ${formatMMK(shop?.minOrder ?? 0)} ဖိုး မှာပေးပါ`
         : result.reason === "sold-out" ? "ခြင်းထဲက ပစ္စည်းတစ်ခု ကုန်သွားပါပြီ — ခြင်းကို စစ်ပေးပါ"
         : "Order တင်လို့မရပါ — အချက်အလက် စစ်ပေးပါ",
       );
@@ -309,7 +314,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
           return (
             <div key={`${line.itemId}-${line.option ?? ""}`} className="flex items-baseline justify-between gap-3 text-sm">
               <span>{item.name}{line.option ? ` (${line.option})` : ""} × {line.qty}</span>
-              <span className="shrink-0 font-semibold">{formatMMK(item.price * line.qty)}</span>
+              <span className="shrink-0 font-semibold">{formatMMK(unitPriceWithOption(item, line.option) * line.qty)}</span>
             </div>
           );
         })}
@@ -454,44 +459,75 @@ export function CustomerOrders({ state, focusOrderId, onCancel, onReorder, onBro
 
 const REJECT_REASONS = ["ပစ္စည်းကုန်နေပါတယ်", "ဆိုင် အလုပ်များနေပါတယ်", "ဒီနေ့ ပိတ်တော့မှာပါ"];
 
-export function OwnerOrders({ state, shop, onAction }: {
-  state: AppState; shop: Shop; onAction: (order: Order, action: OrderAction, reason?: string) => void;
+/**
+ * Section 1 owner orders: status-grouped tidy list (new first with a
+ * live accept countdown), one primary action per state, prep-time
+ * adjustment on accept, reject with reason, and a detail sheet with
+ * call-customer + copy-summary. Card body and action buttons are
+ * separate tap targets — tapping an action never opens the sheet.
+ */
+export function OwnerOrders({ state, shop, onAction, showToast }: {
+  state: AppState; shop: Shop;
+  onAction: (order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) => void;
+  showToast: (m: string) => void;
 }) {
-  const now = useNow();
+  const now = useNow(1000);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
-  const orders = useMemo(
-    () => filterOrders(state.orders, { shopId: shop.id }, now),
-    [state.orders, shop.id, now],
-  );
-  const pending = orders.filter((o) => o.status === "pending");
-  const rest = orders.filter((o) => o.status !== "pending");
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [prepExtra, setPrepExtra] = useState<Record<string, number>>({});
+  const [showAllDone, setShowAllDone] = useState(false);
 
-  function actionBtn(order: Order) {
+  const groups = useMemo(() => groupOwnerOrders(state.orders, shop.id), [state.orders, shop.id]);
+  const pendingCount = groups.find((g) => g.group === "new")?.orders.length ?? 0;
+  const detail = state.orders.find((o) => o.id === detailId && o.shopId === shop.id);
+
+  async function copySummary(order: Order) {
+    const ok = await copyToClipboard(orderSummaryText(order));
+    showToast(ok ? `Order ${order.code} အကျဉ်း ကူးပြီးပါပြီ` : "ကူးလို့မရပါ — ထပ်ကြိုးစားကြည့်ပါ");
+  }
+
+  function primaryAction(order: Order) {
     if (order.status === "pending") {
+      const extra = prepExtra[order.id] ?? 0;
       return (
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" data-testid={`order-accept-${order.id}`} onClick={() => onAction(order, "accept")}
-            className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
-            လက်ခံမယ်
-          </button>
-          <button type="button" data-testid={`order-reject-${order.id}`} onClick={() => { setRejectId(order.id); setRejectReason(""); }}
-            className="min-h-[48px] rounded-full font-bold text-ink/55 ring-1 ring-black/10 active:scale-[0.98]">
-            ငြင်းမယ်
-          </button>
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5" aria-label="ပြင်ဆင်ချိန် ထပ်တိုးရန်">
+            <span className="mr-0.5 text-[13px] font-semibold text-ink/55">ပြင်ဆင်ချိန်</span>
+            {PREP_EXTRA_CHOICES.map((m) => (
+              <button key={m} type="button" data-testid={`prep-extra-${order.id}-${m}`}
+                aria-pressed={extra === m}
+                onClick={() => setPrepExtra((p) => ({ ...p, [order.id]: m }))}
+                className={`min-h-[44px] rounded-full px-3 text-[13px] font-extrabold transition active:scale-[0.97] ${extra === m ? "gold-grad text-espresso-deep shadow-gold ring-1 ring-gold/60" : "bg-white/85 text-ink/65 ring-1 ring-gold/25"}`}>
+                {m === 0 ? "ပုံမှန်" : `+${m} မိနစ်`}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <button type="button" data-testid={`order-accept-${order.id}`}
+              onClick={() => onAction(order, "accept", undefined, extra)}
+              className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+              လက်ခံမယ်{extra > 0 ? ` (+${extra} မိနစ်)` : ""}
+            </button>
+            <button type="button" data-testid={`order-reject-${order.id}`}
+              onClick={() => { setRejectId(order.id); setRejectReason(""); }}
+              className="min-h-[48px] rounded-full px-5 font-bold text-ink/55 ring-1 ring-black/10 active:scale-[0.98]">
+              ငြင်းမယ်
+            </button>
+          </div>
         </div>
       );
     }
     if (order.status === "accepted") {
       return (
         <div className="grid grid-cols-[1fr_auto] gap-2">
-          <button type="button" data-testid={`order-ready-${order.id}`} onClick={() => onAction(order, "ready")}
-            className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
-            အသင့်ဖြစ်ပြီ
-          </button>
           <button type="button" data-testid={`order-preparing-${order.id}`} onClick={() => onAction(order, "preparing")}
+            className="gold-grad min-h-[48px] rounded-full font-extrabold text-espresso-deep shadow-gold ring-1 ring-gold/50 active:scale-[0.98]">
+            ပြင်ဆင်စမယ်
+          </button>
+          <button type="button" data-testid={`order-ready-${order.id}`} onClick={() => onAction(order, "ready")}
             className="min-h-[48px] rounded-full px-4 font-bold text-espresso ring-1 ring-gold/35 active:scale-[0.98]">
-            ပြင်ဆင်နေပြီ
+            အသင့်ဖြစ်ပြီ
           </button>
         </div>
       );
@@ -507,60 +543,180 @@ export function OwnerOrders({ state, shop, onAction }: {
     return null;
   }
 
+  function stateNote(order: Order) {
+    const note = "text-[13px] font-semibold leading-relaxed text-ink/60";
+    switch (order.status) {
+      case "ready":
+        return <p className={note}>အသင့်ဖြစ်ပြီ — Admin က rider ပေးဖို့ စောင့်နေပါတယ်။</p>;
+      case "assigned":
+        return <p className={note}>Rider {order.riderName ?? ""}{order.riderPhone ? ` · ${order.riderPhone}` : ""} လာယူပါမယ်။</p>;
+      case "picked_up":
+        return <p className={note}>Rider {order.riderName ?? ""} ယူသွားပြီး — ပို့ဆောင်နေပါတယ်။</p>;
+      case "delivery_failed":
+        return <p className="text-[13px] font-semibold leading-relaxed text-chili">ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason ?? ""} Admin က ပြန်စီစဉ်ပါမယ်။</p>;
+      case "delivered":
+        return <p className={note}>ပို့ဆောင်ပြီး{order.deliveredAt ? ` · ${formatClock(order.deliveredAt)}` : ""}{order.riderName ? ` · ${order.riderName}` : ""}။</p>;
+      case "rejected": case "cancelled":
+        return order.endReason
+          ? <p className="text-[13px] font-semibold leading-relaxed text-chili">{order.endReason}</p>
+          : null;
+      default:
+        return null;
+    }
+  }
+
+  function orderCard(order: Order) {
+    const overdue = isOverdue(order, now);
+    const left = acceptSecondsLeft(order, now);
+    return (
+      <article key={order.id} data-testid={`order-${order.id}`}
+        className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-chili/60" : ""}`}>
+        <button type="button" data-testid={`owner-order-open-${order.id}`}
+          onClick={() => setDetailId(order.id)}
+          className="block w-full p-3 text-left active:bg-gold-soft/40" aria-label={`${order.code} အသေးစိတ် ကြည့်ရန်`}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="font-extrabold leading-normal tracking-tight">
+                {order.customerName}
+                {order.isDemo && <span className="ml-2 rounded-full bg-gold-soft px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30">နမူနာ</span>}
+              </h3>
+              <p className="mt-0.5 text-[13px] font-semibold text-ink/55">
+                {order.code} · {formatClock(order.placedAt)} · {order.wardName}
+              </p>
+              <p className="mt-1 truncate text-sm text-ink/70">
+                {order.items.map((i) => `${i.name}${i.option ? ` (${i.option})` : ""} × ${i.qty}`).join(" · ")}
+              </p>
+              <p className="mt-1 text-sm text-ink/65">
+                {PAYMENT_LABELS[order.paymentMethod]} · <b className="whitespace-nowrap text-chili">{formatMMK(order.total)}</b>
+                {order.prepExtraMinutes ? <span className="font-semibold text-espresso"> · ပြင်ဆင် +{order.prepExtraMinutes} မိနစ်</span> : null}
+              </p>
+              {order.status === "pending" && (
+                <p className={`mt-1 text-sm font-extrabold ${left <= 120 ? "text-chili" : "text-espresso"}`}
+                  data-testid={`accept-countdown-${order.id}`}>
+                  လက်ခံရန် {formatCountdown(left)} ကျန်
+                  <span className="font-semibold text-ink/55"> · ရောက်ရမည် {formatClock(order.etaDeadline)} အတွင်း</span>
+                </p>
+              )}
+              {order.status !== "pending" && isActiveOrder(order) && (
+                <p className={`mt-1 text-sm font-bold ${overdue ? "text-chili" : "text-espresso"}`}>
+                  ရောက်ရမည့်အချိန် {formatClock(order.etaDeadline)} အတွင်း{overdue ? " · အချိန်ကျော်နေသည်" : ""}
+                </p>
+              )}
+            </div>
+            <StatusPill order={order} now={now} />
+          </div>
+        </button>
+        {(primaryAction(order) || stateNote(order)) && (
+          <div className="space-y-2 border-t border-gold/15 px-3 pb-3 pt-2.5">
+            {primaryAction(order)}
+            {stateNote(order)}
+          </div>
+        )}
+      </article>
+    );
+  }
+
   return (
-    <div className="space-y-3">
-      {pending.length > 0 && (
-        <p className="rounded-[14px] bg-espresso px-3.5 py-2.5 text-sm font-extrabold text-gold-pale" role="status" data-testid="owner-pending-alert">
-          Order အသစ် {pending.length} ခု လက်ခံရန် စောင့်နေပါတယ်
+    <div className="space-y-3.5">
+      {pendingCount > 0 && (
+        <p className="rounded-[14px] bg-espresso px-3.5 py-2.5 text-sm font-extrabold text-gold-pale" role="alert" data-testid="owner-pending-alert">
+          ● Order အသစ် {pendingCount} ခု လက်ခံရန် စောင့်နေပါတယ်
         </p>
       )}
-      {orders.length === 0 && (
-        <EmptyState title="Order မရှိသေးပါ" body="Customer မှာလာရင် ဒီနေရာမှာ ပေါ်လာပါမယ်။" />
+      {groups.length === 0 && (
+        <EmptyState title="Order မရှိသေးပါ" body="Customer မှာလာရင် ဒီနေရာမှာ ပေါ်လာပါမယ်။ ဆိုင် ဖွင့်ထားဖို့ မမေ့ပါနဲ့။" />
       )}
-      {[...pending, ...rest].map((order) => (
-        <OrderCard key={order.id} order={order} now={now} showCustomer defaultOpen={order.status === "pending"}>
-          {actionBtn(order)}
-          {order.status === "ready" && (
-            <p className="text-sm font-semibold text-ink/60">
-              အသင့်ဖြစ်ပြီ — Admin က rider ပေးဖို့ စောင့်နေပါတယ်။
-            </p>
-          )}
-          {order.status === "assigned" && (
-            <p className="text-sm font-semibold leading-relaxed text-ink/60">
-              Rider ပေးပြီး — {order.riderName ?? ""}{order.riderPhone ? ` · ${order.riderPhone}` : ""} လာယူပါမယ်။
-            </p>
-          )}
-          {order.status === "picked_up" && (
-            <p className="text-sm font-semibold text-ink/60">
-              Rider {order.riderName ?? ""} ယူသွားပြီး — customer ဆီ ပို့ဆောင်နေပါတယ်။
-            </p>
-          )}
-          {order.status === "delivered" && (
-            <p className="text-sm font-semibold text-ink/60">
-              ပို့ဆောင်ပြီး{order.deliveredAt ? ` · ${formatClock(order.deliveredAt)}` : ""}{order.riderName ? ` · ${order.riderName}` : ""}။
-            </p>
-          )}
-          {order.status === "delivery_failed" && (
-            <p className="text-sm font-semibold leading-relaxed text-chili">
-              ပို့လို့မရခဲ့ပါ — {order.deliveryFailReason ?? ""} Admin က ပြန်စီစဉ်ပါမယ်။
-            </p>
-          )}
-        </OrderCard>
-      ))}
+      {groups.map(({ group, orders }) => {
+        const visible = group === "done" && !showAllDone ? orders.slice(0, 5) : orders;
+        return (
+          <section key={group} aria-label={OWNER_GROUP_LABELS[group]} className="space-y-2">
+            <h3 className="flex items-center gap-2 text-[14px] font-extrabold tracking-tight">
+              <span className="gold-grad h-4 w-1 rounded-full" aria-hidden />
+              {OWNER_GROUP_LABELS[group]}
+              <span className="rounded-full bg-espresso px-2 py-0.5 text-[11px] font-extrabold text-gold-pale">{orders.length}</span>
+            </h3>
+            {visible.map(orderCard)}
+            {group === "done" && orders.length > 5 && (
+              <button type="button" data-testid="owner-done-more" onClick={() => setShowAllDone(!showAllDone)}
+                className="min-h-[44px] w-full rounded-full bg-white/85 text-sm font-extrabold text-espresso shadow-sm ring-1 ring-gold/30 active:scale-[0.98]">
+                {showAllDone ? "အနည်းငယ်သာ ပြရန်" : `နောက်ထပ် ${orders.length - 5} ခု ပြရန်`}
+              </button>
+            )}
+          </section>
+        );
+      })}
+
+      {detail && (
+        <Sheet title={`Order ${detail.code}`} onClose={() => setDetailId(null)}>
+          <div className="space-y-3.5" data-testid="owner-order-detail">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-extrabold leading-normal">{detail.customerName}</p>
+                <p className="text-[13px] font-semibold text-ink/55">
+                  တင်ချိန် {formatClock(detail.placedAt)} · ရောက်ရမည် {formatClock(detail.etaDeadline)} အတွင်း
+                  {detail.prepExtraMinutes ? ` · ပြင်ဆင် +${detail.prepExtraMinutes} မိနစ်` : ""}
+                </p>
+              </div>
+              <StatusPill order={detail} now={now} />
+            </div>
+
+            <div className="space-y-1.5 rounded-2xl bg-white/70 px-4 py-3 ring-1 ring-gold/20">
+              {detail.items.map((i, idx) => (
+                <div key={idx} className="flex items-baseline justify-between gap-3 text-sm">
+                  <span>{i.name}{i.option ? ` (${i.option})` : ""} × {i.qty}</span>
+                  <span className="shrink-0 font-semibold">{formatMMK(i.unitPrice * i.qty)}</span>
+                </div>
+              ))}
+              <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-gold/40 pt-1.5 text-sm text-ink/65">
+                <span>ပို့ဆောင်ခ ({detail.wardName})</span>
+                <span>{formatMMK(detail.deliveryFee)}</span>
+              </div>
+              <div className="flex items-baseline justify-between gap-3 font-extrabold">
+                <span>စုစုပေါင်း</span>
+                <span className="text-chili">{formatMMK(detail.total)}</span>
+              </div>
+              <p className="text-sm text-ink/65">ငွေချေပုံ · {PAYMENT_LABELS[detail.paymentMethod]}</p>
+            </div>
+
+            <div className="space-y-1 text-sm leading-relaxed text-ink/70">
+              <p><b className="text-ink">ဖုန်း:</b> {detail.phone}</p>
+              <p><b className="text-ink">လိပ်စာ:</b> {detail.address}{detail.landmark ? ` (${detail.landmark})` : ""} · {detail.wardName}</p>
+              {detail.note && <p><b className="text-ink">မှတ်ချက်:</b> {detail.note}</p>}
+              {detail.riderName && <p><b className="text-ink">Rider:</b> {detail.riderName}{detail.riderPhone ? ` · ${detail.riderPhone}` : ""}</p>}
+            </div>
+
+            <OrderTimeline order={detail} />
+            {stateNote(detail)}
+
+            <div className="grid grid-cols-2 gap-2">
+              <a href={`tel:${detail.phone}`} data-testid="owner-order-call"
+                className="flex min-h-[48px] items-center justify-center rounded-full bg-espresso font-extrabold text-gold-pale shadow active:scale-[0.98]">
+                Customer ကို ခေါ်ရန်
+              </a>
+              <button type="button" data-testid="owner-order-copy" onClick={() => void copySummary(detail)}
+                className="min-h-[48px] rounded-full bg-white font-extrabold text-espresso ring-1 ring-gold/35 active:scale-[0.98]">
+                အကျဉ်း ကူးရန်
+              </button>
+            </div>
+            {primaryAction(detail)}
+          </div>
+        </Sheet>
+      )}
 
       {rejectId && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-espresso-deep/60 backdrop-blur-[2px] sm:items-center" role="dialog" aria-modal="true" aria-label="Order ငြင်းရန်">
-          <div className="sheet-up max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[18px] bg-gradient-to-b from-[#fffdf7] to-[#fdf3df] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl ring-1 ring-gold/30 sm:rounded-[18px]">
-            <h2 className="mb-1 text-[15px] font-extrabold tracking-tight">Order ငြင်းမလား?</h2>
-            <p className="mb-4 text-sm leading-relaxed text-ink/65">အကြောင်းရင်း ရွေးပေးရင် customer က မြင်ရပါမယ်။</p>
-            <div className="mb-3 flex flex-wrap gap-2">
+        <Sheet title="Order ငြင်းမလား?" onClose={() => setRejectId(null)}>
+          <div className="space-y-3">
+            <p className="text-sm leading-relaxed text-ink/65">အကြောင်းရင်း ရွေးပေးရင် customer က မြင်ရပါမယ်။</p>
+            <div className="flex flex-wrap gap-2">
               {REJECT_REASONS.map((r) => (
                 <Chip key={r} active={rejectReason === r} onClick={() => setRejectReason(r)}>{r}</Chip>
               ))}
             </div>
-            <input data-testid="reject-reason" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)}
-              className={inputCls} placeholder="အခြား အကြောင်းရင်း (မထည့်လည်းရ)" />
-            <div className="mt-5 grid grid-cols-2 gap-3">
+            <Field label="အခြား အကြောင်းရင်း (မထည့်လည်းရ)">
+              <input data-testid="reject-reason" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)}
+                className={inputCls} placeholder="အကြောင်းရင်း ရေးပေးပါ" />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
               <button type="button" onClick={() => setRejectId(null)} className="min-h-[48px] rounded-2xl bg-white font-semibold ring-1 ring-gold/30 active:scale-[0.98]">
                 မငြင်းတော့ပါ
               </button>
@@ -568,6 +724,7 @@ export function OwnerOrders({ state, shop, onAction }: {
                 onClick={() => {
                   const order = state.orders.find((o) => o.id === rejectId);
                   setRejectId(null);
+                  setDetailId(null);
                   if (order) onAction(order, "reject", rejectReason);
                 }}
                 className="min-h-[48px] rounded-2xl bg-chili font-extrabold text-white shadow active:scale-[0.98]">
@@ -575,7 +732,7 @@ export function OwnerOrders({ state, shop, onAction }: {
               </button>
             </div>
           </div>
-        </div>
+        </Sheet>
       )}
     </div>
   );
