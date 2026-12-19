@@ -1,4 +1,4 @@
-# UI / Function Spec — ရွှေမိုင်းဆတ် (Shwe Moung Hsat)
+# UI / Function Spec — Big Big (formerly ရွှေမိုင်းဆတ်)
 
 > **Purpose.** The UI is being built section by section, functionally complete
 > on-device first. When all sections are done, this document is handed to
@@ -78,7 +78,7 @@ unchanged; utilities in `app/globals.css`):
   `CategoryIcon` on soft tinted circles — never thin line icons, no
   emoji, no fake discount/rating/calorie/heart badges).
 - **Splash / loading:** turmeric + liquid-glass branded splash
-  (logo, ရွှေမိုင်းဆတ်, shimmer bar) for first paint / route loading;
+  (BB logo, BIG BIG, shimmer bar) for first paint / route loading;
   ivory `html` background so no old brown page flashes. It is only a
   first-paint state — no artificial delay before the app.
 - **Solid on purpose:** content cards stay white/pastel with **no blur**

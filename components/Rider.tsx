@@ -1095,7 +1095,7 @@ export function Settlement({ state, setState, showToast }: {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `shwe-moung-hsat-settlement-${dayLabel(dayTs)}.csv`;
+    a.download = `bigbig-settlement-${dayLabel(dayTs)}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();

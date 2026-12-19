@@ -6,7 +6,7 @@ import { defaultShopCategories, ensureShopCategories } from "./shop-categories";
 /**
  * Clearly-labelled demo data so Milestone 1 is phone-testable before real
  * shops join. Everything here is editable/deletable in-app (Admin + Owner).
- * City is မိုင်းဆတ် (Mong Hsat); app brand is ရွှေမိုင်းဆတ် (Shwe Mong Hsat).
+ * City is မိုင်းဆတ် (Mong Hsat); app brand is Big Big (formerly ရွှေမိုင်းဆတ်).
  */
 export function seedState(): AppState {
   const wards = [
