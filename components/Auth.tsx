@@ -63,8 +63,7 @@ export function AuthScreen({ sb, onDone, onGuest, showToast }: {
     <div className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] flex-col px-4 pb-10 pt-[max(1.25rem,env(safe-area-inset-top))]">
       <div className="mb-5 text-center">
         <div className="mb-2 flex justify-center"><LogoMark size={52} /></div>
-        <h1 className="primary-text text-[22px] font-extrabold leading-tight tracking-tight">ရွှေမိုင်းဆတ်</h1>
-        <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-primary/80">Shwe Mong Hsat</p>
+        <h1 className="text-[26px] font-black leading-tight tracking-[0.14em]"><span className="text-ink">BIG</span> <span className="text-primary">BIG</span></h1>
         <p className="mt-1.5 text-sm text-ink/60">မိုင်းဆတ် · အစားအစာ ပို့ဆောင်မှု</p>
       </div>
 

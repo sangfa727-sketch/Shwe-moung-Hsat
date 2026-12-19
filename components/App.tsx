@@ -235,15 +235,14 @@ export default function App() {
               <LogoMark size={34} />
               <div className="min-w-0">
                 <h1 className="flex items-center gap-1.5 whitespace-nowrap leading-tight">
-                  <span className="primary-text-dark text-[17px] font-extrabold tracking-tight">ရွှေမိုင်းဆတ်</span>
+                  <span className="whitespace-nowrap text-[17px] font-black tracking-[0.1em]"><span className="text-ink">BIG</span> <span className="text-primary">BIG</span></span>
                   {!connected && (
                     <span data-testid="demo-badge" className="rounded-full bg-white/70 px-1.5 py-px text-[9px] font-extrabold text-primary ring-1 ring-primary/40">
                       နမူနာ demo
                     </span>
                   )}
                 </h1>
-                <p className="whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.18em] text-teal">Shwe Mong Hsat</p>
-                <p className="mt-0.5 truncate text-[12px] font-semibold leading-snug text-ink/70">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
+                <p className="mt-0.5 whitespace-nowrap text-[11px] font-semibold leading-snug text-ink/70">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
             {connected && !profile && (

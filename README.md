@@ -1,4 +1,6 @@
-# ရွှေမိုင်းဆတ် — Shwe Mong Hsat
+# Big Big
+
+အရင်နာမည် ရွှေမိုင်းဆတ် မှ **Big Big** သို့ ပြောင်းထားပါတယ်။
 
 မိုင်းဆတ် (Mong Hsat) မြို့အတွက် food-delivery service။ GitHub repo နာမည်ကတော့ `Shwe-moung-Hsat` အတိုင်း ထားပါတယ်။
 

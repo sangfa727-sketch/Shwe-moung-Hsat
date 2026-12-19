@@ -885,7 +885,7 @@ function Reports({ state, showToast }: { state: AppState; showToast: (m: string)
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `shwe-moung-hsat-report-${dayLabel(fromTs)}-${dayLabel(toTs)}.csv`;
+    a.download = `bigbig-report-${dayLabel(fromTs)}-${dayLabel(toTs)}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -983,7 +983,7 @@ function AdminSettings({ state, setState, showToast, connected, profile, onSignO
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `shwe-moung-hsat-backup-${dayLabel(Date.now())}.json`;
+    a.download = `bigbig-backup-${dayLabel(Date.now())}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

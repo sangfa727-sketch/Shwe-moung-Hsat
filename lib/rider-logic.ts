@@ -348,7 +348,7 @@ export function dayLabel(dayTs: number): string {
 /** Plain-text settlement for copy/share. Figures match settlementForDay. */
 export function settlementText(s: Settlement): string {
   const lines: string[] = [
-    `ရွှေမိုင်းဆတ် — ငွေရှင်းတမ်း ${dayLabel(s.dayTs)}`,
+    `Big Big — ငွေရှင်းတမ်း ${dayLabel(s.dayTs)}`,
     s.commissionPercent === null
       ? "Commission: မသတ်မှတ်ရသေးပါ (တွက်မထားပါ)"
       : `Commission: ${s.commissionPercent}% (အစားအစာ တန်ဖိုးပေါ်)`,
@@ -386,7 +386,7 @@ function csvCell(v: string | number): string {
 /** CSV settlement (UTF-8 BOM so Excel shows Burmese correctly). */
 export function settlementCsv(s: Settlement): string {
   const rows: (string | number)[][] = [
-    [`Shwe Mong Hsat settlement ${dayLabel(s.dayTs)}`],
+    [`Big Big settlement ${dayLabel(s.dayTs)}`],
     [`commission_percent`, s.commissionPercent === null ? "not_set" : s.commissionPercent],
     [],
     ["shop", "orders_delivered", "items_subtotal_mmk", "delivery_fees_mmk", "cod_collected_mmk", "kbzpay_mmk", "wave_mmk", "commission_mmk", "subtotal_after_commission_mmk"],
@@ -524,7 +524,7 @@ export function riderDailySummaryText(
   riderName: string, stats: RiderStats, dayTs: number, codHandedIn: boolean,
 ): string {
   return [
-    `ရွှေမိုင်းဆတ် — Rider နေ့စဉ်အကျဉ်း ${dayLabel(dayTs)}`,
+    `Big Big — Rider နေ့စဉ်အကျဉ်း ${dayLabel(dayTs)}`,
     `Rider: ${riderName}`,
     `ပို့ပြီး: ${stats.deliveries} ခု` +
       (stats.onTimePercent === null ? "" : ` · အချိန်မှန် ${stats.onTimePercent}% (${stats.onTime}/${stats.deliveries})`),

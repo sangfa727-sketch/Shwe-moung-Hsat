@@ -1,4 +1,4 @@
-/* Shwe Moung Hsat service worker.
+/* Big Big service worker.
  *
  * Why this exists: without a service worker the installed app / browser
  * could serve the previous HTML shell from HTTP cache on entry, so the

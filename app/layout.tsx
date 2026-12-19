@@ -7,8 +7,8 @@ import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 export const metadata: Metadata = {
-  title: "ရွှေမိုင်းဆတ် — Shwe Mong Hsat · မိုင်းဆတ် အစားအစာ ပို့ဆောင်မှု",
-  description: "မိုင်းဆတ်မြို့တွင်း ဆိုင်များမှ အစားအစာ မှာယူပို့ဆောင်မှု — Shwe Mong Hsat",
+  title: "Big Big · မိုင်းဆတ် အစားအစာ ပို့ဆောင်မှု",
+  description: "Big Big — မိုင်းဆတ်မြို့တွင်း ဆိုင်များမှ အစားအစာ မှာယူပို့ဆောင်မှု",
   manifest: `${basePath}/manifest.webmanifest`,
   icons: { icon: `${basePath}/icon.svg` },
 };

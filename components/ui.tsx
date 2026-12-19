@@ -3,32 +3,21 @@ import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { iconForCategoryName } from "@/lib/shop-categories";
 
-/** Turmeric cloche logo mark — နနွင်း over a serving dome, readable at small size. */
+/** Big Big "BB" monogram — turmeric gradient square, white + teal B,
+ *  Variant B lockup chosen by the user. Readable at small size. */
 export function LogoMark({ size = 52 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="ရွှေမိုင်းဆတ်" className="shrink-0 drop-shadow-[0_6px_14px_rgba(245,190,60,0.45)]">
+    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="Big Big" className="shrink-0 drop-shadow-[0_6px_14px_rgba(245,190,60,0.45)]">
       <defs>
-        <linearGradient id="smh-primary" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#fbe3a1" />
-          <stop offset="45%" stopColor="#f5be3c" />
-          <stop offset="78%" stopColor="#c97f0a" />
-          <stop offset="100%" stopColor="#e3a81c" />
-        </linearGradient>
-        <linearGradient id="smh-plate" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#fff9ee" />
-          <stop offset="100%" stopColor="#f0dfc0" />
+        <linearGradient id="bb-primary" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#f5be3c" />
+          <stop offset="55%" stopColor="#e3a81c" />
+          <stop offset="100%" stopColor="#c97f0a" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="60" height="60" rx="17" fill="#0c4a48" stroke="rgba(245,190,60,0.55)" strokeWidth="1.5" />
-      <g className="steam" stroke="#fbe3a1" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity="0.95">
-        <path d="M24 17c-2-2.4 2-3.6 0-6" />
-        <path d="M32 16c-2-2.4 2-3.6 0-6" />
-        <path d="M40 17c-2-2.4 2-3.6 0-6" />
-      </g>
-      <path d="M13 40c1.6-11 9.4-18 19-18s17.4 7 19 18H13z" fill="url(#smh-primary)" />
-      <path d="M20 34c2.4-5.4 7-8.6 12-9" stroke="rgba(255,249,238,0.8)" strokeWidth="2.4" strokeLinecap="round" fill="none" />
-      <rect x="9" y="43.5" width="46" height="4.6" rx="2.3" fill="url(#smh-plate)" />
-      <rect x="24" y="51" width="16" height="3.4" rx="1.7" fill="url(#smh-primary)" />
+      <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#bb-primary)" />
+      <text x="7" y="44" fontFamily="system-ui, -apple-system, 'Segoe UI', sans-serif" fontSize="31" fontWeight="900" fill="#ffffff">B</text>
+      <text x="28" y="44" fontFamily="system-ui, -apple-system, 'Segoe UI', sans-serif" fontSize="31" fontWeight="900" fill="#0c4a48">B</text>
     </svg>
   );
 }
@@ -505,8 +494,7 @@ export function SplashScreen() {
       <div className="glass-chip flex h-28 w-28 items-center justify-center rounded-[32px]" aria-hidden>
         <LogoMark size={84} />
       </div>
-      <p className="mt-5 text-[26px] font-extrabold leading-normal tracking-tight text-teal">ရွှေမိုင်းဆတ်</p>
-      <p className="text-[12px] font-extrabold tracking-[0.22em] text-primary">SHWE MONG HSAT</p>
+      <p className="mt-5 text-[30px] font-black leading-normal tracking-[0.14em]"><span className="text-ink">BIG</span> <span className="text-primary">BIG</span></p>
       <p className="mt-2 text-sm font-semibold text-ink/60">မိုင်းဆတ် · အစားအစာ ပို့ဆောင်မှု</p>
       <div className="mt-7 h-1.5 w-36 overflow-hidden rounded-full bg-primary/20" role="progressbar" aria-label="ဖွင့်နေပါသည်">
         <div className="splash-bar primary-grad h-full w-1/2 rounded-full" />
