@@ -13,6 +13,7 @@ import {
 import { CustomerProfileView, FavouriteButton, toggleFavouriteInState } from "./Customer";
 import { acceptWithPrep } from "@/lib/owner-logic";
 import { loadState, saveState } from "@/lib/store";
+import { seedState } from "@/lib/seed";
 import {
   applyAutoCancel, isActiveOrder, isUnassignedReady, reorderToCart, replaceOrder, transitionOrder,
   type OrderAction,
@@ -83,14 +84,16 @@ export default function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const initial = loadState();
+    // Neon Auth mode must never hydrate another account's legacy device-local data.
+    // Keep existing localStorage untouched until a user-scoped backend store exists.
+    const initial = authEnabled ? seedState() : loadState();
     // Connected mode: remote data မရောက်ခင် demo data ကို အစစ်လို မပြပါ။
     setRawState(connected
       ? { ...initial, shops: [], items: [], orders: [], riders: [], cart: clearCart() }
       : initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { if (state && !connected) saveState(state); }, [state, connected]);
+  useEffect(() => { if (state && !connected && !authEnabled) saveState(state); }, [state, connected, authEnabled]);
 
   // Connected mode: session/profile ဖတ်၊ remote data ဖတ်၊ realtime နားထောင်။
   useEffect(() => {
@@ -181,17 +184,6 @@ export default function App() {
     void loadNeonSession();
     return () => { alive = false; };
   }, [authEnabled]);
-
-  // Keep local checkout defaults aligned with the authenticated server profile.
-  useEffect(() => {
-    if (!authEnabled || !neonProfile || !state) return;
-    const current = ensureCustomer(state.customer);
-    if (current.name === neonProfile.name && current.phone === neonProfile.phone) return;
-    setRawState((previous) => previous ? {
-      ...previous,
-      customer: { ...ensureCustomer(previous.customer), name: neonProfile.name, phone: neonProfile.phone },
-    } : previous);
-  }, [authEnabled, neonProfile, state]);
 
   // Auto-cancel pending orders the shop did not accept in time.
   useEffect(() => {
