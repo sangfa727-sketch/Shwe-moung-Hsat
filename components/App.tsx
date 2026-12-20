@@ -40,8 +40,10 @@ type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider
 
 export default function App() {
   const sb = getSupabase();
-  const connected = isSupabaseConfigured() && sb !== null;
   const authEnabled = isNeonAuthConfigured();
+  // Neon Auth identities must never be reused as Supabase data-layer identities.
+  // Until Neon operational APIs are ready, Neon mode stays read-only/demo for business workflows.
+  const connected = !authEnabled && isSupabaseConfigured() && sb !== null;
   const [state, setRawState] = useState<AppState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(!connected && !authEnabled);
@@ -223,7 +225,11 @@ export default function App() {
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
-  const tabs = visibleTabs(authEnabled, profile);
+  // Neon Auth currently provides identity/profile only; do not expose legacy
+  // Supabase-backed Owner/Admin/Rider/Order operations in Neon mode.
+  const tabs = authEnabled
+    ? { home: true, cart: true, orders: false, owner: false, admin: false, rider: false }
+    : visibleTabs(connected, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
@@ -331,7 +337,10 @@ export default function App() {
           <CartView state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
             onBrowse={() => { setView("home"); setShopDetailId(null); }}
             onCheckout={() => {
-              if (authEnabled && !profile) { setGuest(false); showToast("Order တင်ဖို့ အကောင့်ဝင်ပေးပါ"); return; }
+              if (authEnabled) {
+                showToast("Order စနစ်ကို Neon Backend နဲ့ မချိတ်ဆက်ရသေးပါ — လောလောဆယ် Demo ကြည့်ရှုနိုင်ပါတယ်");
+                return;
+              }
               setView("checkout");
             }} />
         )}
