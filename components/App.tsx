@@ -24,6 +24,7 @@ import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen } from "./Auth";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
+import { loadNeonProfile, neonAuth, type NeonAppProfile } from "@/lib/neon-auth";
 import {
   fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
@@ -40,9 +41,10 @@ type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider
 export default function App() {
   const sb = getSupabase();
   const connected = isSupabaseConfigured() && sb !== null;
+  const authEnabled = true; // Neon Managed Auth is configured for the development branch.
   const [state, setRawState] = useState<AppState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [authChecked, setAuthChecked] = useState(!connected);
+  const [authChecked, setAuthChecked] = useState(!connected && !authEnabled);
   const [guest, setGuest] = useState(false);
   const [remoteError, setRemoteError] = useState("");
   const profileRef = useRef<Profile | null>(null);
@@ -143,6 +145,37 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
+  // Neon Managed Auth session is independent from the legacy business-data adapter.
+  useEffect(() => {
+    if (!authEnabled) return;
+    let alive = true;
+    async function loadNeonSession() {
+      try {
+        const session = await neonAuth.getSession();
+        if (!alive) return;
+        if (!session.data?.user) {
+          setProfile(null);
+          return;
+        }
+        const remote = await loadNeonProfile();
+        if (!alive) return;
+        setProfile({
+          id: remote.id, role: remote.role, name: remote.name, phone: remote.phone,
+          shopId: remote.shopId, riderId: remote.riderId,
+        });
+      } catch {
+        if (alive) {
+          setProfile(null);
+          setRemoteError("Neon Auth ချိတ်ဆက်မှု မအောင်မြင်ပါ — အင်တာနက်နှင့် Development Auth ကို စစ်ပါ");
+        }
+      } finally {
+        if (alive) setAuthChecked(true);
+      }
+    }
+    void loadNeonSession();
+    return () => { alive = false; };
+  }, [authEnabled]);
+
   // Auto-cancel pending orders the shop did not accept in time.
   useEffect(() => {
     const tick = () => {
@@ -166,15 +199,19 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(""), 2600);
   }
 
-  if (connected && sb && authChecked && !profile && !guest) {
+  if (authEnabled && authChecked && !profile && !guest) {
     return (
-      <AuthScreen sb={sb} showToast={showToast}
-        onDone={() => setGuest(false)}
+      <AuthScreen showToast={showToast}
+        onDone={(remote: NeonAppProfile) => {
+          setProfile({ id: remote.id, role: remote.role, name: remote.name, phone: remote.phone, shopId: remote.shopId, riderId: remote.riderId });
+          setAuthChecked(true);
+          setGuest(false);
+        }}
         onGuest={() => setGuest(true)} />
     );
   }
 
-  if (!state || (connected && !authChecked)) {
+  if (!state || (connected && !authChecked) || (authEnabled && !authChecked)) {
     return <SplashScreen />;
   }
 
@@ -186,7 +223,7 @@ export default function App() {
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
-  const tabs = visibleTabs(connected, profile);
+  const tabs = visibleTabs(authEnabled, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
@@ -245,7 +282,7 @@ export default function App() {
                 <p className="mt-0.5 whitespace-nowrap text-[11px] font-semibold leading-snug text-ink/70">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
-            {connected && !profile && (
+            {authEnabled && !profile && (
               <button type="button" data-testid="nav-signin" onClick={() => setGuest(false)}
                 className="glass-chip flex min-h-[44px] shrink-0 items-center rounded-full px-4 text-sm font-extrabold text-teal transition active:scale-[0.97]">
                 ဝင်ရန်
@@ -294,7 +331,7 @@ export default function App() {
           <CartView state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
             onBrowse={() => { setView("home"); setShopDetailId(null); }}
             onCheckout={() => {
-              if (connected && !profile) { setGuest(false); showToast("Order တင်ဖို့ အကောင့်ဝင်ပေးပါ"); return; }
+              if (authEnabled && !profile) { setGuest(false); showToast("Order တင်ဖို့ အကောင့်ဝင်ပေးပါ"); return; }
               setView("checkout");
             }} />
         )}
@@ -329,7 +366,7 @@ export default function App() {
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
             connected={connected} profile={profile}
-            onSignOut={connected && sb ? () => { void sb.auth.signOut(); setView("home"); } : undefined} />
+            onSignOut={authEnabled ? () => { void neonAuth.signOut(); setProfile(null); setGuest(false); setView("home"); } : undefined} />
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
