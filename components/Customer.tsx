@@ -189,8 +189,12 @@ export function AddressManager({ state, setState, showToast }: {
 export function CustomerProfileView({ state, setState, showToast, connected, authEnabled, serverProfile, onSaveProfile, onSignOut, onOpenShop, onBrowseOrders }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   connected: boolean; authEnabled: boolean;
-  serverProfile?: { name: string; phone: string } | null;
+  serverProfile?: {
+    name: string; phone: string;
+    roleRequest?: { requested_role: "shop_owner" | "rider"; status: "pending" | "approved" | "rejected" } | null;
+  } | null;
   onSaveProfile?: (input: { name: string; phone: string }) => Promise<void>;
+  onSubmitRoleRequest?: (input: { role: "shop_owner" | "rider"; name: string; phone: string; shopName?: string; vehicleNote?: string }) => Promise<void>;
   onSignOut?: () => void; onOpenShop: (id: string) => void; onBrowseOrders: () => void;
 }) {
   const customer = ensureCustomer(state.customer);
@@ -204,11 +208,46 @@ export function CustomerProfileView({ state, setState, showToast, connected, aut
     setError("");
   }, [authEnabled, serverProfile?.name, serverProfile?.phone]);
   const [saving, setSaving] = useState(false);
+  const [requestRole, setRequestRole] = useState<"shop_owner" | "rider">("shop_owner");
+  const [requestShopName, setRequestShopName] = useState("");
+  const [requestVehicleNote, setRequestVehicleNote] = useState("");
+  const [requestError, setRequestError] = useState("");
+  const [requestSaving, setRequestSaving] = useState(false);
+  const canRetryRoleRequest = authEnabled && !!onSubmitRoleRequest
+    && (!serverProfile?.roleRequest || serverProfile.roleRequest.status === "rejected");
   const favourites = customer.favouriteShopIds
     .map((id) => state.shops.find((s) => s.id === id))
     .filter((s): s is Shop => !!s && isShopApproved(s));
   const recent = recentlyOrderedShops(state.orders, state.shops);
   const def = defaultAddress(customer);
+
+  async function retryRoleRequest() {
+    if (requestSaving || !onSubmitRoleRequest) return;
+    if (!name.trim() || !isValidMyanmarPhone(phone)) {
+      setRequestError("အရင်ဆုံး နာမည်နှင့် မှန်ကန်သော မြန်မာဖုန်းနံပါတ်ကို သိမ်းပေးပါ");
+      return;
+    }
+    if (requestRole === "shop_owner" && !requestShopName.trim()) {
+      setRequestError("ဆိုင်အမည် ထည့်ပေးပါ");
+      return;
+    }
+    setRequestError("");
+    setRequestSaving(true);
+    try {
+      await onSubmitRoleRequest({
+        role: requestRole,
+        name: name.trim(),
+        phone: normalizePhone(phone),
+        ...(requestRole === "shop_owner" ? { shopName: requestShopName.trim() } : { vehicleNote: requestVehicleNote.trim() }),
+      });
+      setRequestError("");
+      showToast("လျှောက်လွှာကို ပြန်လည်တင်ပြီးပါပြီ။ Admin အတည်ပြုချက်ကို စောင့်ဆိုင်းပါ");
+    } catch {
+      setRequestError("လျှောက်လွှာ မတင်နိုင်ပါ — အင်တာနက်နှင့် အချက်အလက်များကို စစ်ပြီး ပြန်ကြိုးစားပါ");
+    } finally {
+      setRequestSaving(false);
+    }
+  }
 
   async function saveProfile() {
     if (saving) return;
@@ -263,6 +302,32 @@ export function CustomerProfileView({ state, setState, showToast, connected, aut
           <p className="text-sm text-ink/60">အဓိက လိပ်စာ · <b className="text-ink">{def.label}</b> — {def.address}</p>
         )}
       </section>
+
+      {canRetryRoleRequest && (
+        <section className="card-premium space-y-3 rounded-[18px] p-4" aria-label="Shop Owner သို့မဟုတ် Rider လျှောက်လွှာ" data-testid="role-request-recovery">
+          <div>
+            <h3 className="font-extrabold">Shop Owner / Rider လျှောက်လွှာ</h3>
+            <p className="mt-1 text-sm leading-relaxed text-ink/60">အကောင့်ဖွင့်ပြီးနောက် လျှောက်လွှာ မတင်နိုင်ခဲ့ပါက ဒီနေရာမှ ပြန်လည်တင်နိုင်ပါတယ်။ အကောင့်ဝင်ပြီးမှသာ လုပ်ဆောင်နိုင်ပြီး အတည်ပြုချက်မရမချင်း လုပ်ပိုင်ခွင့် မရပါ။</p>
+          </div>
+          <Field label="လျှောက်ထားလိုသော အမျိုးအစား">
+            <select data-testid="role-recovery-type" value={requestRole} onChange={(e) => setRequestRole(e.target.value as typeof requestRole)} className={inputCls}>
+              <option value="shop_owner">Shop Owner — ဆိုင်ရှင်</option>
+              <option value="rider">Rider — ပို့ဆောင်သူ</option>
+            </select>
+          </Field>
+          {requestRole === "shop_owner" ? (
+            <Field label="ဆိုင်အမည်">
+              <input data-testid="role-recovery-shop-name" value={requestShopName} onChange={(e) => setRequestShopName(e.target.value)} className={inputCls} maxLength={160} placeholder="ဆိုင်အမည် ထည့်ပါ" />
+            </Field>
+          ) : (
+            <Field label="ယာဉ်အမျိုးအစား / မှတ်ချက် (မဖြစ်မနေ မဟုတ်ပါ)">
+              <input data-testid="role-recovery-vehicle-note" value={requestVehicleNote} onChange={(e) => setRequestVehicleNote(e.target.value)} className={inputCls} maxLength={160} placeholder="ဥပမာ - ဆိုင်ကယ်" />
+            </Field>
+          )}
+          {requestError && <p role="alert" data-testid="role-recovery-error" className="text-sm font-semibold text-danger">{requestError}</p>}
+          <PrimaryBtn testId="role-recovery-submit" disabled={requestSaving} onClick={() => void retryRoleRequest()}>{requestSaving ? "တင်နေသည်…" : "လျှောက်လွှာ တင်ရန်"}</PrimaryBtn>
+        </section>
+      )}
 
       <AddressManager state={state} setState={setState} showToast={showToast} />
 
