@@ -8,7 +8,7 @@ import {
   parseImportedState, reportCsv, reportForRange, setShopSuspended,
   settlementMarkKey, shopStats, toggleSettlementMark, topShops,
 } from "../admin-logic";
-import { demoRiders, seedState } from "../seed";
+import { demoRiders, demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 
 const NOW = new Date("2026-12-19T12:00:00").getTime();
@@ -189,7 +189,7 @@ describe("settlement marks + reports + backup", () => {
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.state.shops).toHaveLength(state.shops.length);
-      expect(migrateState(ok.state).schemaVersion).toBe(10);
+      expect(migrateState(ok.state).schemaVersion).toBe(11);
     }
     expect(parseImportedState("not json")).toMatchObject({ ok: false });
     expect(parseImportedState(JSON.stringify({ state: { wards: [] } }))).toMatchObject({ ok: false });
@@ -199,7 +199,7 @@ describe("settlement marks + reports + backup", () => {
     const state = seedState();
     const old = { ...state, schemaVersion: 4, settlementMarks: undefined };
     const migrated = migrateState(old as never);
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.settlementMarks).toEqual({});
     expect(migrated.shops).toHaveLength(state.shops.length);
   });
