@@ -54,9 +54,9 @@ export function demoSeedState(): AppState {
 
 /** Production starts empty; demo fixtures are never loaded for real users. */
 export function seedState(): AppState {
-  const wards = [];
-  const shops = [];
-  const items = [];
+  const wards: AppState["wards"] = [];
+  const shops: AppState["shops"] = [];
+  const items: AppState["items"] = [];
   return {
     schemaVersion: 11,
     cityName: "မိုင်းဆတ်",
