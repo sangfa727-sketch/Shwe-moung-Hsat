@@ -106,10 +106,17 @@ describe("admin-managed shop categories", () => {
   });
 
   it("migration v8 -> v10 seeds categories without losing shops", () => {
-    const old = { ...seedState(), schemaVersion: 8, shopCategories: undefined };
+    const fixture = seedState();
+    const old = { ...fixture, schemaVersion: 8, shopCategories: undefined,
+      shops: fixture.shops.map((s) => ({ ...s, isDemo: false })),
+      items: fixture.items.map((i) => ({ ...i, isDemo: false })),
+      orders: fixture.orders.map((o) => ({ ...o, isDemo: false })),
+      riders: fixture.riders.map((r) => ({ ...r, isDemo: false })),
+      wards: fixture.wards.map((w) => ({ ...w, isDemo: false })),
+    };
     old.shops = [...old.shops, shop("legacy", "ပင်လယ်စာ")];
     const migrated = migrateState(structuredClone(old));
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.shopCategories?.some((c) => c.name === "မြန်မာစာ")).toBe(true);
     expect(migrated.shopCategories?.some((c) => c.name === "ပင်လယ်စာ")).toBe(true);
     expect(migrated.shops).toHaveLength(old.shops.length);
