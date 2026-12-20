@@ -22,7 +22,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
 
   async function submit() {
     setError("");
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError("Email ပုံစံ မှန်အောင် ထည့်ပေးပါ"); return;
     }
     if (password.length < 8) { setError("Password အနည်းဆုံး ၈ လုံး ထည့်ပေးပါ"); return; }
