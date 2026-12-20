@@ -23,6 +23,8 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install dependencies
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Install dependencies
         run: npm ci
       - name: Install Neon Function bundler dependencies
         run: npm install --prefix backend/neon-function --no-package-lock
@@ -39,6 +41,12 @@ jobs:
           path: backend/neon-function/function.zip
           if-no-files-found: error
           retention-days: 7
+      - name: Upload resolved root lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: root-package-lock
+          path: package-lock.json
+          retention-days: 2
       - name: TypeScript typecheck
         run: npm run typecheck
       - name: Unit tests
