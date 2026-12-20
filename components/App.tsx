@@ -687,7 +687,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
                 <span className="absolute right-2.5 top-2.5">
                   <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
                     active={isFavourite(customer, shop.id)}
-                    onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
+                    onToggle={() => toggleFavouriteInState(setState, shop, showToast, authEnabled)} />
                 </span>
               </article>
             );
@@ -716,7 +716,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
             </button>
             <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
               active={isFavourite(customer, shop.id)}
-              onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
+              onToggle={() => toggleFavouriteInState(setState, shop, showToast, authEnabled)} />
             </div>
           );
         })}
@@ -815,7 +815,7 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
               </span>
               <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
                 active={isFavourite(customer, shop.id)}
-                onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
+                onToggle={() => toggleFavouriteInState(setState, shop, showToast, authEnabled)} />
             </span>
           </div>
           {shop.description && <p className="mt-0.5 truncate text-[13px] text-ink/65">{shop.description}</p>}
