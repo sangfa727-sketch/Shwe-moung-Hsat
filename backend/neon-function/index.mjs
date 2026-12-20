@@ -2,6 +2,7 @@ import { createRemoteJWKSet } from "jose";
 import { createAuthenticator } from "./auth-utils.mjs";
 import pg from "pg";
 import { inTransaction, readJsonLimited } from "./http-utils.mjs";
+import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -68,8 +69,8 @@ export default {
       if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
       const body = parsed.value;
       const name = typeof body?.name === "string" ? body.name.trim() : "";
-      const phone = typeof body?.phone === "string" ? body.phone.trim() : "";
-      if (!name || name.length > 120 || phone.length < 5 || phone.length > 32) {
+      const phone = typeof body?.phone === "string" ? normalizePhone(body.phone) : "";
+      if (!name || name.length > 120 || !isValidMyanmarPhone(phone)) {
         return json(request, { error: "Invalid profile details", requestId: id }, 400, id);
       }
       try {
@@ -139,7 +140,7 @@ export default {
       if (!["shop_owner", "rider"].includes(role)) {
         return json(request, { error: "Unsupported role request", requestId: id }, 400, id);
       }
-      if (!name || name.length > 120 || phone.length < 5 || phone.length > 32
+      if (!name || name.length > 120 || !isValidMyanmarPhone(phone)
         || (role === "shop_owner" && (!shopName || shopName.length > 160))
         || (role === "rider" && vehicleNote.length > 160)) {
         return json(request, { error: "Invalid registration details", requestId: id }, 400, id);
