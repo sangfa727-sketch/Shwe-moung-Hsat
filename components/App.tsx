@@ -182,6 +182,17 @@ export default function App() {
     return () => { alive = false; };
   }, [authEnabled]);
 
+  // Keep local checkout defaults aligned with the authenticated server profile.
+  useEffect(() => {
+    if (!authEnabled || !neonProfile || !state) return;
+    const current = ensureCustomer(state.customer);
+    if (current.name === neonProfile.name && current.phone === neonProfile.phone) return;
+    setRawState((previous) => previous ? {
+      ...previous,
+      customer: { ...ensureCustomer(previous.customer), name: neonProfile.name, phone: neonProfile.phone },
+    } : previous);
+  }, [authEnabled, neonProfile, state]);
+
   // Auto-cancel pending orders the shop did not accept in time.
   useEffect(() => {
     const tick = () => {
@@ -378,6 +389,7 @@ export default function App() {
               </section>
             )}
             <CustomerProfileView state={state} setState={setState} showToast={showToast} connected={connected} authEnabled={authEnabled}
+              serverProfile={neonProfile}
               onSaveProfile={authEnabled ? async (input) => {
                 await saveNeonProfile(input);
                 setNeonProfile((current) => current ? { ...current, name: input.name, phone: input.phone } : current);
