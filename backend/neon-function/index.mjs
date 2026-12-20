@@ -1,4 +1,5 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet } from "jose";
+import { createAuthenticator } from "./auth-utils.mjs";
 import pg from "pg";
 import { inTransaction, readJsonLimited } from "./http-utils.mjs";
 
@@ -17,7 +18,6 @@ if (!process.env.DATABASE_URL || !authBase || !jwksUrl) {
 const jwks = createRemoteJWKSet(new URL(jwksUrl));
 // Neon Managed Auth issuer is the full branch Auth URL, including its path.
 const issuer = authBase;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function requestId() {
   return crypto.randomUUID();
@@ -41,17 +41,7 @@ function json(request, data, status = 200, id = requestId()) {
   headers.set("X-Request-Id", id);
   return new Response(JSON.stringify(data), { status, headers });
 }
-async function authenticate(request) {
-  const value = request.headers.get("authorization");
-  if (!value || !/^Bearer\s+/i.test(value)) return null;
-  try {
-    const { payload } = await jwtVerify(value.replace(/^Bearer\s+/i, ""), jwks, { issuer });
-    if (typeof payload.sub !== "string" || !UUID_PATTERN.test(payload.sub)) return null;
-    return { id: payload.sub, name: typeof payload.name === "string" ? payload.name : "" };
-  } catch {
-    return null;
-  }
-}
+const authenticate = createAuthenticator({ jwks, issuer });
 export default {
   async fetch(request) {
     const id = requestId();
