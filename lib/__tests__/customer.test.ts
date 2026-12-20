@@ -122,7 +122,14 @@ describe("per-item note flows cart → order → reorder", () => {
 
 describe("migration v6 → v7", () => {
   it("adds empty customer profile, keeps data", () => {
-    const old = { ...seedState(), schemaVersion: 6, customer: undefined };
+    const fixture = seedState();
+    const old = { ...fixture, schemaVersion: 6, customer: undefined,
+      shops: fixture.shops.map((s) => ({ ...s, isDemo: false })),
+      items: fixture.items.map((i) => ({ ...i, isDemo: false })),
+      orders: fixture.orders.map((o) => ({ ...o, isDemo: false })),
+      riders: fixture.riders.map((r) => ({ ...r, isDemo: false })),
+      wards: fixture.wards.map((w) => ({ ...w, isDemo: false })),
+    };
     const migrated = migrateState(old);
     expect(migrated.schemaVersion).toBe(11);
     expect(migrated.customer).toEqual({ name: "", phone: "", addresses: [], favouriteShopIds: [] });
