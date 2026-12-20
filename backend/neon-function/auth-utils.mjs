@@ -1,0 +1,24 @@
+import { jwtVerify } from "jose";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function createAuthenticator({ jwks, issuer }) {
+  if (!jwks || typeof issuer !== "string" || !issuer) {
+    throw new Error("JWT verification configuration is required");
+  }
+  return async function authenticate(request) {
+    const value = request.headers.get("authorization");
+    if (!value || !/^Bearer\\s+/i.test(value)) return null;
+    try {
+      const { payload } = await jwtVerify(
+        value.replace(/^Bearer\\s+/i, ""),
+        jwks,
+        { issuer, algorithms: ["RS256", "ES256"] },
+      );
+      if (typeof payload.sub !== "string" || !UUID_PATTERN.test(payload.sub)) return null;
+      return { id: payload.sub, name: typeof payload.name === "string" ? payload.name : "" };
+    } catch {
+      return null;
+    }
+  };
+}
