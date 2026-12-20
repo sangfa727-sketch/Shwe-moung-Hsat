@@ -38,8 +38,7 @@ export async function loadNeonProfile(): Promise<NeonAppProfile> {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Profile ဖတ်မရပါ");
-  const roles = Array.isArray(body.roles) ? body.roles.filter((r: unknown): r is AppRole =>
-    r === "customer" || r === "shop_owner" || r === "rider" || r === "admin") : [];
+  const roles = parsePersistedRoles(body.roles);
   const role: AppRole = roles.includes("admin") ? "admin"
     : roles.includes("shop_owner") ? "shop_owner"
     : roles.includes("rider") ? "rider" : "customer";
