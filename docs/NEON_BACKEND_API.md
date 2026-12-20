@@ -5,13 +5,15 @@
 - Branch: `development` (`br-cool-grass-bid0kcxw`)
 - Function slug: `smhapi`
 - Runtime: Node.js 24
-- Initial deployment: 1, failed at runtime load (dependency bundling issue); a bundled redeployment is pending
+- Initial deployment: 1, failed at runtime load (dependency bundling issue); CI now builds a self-contained Node 24 bundle and deploys it to this development branch after tests pass
 - Invocation URL: `https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech/`
 - Source of truth: `backend/neon-function/index.mjs` and `package.json`
 
 ## Implemented endpoints
 - `GET /health`: public liveness/readiness check; executes `SELECT 1` against the branch DB and returns no DB metadata or credentials.
-- `GET /v1/me`: requires a Bearer token; verifies Managed Neon Auth JWT using injected `NEON_AUTH_JWKS_URL` and issuer `new URL(NEON_AUTH_BASE_URL).origin`; returns the caller's profile and assigned application roles only.
+- `GET /v1/me`: requires a Bearer token; verifies Managed Neon Auth JWT using injected `NEON_AUTH_JWKS_URL` and issuer `new URL(NEON_AUTH_BASE_URL).origin`; bootstraps the caller as `customer` if no role exists and returns the caller's profile, assigned roles, and latest role request.
+- `POST /v1/role-requests`: requires a Bearer token; accepts only `shop_owner` or `rider`, validates registration fields, and creates/updates one pending request per user. It never grants the requested role.
+- Public registration cannot request or receive `admin`; elevated roles must be assigned through a separate trusted admin workflow.
 - Other routes return JSON 404.
 - CORS allows only the configured GitHub Pages origin and local development origins. Unknown browser origins are rejected.
 - Responses use `Cache-Control: no-store`, request IDs, generic error bodies, and no token/PII logging.
@@ -26,8 +28,8 @@
 - Do not expose the database connection string or auth secrets to GitHub Pages/browser code.
 
 ## Not yet verified / next gates
-- Initial deployment failed because the uploaded source ZIP was not bundled and the runtime could not resolve the `jose` package. The Neon deployment API expects a prebuilt bundle; CI is being updated to build with esbuild and publish a self-contained ZIP.
-- External HTTP invocation has not been verified. After bundled redeployment, test live `/health`, invalid-token and valid-token responses.
+- A bundled redeployment is now automated in GitHub Actions after typecheck, unit tests, and Pages build. The workflow is scoped to the `development` branch and uses the repository secret `NEON_API_KEY`.
+- External HTTP invocation has not yet been verified. After deployment, test live `/health`, invalid-token and valid-token responses.
 - Add automated integration tests for JWT expiry/issuer/signature, unauthenticated access, profile bootstrap, and two-user isolation.
 - Add role/resource authorization guards before business endpoints.
 - Add transactional checkout and order-state transition services only after authorization tests.
