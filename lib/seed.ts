@@ -12,7 +12,7 @@ export function seedState(): AppState {
   const shops = [];
   const items = [];
   return {
-    schemaVersion: 10,
+    schemaVersion: 11,
     cityName: "မိုင်းဆတ်",
     wards,
     shops,
