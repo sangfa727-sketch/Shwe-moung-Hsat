@@ -23,8 +23,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          no "HEAD:${BRANCH_NAME}"
-          fi
+          node-version: 22
+          cache: npm
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
       - name: Dependency security audit report
@@ -46,7 +46,7 @@ jobs:
           path: backend/neon-function/function.zip
           if-no-files-found: error
           retention-days: 7
-      - name: Upload resolved root lockfile
+      - name: Upload committed root lockfile
         uses: actions/upload-artifact@v4
         with:
           name: root-package-lock
