@@ -120,3 +120,20 @@ RLS must cover the full relationship chain, not just the parent table:
 ## 7. Approval boundary
 
 This document authorizes no schema change, role/grant change, RLS enablement, data backfill, runtime access expansion, API endpoint activation, Production operation, or PR merge. It is a read-only policy and preflight design record. Obtain separate explicit approval before any Development DDL or privilege mutation.
+
+
+## 8. Additional table-level findings from read-only schema inspection
+
+The following findings refine the RLS implementation plan:
+
+- `shops.owner_user_id` is NOT NULL and references `profiles(user_id)`; there is an index but no uniqueness constraint, so the current schema permits one owner to own multiple shops. The proposed membership design must preserve that multi-shop capability.
+- `orders` has canonical `shop_id`, `customer_user_id`, and nullable `rider_id`. Its `(id, shop_id)` unique key supports the composite child FK in `order_items`. Customer, shop-member and rider access must be separate policy predicates.
+- `order_items` has a composite FK to `orders(id, shop_id)`, which prevents a child item from claiming a different shop from its order. RLS must still authorize through the parent order.
+- `order_rider_notes` stores both `order_id` and `rider_id`, but those columns are not constrained together. A future migration should consider a composite relationship or a transactional integrity check so a note cannot pair an order with an unrelated rider.
+- `order_status_events` links only to `order_id`; derive tenant access through the order. The actor column is nullable and must not be treated as the tenant key.
+- `riders.user_id` is nullable and unique. Rider self-service must require a non-null exact user binding; unlinked rider records must not authenticate or inherit access.
+- `settlement_marks` is polymorphic: `entity_kind` is shop/rider and `entity_id` has no FK. This is a high-risk authorization edge. Do not enable runtime access until a safe shop/rider-specific validation path is implemented, preferably normalized typed foreign keys or a tightly controlled SECURITY DEFINER function with strict validation and audit.
+- `customer_addresses` and `customer_favourite_shops` have explicit user ownership columns and can use straightforward verified-subject equality policies, with public shop visibility handled separately.
+- The inspected Development operational tables report 0-byte table data at the time of inspection. The earlier shop count query returned zero. These are Development-only observations, not evidence about Production or users' browser-local data.
+
+These constraints must be reflected in the final SQL policy design and tests. No schema change is proposed or applied by this supplemental inspection.
