@@ -33,6 +33,7 @@ describe("readJsonLimited", () => {
           controller.close();
         },
       }),
+      duplex: "half",
       // Explicitly omit content-length to exercise streaming enforcement.
     });
     await expect(readJsonLimited(request, 8)).resolves.toEqual({
