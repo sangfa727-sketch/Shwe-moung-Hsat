@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import type { Profile } from "@/lib/supabase";
 import { neonAuth, loadNeonProfile, saveNeonProfile, submitRoleRequest, neonAuthErrorMessage, type NeonAppProfile } from "@/lib/neon-auth";
+import { isValidMyanmarPhone, normalizePhone } from "@/lib/order-logic";
 import { Field, LogoMark, PrimaryBtn, inputCls } from "./ui";
 
 export function AuthScreen({ onDone, onGuest, showToast }: {
@@ -30,6 +31,9 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
     if (mode === "signup" && (!name.trim() || !phone.trim())) {
       setError("နာမည်နဲ့ ဖုန်းနံပါတ် ဖြည့်ပေးပါ"); return;
     }
+    if (mode === "signup" && !isValidMyanmarPhone(phone)) {
+      setError("မြန်မာဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)"); return;
+    }
     if (mode === "signup" && role === "shop_owner" && !shopName.trim()) {
       setError("ဆိုင်အမည် ထည့်ပေးပါ"); return;
     }
@@ -48,10 +52,10 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         }
         // Create the least-privileged customer profile before submitting any elevated-role request.
         await loadNeonProfile(); // Bootstrap the server-owned profile before updating contact details.
-        await saveNeonProfile({ name: name.trim(), phone: phone.trim() });
+        await saveNeonProfile({ name: name.trim(), phone: normalizePhone(phone) });
         if (role !== "customer") {
           await submitRoleRequest({
-            role, name: name.trim(), phone: phone.trim(),
+            role, name: name.trim(), phone: normalizePhone(phone),
             ...(role === "shop_owner" ? { shopName: shopName.trim() } : { vehicleNote: vehicleNote.trim() }),
           });
         }
