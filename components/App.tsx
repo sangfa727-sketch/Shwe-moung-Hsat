@@ -46,6 +46,7 @@ export default function App() {
   const connected = !authEnabled && isSupabaseConfigured() && sb !== null;
   const [state, setRawState] = useState<AppState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [neonProfile, setNeonProfile] = useState<NeonAppProfile | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(!connected && !authEnabled);
   const [guest, setGuest] = useState(false);
   const [remoteError, setRemoteError] = useState("");
@@ -157,10 +158,12 @@ export default function App() {
         if (!alive) return;
         if (!session.data?.user) {
           setProfile(null);
+          setNeonProfile(null);
           return;
         }
         const remote = await loadNeonProfile();
         if (!alive) return;
+        setNeonProfile(remote);
         setProfile({
           id: remote.id, role: remote.role, name: remote.name, phone: remote.phone,
           shopId: remote.shopId, riderId: remote.riderId,
@@ -168,6 +171,7 @@ export default function App() {
       } catch {
         if (alive) {
           setProfile(null);
+          setNeonProfile(null);
           setRemoteError("Neon Auth ချိတ်ဆက်မှု မအောင်မြင်ပါ — အင်တာနက်နှင့် Development Auth ကို စစ်ပါ");
         }
       } finally {
@@ -205,6 +209,7 @@ export default function App() {
     return (
       <AuthScreen showToast={showToast}
         onDone={(remote: NeonAppProfile) => {
+          setNeonProfile(remote);
           setProfile({ id: remote.id, role: remote.role, name: remote.name, phone: remote.phone, shopId: remote.shopId, riderId: remote.riderId });
           setAuthChecked(true);
           setGuest(false);
@@ -361,10 +366,20 @@ export default function App() {
             onBrowse={() => { setView("home"); setShopDetailId(null); }} />
         )}
         {view === "profile" && (
-          <CustomerProfileView state={state} setState={setState} showToast={showToast}
-            connected={connected}
-            onOpenShop={(id) => { setView("home"); setShopDetailId(id); }}
-            onBrowseOrders={() => setView("orders")} />
+          <>
+            {authEnabled && neonProfile?.roleRequest && (
+              <section data-testid="role-request-status" aria-live="polite" className="card-premium mb-3 space-y-2 rounded-[18px] p-4 ring-1 ring-primary/30">
+                <h2 className="font-extrabold">Role လျှောက်လွှာအခြေအနေ</h2>
+                <p className="text-sm text-ink/70">လျှောက်ထားသည့်အမျိုးအစား — <b>{neonProfile.roleRequest.requested_role === "shop_owner" ? "Shop Owner" : "Rider"}</b></p>
+                <p className="text-sm font-bold" data-testid="role-request-status-value">
+                  {neonProfile.roleRequest.status === "pending" ? "စိစစ်အတည်ပြုရန် စောင့်ဆိုင်းနေသည်" : neonProfile.roleRequest.status === "approved" ? "လျှောက်လွှာ အတည်ပြုပြီးပါပြီ" : "လျှောက်လွှာကို ပယ်ချထားပါသည်"}
+                </p>
+                {neonProfile.roleRequest.status === "approved" && <p className="text-xs leading-relaxed text-ink/60">အတည်ပြုထားခြင်းသည် လုပ်ငန်းဆိုင်ရာ access အလိုအလျောက်ရရှိခြင်း မဟုတ်ပါ။ သက်ဆိုင်ရာ provisioning နှင့် permission စစ်ဆေးမှု ပြီးမှသာ အသုံးပြုနိုင်ပါမည်။</p>}
+              </section>
+            )}
+            <CustomerProfileView state={state} setState={setState} showToast={showToast} connected={connected}
+              onOpenShop={(id) => { setView("home"); setShopDetailId(id); }} onBrowseOrders={() => setView("orders")} />
+          </>
         )}
         {view === "owner" && (
           <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
@@ -375,7 +390,7 @@ export default function App() {
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
             connected={connected} profile={profile}
-            onSignOut={authEnabled ? () => { void neonAuth.signOut(); setProfile(null); setGuest(false); setView("home"); } : undefined} />
+            onSignOut={authEnabled ? () => { void neonAuth.signOut(); setProfile(null); setNeonProfile(null); setGuest(false); setView("home"); } : undefined} />
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
