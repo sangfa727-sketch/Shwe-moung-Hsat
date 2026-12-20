@@ -81,7 +81,7 @@ export function AddressManager({ state, setState, showToast, authEnabled }: {
       }),
     } : s));
     setEditing(null);
-    showToast("လိပ်စာ သိမ်းပြီးပါပြီ");
+    showToast(authEnabled ? "လိပ်စာကို လက်ရှိ Session အတွင်း ယာယီထည့်ထားပါတယ်" : "လိပ်စာ သိမ်းပြီးပါပြီ");
   }
 
   return (
@@ -93,7 +93,7 @@ export function AddressManager({ state, setState, showToast, authEnabled }: {
           + လိပ်စာ ထည့်ရန်
         </button>
       </div>
-      {customer.addresses.length === 0 && (
+      {(authEnabled || customer.addresses.length === 0) && (
         <p className="rounded-2xl bg-white/70 px-4 py-3 text-sm leading-relaxed text-ink/65 ring-1 ring-primary/20">
           {authEnabled
             ? "ဒီလိပ်စာကို လက်ရှိအသုံးပြုနေတဲ့ Session အတွင်းသာ ယာယီသိမ်းထားပါတယ်။ Server သိမ်းဆည်းမှု မရသေးတဲ့အတွက် ထွက်လိုက်ခြင်း သို့မဟုတ် စာမျက်နှာပြန်ဖွင့်ခြင်းနောက်မှာ ပျောက်သွားနိုင်ပါတယ်။"
@@ -179,7 +179,7 @@ export function AddressManager({ state, setState, showToast, authEnabled }: {
           onConfirm={() => {
             setState((s) => (s ? { ...s, customer: deleteAddress(ensureCustomer(s.customer), deleteId) } : s));
             setDeleteId(null);
-            showToast("လိပ်စာ ဖျက်ပြီးပါပြီ");
+            showToast(authEnabled ? "လိပ်စာကို လက်ရှိ Session မှ ဖယ်ရှားပြီးပါပြီ" : "လိပ်စာ ဖျက်ပြီးပါပြီ");
           }} />
       )}
     </section>
