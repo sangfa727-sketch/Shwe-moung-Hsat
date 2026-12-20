@@ -233,7 +233,12 @@ export default function App() {
     return <SplashScreen />;
   }
 
-  const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0];
+  const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0] ?? {
+    id: "",
+    name: "ရပ်ကွက် မသတ်မှတ်ရသေး",
+    deliveryFee: 0,
+    deliveryMinutes: 0,
+  };
   const cartShop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, cartShop, selectedWard);
   const pendingCount = state.orders.filter((o) => o.status === "pending").length;
@@ -520,6 +525,15 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
     () => searchMenuItems(visibleShops, state.items, search),
     [visibleShops, state.items, search],
   );
+
+  if (state.wards.length === 0) {
+    return (
+      <EmptyState
+        title="ပို့ဆောင်မည့် ရပ်ကွက်များ မသတ်မှတ်ရသေးပါ"
+        body="ဆိုင်များနှင့် Order စနစ်ကို အသုံးပြုနိုင်ရန် Admin မှ ပို့ဆောင်ရေးရပ်ကွက်များကို အရင်သတ်မှတ်ပေးရန် လိုအပ်ပါသည်။"
+      />
+    );
+  }
 
   const filtered = visibleShops.filter((s) => {
     if (!shopMatchesCategory(s, state.items, category)) return false;
@@ -1001,6 +1015,19 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [editKey, setEditKey] = useState<string | null>(null);
+
+  if (state.wards.length === 0) {
+    return (
+      <div className="rise space-y-3">
+        <EmptyState
+          title="ပို့ဆောင်မည့် ရပ်ကွက်များ မသတ်မှတ်ရသေးပါ"
+          body="ရပ်ကွက်နှင့် ပို့ဆောင်ခများ သတ်မှတ်ပြီးမှ Order ဆက်လက်တင်နိုင်ပါမည်။ ခြင်းထဲရှိ အချက်အလက်များကို မဖျက်ထားပါ။"
+        />
+        <PrimaryBtn onClick={onBrowse}>ဆိုင်များ ကြည့်ရန်</PrimaryBtn>
+      </div>
+    );
+  }
+
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
 
