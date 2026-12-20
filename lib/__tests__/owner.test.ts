@@ -307,10 +307,16 @@ describe("sales + settlement", () => {
 describe("Section 1 migration (v4)", () => {
   it("preserves existing data and seeds menuCategories from items", () => {
     const state = seedState();
-    const old = { ...state, schemaVersion: 3 };
+    const old = { ...state, schemaVersion: 3,
+      shops: state.shops.map((s) => ({ ...s, isDemo: false })),
+      items: state.items.map((i) => ({ ...i, isDemo: false })),
+      orders: state.orders.map((o) => ({ ...o, isDemo: false })),
+      riders: state.riders.map((r) => ({ ...r, isDemo: false })),
+      wards: state.wards.map((w) => ({ ...w, isDemo: false })),
+    };
     for (const s of old.shops) { delete s.menuCategories; delete s.closedDays; }
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.shops).toHaveLength(state.shops.length);
     expect(migrated.items).toHaveLength(state.items.length);
     expect(migrated.orders.length).toBeGreaterThan(0);
