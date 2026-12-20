@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 import { addToCart, clearCart, lineKey, updateCartLine } from "../logic";
 import { createOrder, reorderToCart } from "../order-logic";
@@ -124,7 +124,7 @@ describe("migration v6 → v7", () => {
   it("adds empty customer profile, keeps data", () => {
     const old = { ...seedState(), schemaVersion: 6, customer: undefined };
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.customer).toEqual({ name: "", phone: "", addresses: [], favouriteShopIds: [] });
     expect(migrated.shops.length).toBe(seed.shops.length);
   });
