@@ -186,31 +186,48 @@ export function AddressManager({ state, setState, showToast }: {
 
 /* --------------------------- Profile view --------------------------- */
 
-export function CustomerProfileView({ state, setState, showToast, connected, onSignOut, onOpenShop, onBrowseOrders }: {
+export function CustomerProfileView({ state, setState, showToast, connected, authEnabled, onSaveProfile, onSignOut, onOpenShop, onBrowseOrders }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
-  connected: boolean; onSignOut?: () => void; onOpenShop: (id: string) => void; onBrowseOrders: () => void;
+  connected: boolean; authEnabled: boolean;
+  onSaveProfile?: (input: { name: string; phone: string }) => Promise<void>;
+  onSignOut?: () => void; onOpenShop: (id: string) => void; onBrowseOrders: () => void;
 }) {
   const customer = ensureCustomer(state.customer);
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const favourites = customer.favouriteShopIds
     .map((id) => state.shops.find((s) => s.id === id))
     .filter((s): s is Shop => !!s && isShopApproved(s));
   const recent = recentlyOrderedShops(state.orders, state.shops);
   const def = defaultAddress(customer);
 
-  function saveProfile() {
-    if (phone.trim() && !isValidMyanmarPhone(phone)) {
+  async function saveProfile() {
+    if (saving) return;
+    if (!name.trim() || name.trim().length > 120) {
+      setError("နာမည်ကို ဖြည့်ပါ (အများဆုံး ၁၂၀ လုံး)");
+      return;
+    }
+    if ((authEnabled || phone.trim()) && !isValidMyanmarPhone(phone)) {
       setError("ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)");
       return;
     }
     setError("");
-    setState((s) => (s ? {
-      ...s,
-      customer: { ...ensureCustomer(s.customer), name: name.trim(), phone: phone.trim() ? normalizePhone(phone) : "" },
-    } : s));
-    showToast("ကိုယ်ရေး အချက်အလက် သိမ်းပြီးပါပြီ");
+    setSaving(true);
+    const normalizedPhone = phone.trim() ? normalizePhone(phone) : "";
+    try {
+      if (onSaveProfile) await onSaveProfile({ name: name.trim(), phone: normalizedPhone });
+      setState((s) => (s ? {
+        ...s,
+        customer: { ...ensureCustomer(s.customer), name: name.trim(), phone: normalizedPhone },
+      } : s));
+      showToast("ကိုယ်ရေး အချက်အလက် သိမ်းပြီးပါပြီ");
+    } catch {
+      setError("ကိုယ်ရေးအချက်အလက် သိမ်းမရပါ — အင်တာနက်ချိတ်ဆက်မှုကို စစ်ပြီး ပြန်ကြိုးစားပါ");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -219,20 +236,22 @@ export function CustomerProfileView({ state, setState, showToast, connected, onS
         <span className="primary-grad h-5 w-1 rounded-full" aria-hidden />ကိုယ်ရေး
       </h2>
       <p className="rounded-2xl bg-teal px-4 py-3 text-sm leading-relaxed text-white/85" data-testid="profile-mode-note">
-        {connected
-          ? "အကောင့်နဲ့ ချိတ်ထားပါတယ်။ အကြိုက်ဆုံး ဆိုင်နဲ့ လိပ်စာတွေက ဒီစက်ထဲမှာ သိမ်းထားပါတယ်။"
-          : "နမူနာ demo အခြေအနေပါ — အကြိုက်ဆုံး ဆိုင်၊ လိပ်စာနဲ့ ကိုယ်ရေး အချက်အလက်တွေက ဒီစက်ထဲမှာပဲ သိမ်းထားပါတယ်။"}
+        {authEnabled
+          ? "Neon အကောင့်နဲ့ ချိတ်ထားပါတယ်။ နာမည်နဲ့ ဖုန်းကို Server မှာ သိမ်းပြီး အကြိုက်ဆုံးဆိုင်နဲ့ လိပ်စာတွေက ဒီစက်ထဲမှာ သိမ်းထားပါတယ်။"
+          : connected
+            ? "အကောင့်နဲ့ ချိတ်ထားပါတယ်။ အကြိုက်ဆုံး ဆိုင်နဲ့ လိပ်စာတွေက ဒီစက်ထဲမှာ သိမ်းထားပါတယ်။"
+            : "နမူနာ demo အခြေအနေပါ — အကြိုက်ဆုံး ဆိုင်၊ လိပ်စာနဲ့ ကိုယ်ရေး အချက်အလက်တွေက ဒီစက်ထဲမှာပဲ သိမ်းထားပါတယ်။"}
       </p>
 
       <section className="card-premium space-y-3 rounded-[18px] p-4" aria-label="နာမည်နှင့် ဖုန်း">
         <Field label="နာမည်">
-          <input data-testid="profile-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="သင့်နာမည်" autoComplete="name" />
+          <input data-testid="profile-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="သင့်နာမည်" autoComplete="name" maxLength={120} />
         </Field>
         <Field label="ဖုန်းနံပါတ်">
           <input data-testid="profile-phone" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} placeholder="09123456789" inputMode="tel" autoComplete="tel" />
         </Field>
         {error && <p role="alert" className="text-sm font-semibold text-danger">{error}</p>}
-        <PrimaryBtn testId="profile-save" onClick={saveProfile}>သိမ်းမယ်</PrimaryBtn>
+        <PrimaryBtn testId="profile-save" onClick={() => void saveProfile()}>{saving ? "သိမ်းဆည်းနေသည်…" : "သိမ်းမယ်"}</PrimaryBtn>
         {def && (
           <p className="text-sm text-ink/60">အဓိက လိပ်စာ · <b className="text-ink">{def.label}</b> — {def.address}</p>
         )}
