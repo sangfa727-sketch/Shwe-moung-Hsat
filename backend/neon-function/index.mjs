@@ -134,7 +134,7 @@ export default {
       const body = parsed.value;
       const role = body?.role;
       const name = typeof body?.name === "string" ? body.name.trim() : "";
-      const phone = typeof body?.phone === "string" ? body.phone.trim() : "";
+      const phone = typeof body?.phone === "string" ? normalizePhone(body.phone) : "";
       const shopName = typeof body?.shopName === "string" ? body.shopName.trim() : "";
       const vehicleNote = typeof body?.vehicleNote === "string" ? body.vehicleNote.trim() : "";
       if (!["shop_owner", "rider"].includes(role)) {
