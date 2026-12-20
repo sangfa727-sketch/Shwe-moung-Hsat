@@ -32,7 +32,7 @@ export function FavouriteButton({ active, onToggle, testId, shopName }: {
 }
 
 export function toggleFavouriteInState(
-  setState: SetState, shop: Shop, showToast: (m: string) => void,
+  setState: SetState, shop: Shop, showToast: (m: string) => void, authEnabled = false,
 ) {
   let added = false;
   setState((s) => {
@@ -41,7 +41,9 @@ export function toggleFavouriteInState(
     added = !isFavourite(customer, shop.id);
     return { ...s, customer: toggleFavourite(customer, shop.id) };
   });
-  showToast(added ? `${shop.name} ကို အကြိုက်ဆုံး ထည့်ပြီးပါပြီ` : `${shop.name} ကို အကြိုက်ဆုံးက ဖယ်ပြီးပါပြီ`);
+  showToast(authEnabled
+    ? (added ? `${shop.name} ကို အကြိုက်ဆုံးအဖြစ် လက်ရှိ Session အတွင်း ယာယီထည့်ထားပါတယ်` : `${shop.name} ကို လက်ရှိ Session အတွင်းမှ ဖယ်ရှားပြီးပါပြီ`)
+    : (added ? `${shop.name} ကို အကြိုက်ဆုံး ထည့်ပြီးပါပြီ` : `${shop.name} ကို အကြိုက်ဆုံးက ဖယ်ပြီးပါပြီ`));
 }
 
 /* ------------------------- Address manager ------------------------- */
