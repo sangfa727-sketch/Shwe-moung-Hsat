@@ -26,18 +26,6 @@ jobs:
         run: npm install --package-lock-only --legacy-peer-deps --ignore-scripts --no-audit --no-fund
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
-      - name: Persist resolved root package lock
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! git diff --quiet -- package-lock.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            git commit -m "chore: lock Neon Auth dependency graph"
-            git push origin "HEAD:${{ github.head_ref }}"
-          fi
       - name: Install Neon Function bundler dependencies
         run: npm install --prefix backend/neon-function --no-package-lock
       - name: Bundle Neon Function for Node 24
@@ -69,3 +57,10 @@ jobs:
           NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
           NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
         run: npm run build
+      - name: Deploy Neon Function to development branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          test -n "$NEON_API_KEY"
+          npx --yes neon@latest functions deploy smhapi --src backend/neon-function/index.mjs --branch br-cool-grass-bid0kcxw --wait
