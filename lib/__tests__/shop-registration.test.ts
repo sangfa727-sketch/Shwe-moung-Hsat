@@ -6,7 +6,7 @@ import { seedState } from "../seed";
 import {
   adminCreatedShop, applyForShop, approveShop,
   customerVisibleShops, isShopApproved, pendingApplications,
-  reapplyShop, rejectShop,
+  reapplyShop, rejectShop, shopsForOwner,
 } from "../shop-registration";
 
 const draft: Shop = {
