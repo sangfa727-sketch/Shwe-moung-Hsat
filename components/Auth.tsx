@@ -42,15 +42,18 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         // Create the least-privileged customer profile before submitting any elevated-role request.
         await loadNeonProfile(); // Bootstrap the server-owned profile before updating contact details.
         await saveNeonProfile({ name: name.trim(), phone: phone.trim() });
-        const profile = await loadNeonProfile();
         if (role !== "customer") {
           await submitRoleRequest({
             role, name: name.trim(), phone: phone.trim(),
             ...(role === "shop_owner" ? { shopName: shopName.trim() } : { vehicleNote: vehicleNote.trim() }),
           });
+        }
+        // Reload after the request write so the returned profile includes the server-owned request status.
+        const profile = await loadNeonProfile();
+        if (role !== "customer") {
           showToast(role === "shop_owner"
-            ? "အကောင့်ဖွင့်ပြီးပါပြီ။ ဆိုင်ရှင်လျှောက်လွှာကို Admin အတည်ပြုရန် စောင့်ပါ။"
-            : "အကောင့်ဖွင့်ပြီးပါပြီ။ Rider လျှောက်လွှာကို Admin အတည်ပြုရန် စောင့်ပါ။");
+            ? "အကောင့်ဖွင့်ပြီးပါပြီ။ ဆိုင်ရှင်လျှောက်လွှာအခြေအနေ: Admin အတည်ပြုရန် စောင့်ဆိုင်းနေသည်။"
+            : "အကောင့်ဖွင့်ပြီးပါပြီ။ Rider လျှောက်လွှာအခြေအနေ: Admin အတည်ပြုရန် စောင့်ဆိုင်းနေသည်။");
         } else {
           showToast("Customer အကောင့်ဖွင့်ပြီးပါပြီ");
         }
@@ -61,7 +64,13 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         });
         if (signInError) throw signInError;
         const profile = await loadNeonProfile();
-        showToast("အကောင့်ဝင်ပြီးပါပြီ");
+        showToast(profile.roleRequest?.status === "pending"
+          ? "အကောင့်ဝင်ပြီးပါပြီ။ သင့် Role လျှောက်လွှာကို Admin အတည်ပြုရန် စောင့်ဆိုင်းနေသည်။"
+          : profile.roleRequest?.status === "rejected"
+            ? "အကောင့်ဝင်ပြီးပါပြီ။ ယခင် Role လျှောက်လွှာကို ပယ်ချထားသည်။ Admin ထံ ဆက်သွယ်ပါ။"
+            : profile.roleRequest?.status === "approved"
+              ? "အကောင့်ဝင်ပြီးပါပြီ။ Role လျှောက်လွှာ အတည်ပြုပြီးပါပြီ။"
+              : "အကောင့်ဝင်ပြီးပါပြီ");
         onDone(profile);
       }
     } catch (err) {
