@@ -19,6 +19,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [accountCreated, setAccountCreated] = useState(false);
 
   async function submit() {
     setError("");
@@ -35,10 +36,14 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
     setBusy(true);
     try {
       if (mode === "signup") {
-        const { error: signUpError } = await neonAuth.signUp.email({
-          email: email.trim(), password, name: name.trim(),
-        });
-        if (signUpError) throw signUpError;
+        if (!accountCreated) {
+          const { error: signUpError } = await neonAuth.signUp.email({
+            email: email.trim(), password, name: name.trim(),
+          });
+          if (signUpError) throw signUpError;
+          // Keep the authenticated account recoverable if a later API write fails.
+          setAccountCreated(true);
+        }
         // Create the least-privileged customer profile before submitting any elevated-role request.
         await loadNeonProfile(); // Bootstrap the server-owned profile before updating contact details.
         await saveNeonProfile({ name: name.trim(), phone: phone.trim() });
@@ -57,6 +62,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         } else {
           showToast("Customer အကောင့်ဖွင့်ပြီးပါပြီ");
         }
+        setAccountCreated(false);
         onDone(profile);
       } else {
         const { error: signInError } = await neonAuth.signIn.email({
@@ -74,7 +80,9 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         onDone(profile);
       }
     } catch (err) {
-      setError(neonAuthErrorMessage(err));
+      setError(accountCreated
+        ? `${neonAuthErrorMessage(err)} · အကောင့်ဖွင့်ပြီးသားဖြစ်ပါသည်။ ပြန်ကြိုးစားရန် အောက်ပါခလုတ်ကို ထပ်နှိပ်ပါ။`
+        : neonAuthErrorMessage(err));
     } finally {
       setBusy(false);
     }
