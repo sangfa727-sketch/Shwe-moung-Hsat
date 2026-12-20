@@ -3,7 +3,7 @@ import {
   addToCart, cartTotals, clearCart, deleteItem, deleteWard, etaMinutes,
   formatMMK, lineKey, setLineQty, upsertItem, upsertWard,
 } from "../logic";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 
 const seed = seedState();
 const shopA = seed.shops[0];
