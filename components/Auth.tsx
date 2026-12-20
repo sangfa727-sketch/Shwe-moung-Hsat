@@ -86,7 +86,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         onDone(profile);
       }
     } catch (err) {
-      setError(accountCreated || accountCreatedDuringAttempt
+      setError(mode === "signup" && (accountCreated || accountCreatedDuringAttempt)
         ? `${neonAuthErrorMessage(err)} · အကောင့်ဖွင့်ပြီးသားဖြစ်ပါသည်။ ပြန်ကြိုးစားရန် အောက်ပါခလုတ်ကို ထပ်နှိပ်ပါ။`
         : neonAuthErrorMessage(err));
     } finally {
@@ -146,11 +146,11 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
           </>
         )}
         <Field label="Email">
-          <input data-testid="auth-email" value={email} disabled={accountCreated} onChange={(e) => setEmail(e.target.value)}
+          <input data-testid="auth-email" value={email} disabled={mode === "signup" && accountCreated} onChange={(e) => setEmail(e.target.value)}
             className={inputCls} placeholder="name@example.com" type="email" autoComplete="email" />
         </Field>
         <Field label="Password">
-          <input data-testid="auth-password" value={password} disabled={accountCreated} onChange={(e) => setPassword(e.target.value)}
+          <input data-testid="auth-password" value={password} disabled={mode === "signup" && accountCreated} onChange={(e) => setPassword(e.target.value)}
             className={inputCls} placeholder="အနည်းဆုံး ၈ လုံး" type="password"
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
             onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
