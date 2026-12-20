@@ -1,12 +1,12 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
 
-const authUrl = (process.env.NEXT_PUBLIC_NEON_AUTH_URL
-  || "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth").replace(/\/$/, "");
-export const NEON_API_URL = (process.env.NEXT_PUBLIC_NEON_API_URL
-  || "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech").replace(/\/$/, "");
+export const NEON_AUTH_URL = (process.env.NEXT_PUBLIC_NEON_AUTH_URL || "").replace(/\/$/, "");
+export const NEON_API_URL = (process.env.NEXT_PUBLIC_NEON_API_URL || "").replace(/\/$/, "");
+export const isNeonAuthConfigured = (): boolean => Boolean(NEON_AUTH_URL && NEON_API_URL);
 
-export const neonAuth = createAuthClient(authUrl, {
+// Keep an inert URL for build-time module initialization; auth UI stays disabled without both public URLs.
+export const neonAuth = createAuthClient(NEON_AUTH_URL || "http://localhost/disabled-neon-auth", {
   adapter: BetterAuthReactAdapter(),
 });
 
