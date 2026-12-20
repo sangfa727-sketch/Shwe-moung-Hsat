@@ -408,7 +408,13 @@ export default function App() {
                   showToast("အကောင့်ထွက်မရပါ — အင်တာနက်ချိတ်ဆက်မှုကို စစ်ပြီး ပြန်ကြိုးစားပါ");
                 }
               } : undefined}
-              onOpenShop={(id) => { setView("home"); setShopDetailId(id); }} onBrowseOrders={() => setView("orders")} />
+              onOpenShop={(id) => { setView("home"); setShopDetailId(id); }} onBrowseOrders={() => {
+                if (authEnabled) {
+                  showToast("Neon Order History API မပြီးသေးပါ — Demo Order များကို အစစ်အဖြစ် မပြသပါ");
+                  return;
+                }
+                setView("orders");
+              }} />
           </>
         )}
         {view === "owner" && (
