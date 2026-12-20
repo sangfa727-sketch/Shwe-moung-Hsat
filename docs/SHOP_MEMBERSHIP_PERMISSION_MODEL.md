@@ -72,9 +72,9 @@ Permission keys are stable API/domain actions, not UI tabs. The API owns this al
 | `orders.reject` | Reject an eligible order with a reason |
 | `orders.prepare` | Move an accepted order into preparation |
 | `orders.mark_ready` | Mark a prepared order ready for pickup |
-| `orders.cancel` | Cancel only when domain rules permit; refund/payment effects require separate platform/payment controls |
 
-Staff must not receive rider-only delivery transitions, settlement operations, or unrestricted customer PII access through `orders.read`. API projections must minimize phone/address exposure by workflow necessity.
+
+Staff must not receive rider-only delivery transitions, settlement operations, or unrestricted customer PII access through `orders.read`. API projections must minimize phone/address exposure by workflow necessity. The current domain state machine defines `cancel` as customer-only while an order is still `pending`; it is not a Shop Staff or Shop Owner action and must not be granted through this catalogue.
 
 ### Staff administration
 
@@ -106,7 +106,7 @@ Report endpoints must apply the same shop scope to aggregates, counts, exports, 
 An active owner membership receives the fixed shop-operating policy for that exact shop:
 - Read/update shop profile and hours; pause/resume subject to platform rules.
 - Full shop menu management.
-- Full shop order operations allowed by order state machine.
+- Accept/reject eligible pending orders and move accepted orders through preparation and ready states, subject to the existing order state machine. The current `cancel` transition is customer-only; rider delivery transitions belong to the Rider authorization model.
 - Invite, inspect, grant/revoke permissions for, suspend, and revoke staff in that shop.
 - Read shop-scoped operational reports.
 
@@ -147,6 +147,14 @@ The product may offer convenience presets during invitation, but the database st
 - Concurrent grant/revoke and membership-state changes lock the membership row and use a version check to prevent lost updates.
 - Revocation/suspension takes effect on the next request. Authorization is read from current DB state; do not accept stale client permission snapshots.
 - Bulk changes must validate every target membership and every key before any mutation; all-or-nothing transaction.
+
+## 7. Resource and data projection boundaries
+
+### Existing order-state machine compatibility (code-reviewed)
+
+The current `lib/order-logic.ts` defines shop-side transitions as `pending → accepted` (accept), `pending → rejected` (reject), `accepted → preparing`, and `accepted|preparing → ready`. If a rider has already been assigned, marking ready moves the effective status to `assigned`. The `cancel` action is currently valid only from `pending` and is documented as customer cancellation; it must not be exposed as a staff/owner permission. Rider delivery states (`assigned`, `picked_up`, `delivery_failed`, `delivered`) require a separate Rider policy and assignment validation. Auto-cancel of expired pending orders is a system process, not a staff permission.
+
+The permission names `orders.prepare` and `orders.mark_ready` map to the existing `preparing` and `ready` domain transitions respectively. Any future change to this state machine requires a matching authorization and regression-test update.
 
 ## 7. Resource and data projection boundaries
 
