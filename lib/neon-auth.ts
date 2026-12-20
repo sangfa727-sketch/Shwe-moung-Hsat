@@ -1,5 +1,6 @@
 import { createAuthClient } from "@neon/auth";
 import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
+import { parsePersistedRoles } from "./app-shells";
 
 export const NEON_AUTH_URL = (process.env.NEXT_PUBLIC_NEON_AUTH_URL || "").replace(/\/$/, "");
 export const NEON_API_URL = (process.env.NEXT_PUBLIC_NEON_API_URL || "").replace(/\/$/, "");
