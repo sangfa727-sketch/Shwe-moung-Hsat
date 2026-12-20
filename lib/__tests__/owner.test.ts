@@ -326,6 +326,7 @@ describe("Section 1 migration (v4)", () => {
   });
   it("does not overwrite owner-saved categories on later loads", () => {
     const state = seedState();
+    state.shops[0] = { ...state.shops[0], isDemo: false };
     state.shops[0].menuCategories = ["အချိုပွဲ"];
     const migrated = migrateState(state);
     expect(migrated.shops[0].menuCategories).toEqual(["အချိုပွဲ"]);
