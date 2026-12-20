@@ -6,7 +6,7 @@ import {
   deliveredTiming, failDelivery, pickupOrder, riderActiveDeliveries,
   riderDaySummary, settlementCsv, settlementForDay, settlementText, unassignRider,
 } from "../rider-logic";
-import { demoRiders, seedState } from "../seed";
+import { demoRiders, demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 
 const NOW = new Date("2026-12-19T10:00:00").getTime();
@@ -259,7 +259,7 @@ describe("M3 migration", () => {
       shops: seed.shops,
     } as unknown as Parameters<typeof migrateState>[0];
     const migrated = migrateState(m2);
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.settings.acceptTimeoutMinutes).toBe(15); // preserved
     expect(migrated.settings.commissionPercent).toBeNull();
     expect(migrated.riders).toHaveLength(3);
