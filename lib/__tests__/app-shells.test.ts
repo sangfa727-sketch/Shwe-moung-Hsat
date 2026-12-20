@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableShells,
+  parsePersistedRoles,
   canEnterShell,
   isPublicSignupRole,
   ROLE_PROVISIONING,
@@ -50,7 +51,6 @@ describe("six-role app shell policy", () => {
 
 describe("persisted API role parsing", () => {
   it("accepts only the currently supported persisted roles", async () => {
-    const { parsePersistedRoles } = await import("../app-shells");
     expect(parsePersistedRoles(["customer"])).toEqual(["customer"]);
     expect(parsePersistedRoles(["customer", "shop_owner", "rider", "admin"])).toEqual([
       "customer", "shop_owner", "rider", "admin",
