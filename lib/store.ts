@@ -164,8 +164,8 @@ export function migrateState(parsed: AppState): AppState {
   if (!Array.isArray(parsed.customer.favouriteShopIds)) parsed.customer.favouriteShopIds = [];
   if (typeof parsed.customer.name !== "string") parsed.customer.name = "";
   if (typeof parsed.customer.phone !== "string") parsed.customer.phone = "";
-  if (!parsed.currentOwnerId) parsed.currentOwnerId = DEMO_OWNER_ID;
-  if (!parsed.currentOwnerName) parsed.currentOwnerName = DEMO_OWNER_NAME;
+  if (typeof parsed.currentOwnerId !== "string") parsed.currentOwnerId = "";
+  if (typeof parsed.currentOwnerName !== "string") parsed.currentOwnerName = "";
   return parsed;
 }
 
