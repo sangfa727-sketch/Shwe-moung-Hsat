@@ -17,6 +17,7 @@ if (!process.env.DATABASE_URL || !authBase || !jwksUrl) {
 const jwks = createRemoteJWKSet(new URL(jwksUrl));
 // Neon Managed Auth issuer is the full branch Auth URL, including its path.
 const issuer = authBase;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function requestId() {
   return crypto.randomUUID();
@@ -45,7 +46,7 @@ async function authenticate(request) {
   if (!value || !/^Bearer\s+/i.test(value)) return null;
   try {
     const { payload } = await jwtVerify(value.replace(/^Bearer\s+/i, ""), jwks, { issuer });
-    if (typeof payload.sub !== "string" || !payload.sub) return null;
+    if (typeof payload.sub !== "string" || !UUID_PATTERN.test(payload.sub)) return null;
     return { id: payload.sub, name: typeof payload.name === "string" ? payload.name : "" };
   } catch {
     return null;
@@ -99,22 +100,19 @@ export default {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
       try {
-        const result = await pool.query(
-          `INSERT INTO public.profiles(user_id, display_name)
-           VALUES ($1::uuid, $2)
-           ON CONFLICT (user_id) DO UPDATE SET
-             display_name = CASE WHEN public.profiles.display_name = '' THEN EXCLUDED.display_name ELSE public.profiles.display_name END,
-             updated_at = now()
-           RETURNING user_id, display_name, phone`,
-          [user.id, user.name],
-        );
-        // Every newly authenticated account receives only the least-privileged role.
-        await pool.query(
-          `INSERT INTO public.user_roles(user_id, role)
-           VALUES ($1::uuid, 'customer')
-           ON CONFLICT (user_id, role) DO NOTHING`,
-          [user.id],
-        );
+        const profile = await inTransaction(pool, async (client) => {
+          const result = await client.query(
+            `INSERT INTO public.profiles(user_id, display_name)
+             VALUES ($1::uuid, $2)
+             ON CONFLICT (user_id) DO UPDATE SET
+               display_name = CASE WHEN public.profiles.display_name = '' THEN EXCLUDED.display_name ELSE public.profiles.display_name END,
+               updated_at = now()
+             RETURNING user_id, display_name, phone`,
+            [user.id, user.name],
+          );
+          await client.query("SELECT public.ensure_customer_role($1::uuid)", [user.id]);
+          return result.rows[0];
+        });
         const [roles, requestResult] = await Promise.all([
           pool.query(
             "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
@@ -128,7 +126,7 @@ export default {
           ),
         ]);
         return json(request, {
-          user: result.rows[0],
+          user: profile,
           roles: roles.rows.map((row) => row.role),
           roleRequest: requestResult.rows[0] ?? null,
           requestId: id,
@@ -167,12 +165,7 @@ export default {
                updated_at = now()`,
             [user.id, name, phone],
           );
-          await client.query(
-            `INSERT INTO public.user_roles(user_id, role)
-             VALUES ($1::uuid, 'customer')
-             ON CONFLICT (user_id, role) DO NOTHING`,
-            [user.id],
-          );
+          await client.query("SELECT public.ensure_customer_role($1::uuid)", [user.id]);
           return client.query(
             `INSERT INTO public.role_requests
                (user_id, requested_role, applicant_name, phone, shop_name, vehicle_note)
