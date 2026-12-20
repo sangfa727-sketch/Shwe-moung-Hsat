@@ -5,7 +5,7 @@ import {
   ensureSharedCategory, ensureShopCategories, iconForCategoryName,
   shopMatchesCategory, updateShopCategory, validateCategoryName,
 } from "../shop-categories";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 import type { MenuItem, Shop } from "../types";
 
