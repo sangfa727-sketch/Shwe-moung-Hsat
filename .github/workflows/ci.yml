@@ -5,7 +5,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -63,4 +63,4 @@ jobs:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         run: |
           test -n "$NEON_API_KEY"
-          npx --yes neon@latest functions deploy smhapi --src backend/neon-function/index.mjs --branch br-cool-grass-bid0kcxw --wait
+          npx --yes neon@latest functions deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --branch br-cool-grass-bid0kcxw --wait
