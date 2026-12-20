@@ -58,7 +58,6 @@ describe("persisted API role parsing", () => {
   });
 
   it("deduplicates valid role assignments", async () => {
-    const { parsePersistedRoles } = await import("../app-shells");
     expect(parsePersistedRoles(["customer", "customer", "rider"])).toEqual(["customer", "rider"]);
   });
 
@@ -70,7 +69,6 @@ describe("persisted API role parsing", () => {
     ["missing customer base role", ["rider"]],
     ["non-string role", ["customer", 42]],
   ])("fails closed for %s", async (_label, input) => {
-    const { parsePersistedRoles } = await import("../app-shells");
     expect(() => parsePersistedRoles(input)).toThrow();
   });
 });
