@@ -378,6 +378,15 @@ export default function App() {
               </section>
             )}
             <CustomerProfileView state={state} setState={setState} showToast={showToast} connected={connected}
+              onSignOut={authEnabled ? async () => {
+                await neonAuth.signOut();
+                setProfile(null);
+                setNeonProfile(null);
+                setGuest(false);
+                setView("home");
+                setAuthChecked(true);
+                showToast("အကောင့်ထွက်ပြီးပါပြီ");
+              } : undefined}
               onOpenShop={(id) => { setView("home"); setShopDetailId(id); }} onBrowseOrders={() => setView("orders")} />
           </>
         )}
