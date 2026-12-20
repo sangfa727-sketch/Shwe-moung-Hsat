@@ -8,10 +8,10 @@ export function createAuthenticator({ jwks, issuer }) {
   }
   return async function authenticate(request) {
     const value = request.headers.get("authorization");
-    if (!value || !/^Bearer\\s+/i.test(value)) return null;
+    if (!value || !/^Bearer\s+/i.test(value)) return null;
     try {
       const { payload } = await jwtVerify(
-        value.replace(/^Bearer\\s+/i, ""),
+        value.replace(/^Bearer\s+/i, ""),
         jwks,
         { issuer },
       );
