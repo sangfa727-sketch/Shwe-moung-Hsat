@@ -24,7 +24,7 @@ import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen } from "./Auth";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
-import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, type NeonAppProfile } from "@/lib/neon-auth";
+import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, submitRoleRequest, type NeonAppProfile } from "@/lib/neon-auth";
 import {
   fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
@@ -398,6 +398,15 @@ export default function App() {
               onSaveProfile={authEnabled ? async (input) => {
                 await saveNeonProfile(input);
                 setNeonProfile((current) => current ? { ...current, name: input.name, phone: input.phone } : current);
+              } : undefined}
+              onSubmitRoleRequest={authEnabled ? async (input) => {
+                await submitRoleRequest(input);
+                setNeonProfile((current) => current ? {
+                  ...current,
+                  name: input.name,
+                  phone: input.phone,
+                  roleRequest: { requested_role: input.role, status: "pending" },
+                } : current);
               } : undefined}
               onSignOut={authEnabled ? async () => {
                 try {
