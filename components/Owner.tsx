@@ -65,8 +65,8 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
   /** Connected account id/name; demo mode uses the on-device demo owner. */
   ownerId?: string; ownerName?: string;
 }) {
-  const myOwnerId = ownerId ?? state.currentOwnerId ?? DEMO_OWNER_ID;
-  const myOwnerName = ownerName ?? state.currentOwnerName ?? DEMO_OWNER_NAME;
+  const myOwnerId = ownerId || state.currentOwnerId || DEMO_OWNER_ID;
+  const myOwnerName = ownerName || state.currentOwnerName || DEMO_OWNER_NAME;
   // One owner may own many shops; only their own shops are manageable here.
   const visibleShops = shopsForOwner(state.shops, myOwnerId, ownShopId);
   const [tab, setTab] = useState<OwnerTab>("orders");
