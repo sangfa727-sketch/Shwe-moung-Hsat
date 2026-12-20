@@ -197,7 +197,13 @@ describe("settlement marks + reports + backup", () => {
 
   it("v4 → v5 migration adds settlementMarks, keeps data", () => {
     const state = seedState();
-    const old = { ...state, schemaVersion: 4, settlementMarks: undefined };
+    const old = { ...state, schemaVersion: 4, settlementMarks: undefined,
+      shops: state.shops.map((s) => ({ ...s, isDemo: false })),
+      items: state.items.map((i) => ({ ...i, isDemo: false })),
+      orders: state.orders.map((o) => ({ ...o, isDemo: false })),
+      riders: state.riders.map((r) => ({ ...r, isDemo: false })),
+      wards: state.wards.map((w) => ({ ...w, isDemo: false })),
+    };
     const migrated = migrateState(old as never);
     expect(migrated.schemaVersion).toBe(11);
     expect(migrated.settlementMarks).toEqual({});
