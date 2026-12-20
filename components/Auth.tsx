@@ -35,7 +35,11 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         callbackURL,
       });
       if (socialError) throw socialError;
-      // Managed Auth redirects through its OAuth verifier. App session hydration runs after return.
+      // If the SDK completes through its popup flow, hydrate the server-owned profile here.
+      // Full-page OAuth redirects reload the app and are hydrated by App's session effect.
+      const profile = await loadNeonProfile();
+      showToast("Google အကောင့်ဖြင့် ဝင်ပြီးပါပြီ");
+      onDone(profile);
     } catch (err) {
       setError(neonAuthErrorMessage(err));
       setBusy(false);
