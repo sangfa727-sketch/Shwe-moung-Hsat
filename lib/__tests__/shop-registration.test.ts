@@ -4,9 +4,9 @@ import { isShopOpenNow, shopOpenState } from "../logic";
 import { migrateState } from "../store";
 import { seedState } from "../seed";
 import {
-  DEMO_OWNER_ID, adminCreatedShop, applyForShop, approveShop,
+  adminCreatedShop, applyForShop, approveShop,
   customerVisibleShops, isShopApproved, pendingApplications,
-  reapplyShop, rejectShop, shopsForOwner,
+  reapplyShop, rejectShop,
 } from "../shop-registration";
 
 const draft: Shop = {
@@ -77,25 +77,44 @@ describe("shop registration: owner applies, admin approves", () => {
     expect(pendingApplications([a, b, c]).map((s) => s.id)).toEqual(["b", "a"]);
   });
 
-  it("seed shops have isolated demo owners and are approved", () => {
+  it("starts with empty production data instead of seeded demo shops", () => {
     const seed = seedState();
-    expect(seed.currentOwnerId).toBe(DEMO_OWNER_ID);
-    expect(seed.shops.every((s) => Boolean(s.ownerId) && isShopApproved(s))).toBe(true);
-    expect(seed.shops.find((s) => s.id === "shop-shwe")?.ownerId).toBe(DEMO_OWNER_ID);
-    expect(shopsForOwner(seed.shops, DEMO_OWNER_ID).map((s) => s.id)).toEqual(["shop-shwe"]);
+    expect(seed.wards).toEqual([]);
+    expect(seed.shops).toEqual([]);
+    expect(seed.items).toEqual([]);
+    expect(seed.orders).toEqual([]);
+    expect(seed.riders).toEqual([]);
+    expect(seed.currentOwnerId).toBe("");
   });
 
-  it("migration assigns legacy shops to the demo owner as approved", () => {
-    const legacy = seedState();
-    legacy.schemaVersion = 7;
-    legacy.currentOwnerId = undefined;
-    legacy.currentOwnerName = undefined;
-    legacy.shops = legacy.shops.map((s) => ({ ...s, ownerId: undefined, approvalStatus: undefined }));
+  it("removes tagged demo fixtures while preserving user-created records", () => {
+    const base = seedState();
+    const legacy = {
+      ...base,
+      schemaVersion: 10,
+      wards: [
+        { id: "ward-demo", name: "Demo Ward", deliveryFee: 0, deliveryMinutes: 0, isDemo: true },
+        { id: "ward-real", name: "Real Ward", deliveryFee: 1000, deliveryMinutes: 20 },
+      ],
+      shops: [
+        { id: "shop-demo", name: "Demo Shop", wardId: "ward-demo", isDemo: true },
+        { id: "shop-real", name: "Real Shop", wardId: "ward-real", isDemo: false },
+      ],
+      items: [
+        { id: "item-demo", shopId: "shop-demo", name: "Demo Item", isDemo: true },
+        { id: "item-real", shopId: "shop-real", name: "Real Item", isDemo: false },
+      ],
+      orders: [{ id: "order-demo", isDemo: true }, { id: "order-real", isDemo: false }],
+      riders: [{ id: "rider-demo", isDemo: true }, { id: "rider-real", isDemo: false }],
+      selectedWardId: "ward-demo",
+    } as unknown as ReturnType<typeof seedState>;
     const migrated = migrateState(legacy);
-    expect(migrated.schemaVersion).toBe(10);
-    expect(migrated.currentOwnerId).toBe(DEMO_OWNER_ID);
-    expect(migrated.shops.every((s) => Boolean(s.ownerId) && s.approvalStatus === "approved")).toBe(true);
-    expect(migrated.shops.find((s) => s.id === "shop-shwe")?.ownerId).toBe(DEMO_OWNER_ID);
-    expect(migrated.shops.find((s) => s.id === "shop-shan")?.ownerId).toBe("owner-demo-shan");
+    expect(migrated.schemaVersion).toBe(11);
+    expect(migrated.shops.map((s) => s.id)).toEqual(["shop-real"]);
+    expect(migrated.items.map((i) => i.id)).toEqual(["item-real"]);
+    expect(migrated.orders.map((o) => o.id)).toEqual(["order-real"]);
+    expect(migrated.riders.map((r) => r.id)).toEqual(["rider-real"]);
+    expect(migrated.wards.map((w) => w.id)).toEqual(["ward-real"]);
+    expect(migrated.selectedWardId).toBe("ward-real");
   });
 });
