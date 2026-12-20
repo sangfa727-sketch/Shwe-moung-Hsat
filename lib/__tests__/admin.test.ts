@@ -8,7 +8,7 @@ import {
   parseImportedState, reportCsv, reportForRange, setShopSuspended,
   settlementMarkKey, shopStats, toggleSettlementMark, topShops,
 } from "../admin-logic";
-import { demoRiders, seedState } from "../seed";
+import { demoRiders, demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 
 const NOW = new Date("2026-12-19T12:00:00").getTime();
