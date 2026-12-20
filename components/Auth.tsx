@@ -34,6 +34,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
       setError("ဆိုင်အမည် ထည့်ပေးပါ"); return;
     }
     setBusy(true);
+    let accountCreatedDuringAttempt = accountCreated;
     try {
       if (mode === "signup") {
         if (!accountCreated) {
@@ -42,6 +43,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
           });
           if (signUpError) throw signUpError;
           // Keep the authenticated account recoverable if a later API write fails.
+          accountCreatedDuringAttempt = true;
           setAccountCreated(true);
         }
         // Create the least-privileged customer profile before submitting any elevated-role request.
@@ -80,7 +82,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         onDone(profile);
       }
     } catch (err) {
-      setError(accountCreated
+      setError(accountCreated || accountCreatedDuringAttempt
         ? `${neonAuthErrorMessage(err)} · အကောင့်ဖွင့်ပြီးသားဖြစ်ပါသည်။ ပြန်ကြိုးစားရန် အောက်ပါခလုတ်ကို ထပ်နှိပ်ပါ။`
         : neonAuthErrorMessage(err));
     } finally {
@@ -111,40 +113,40 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         {mode === "signup" && (
           <>
             <Field label="အကောင့်အမျိုးအစား">
-              <select data-testid="auth-role" value={role} onChange={(e) => setRole(e.target.value as typeof role)} className={inputCls}>
+              <select data-testid="auth-role" value={role} disabled={accountCreated} onChange={(e) => setRole(e.target.value as typeof role)} className={inputCls}>
                 <option value="customer">Customer — စားသုံးသူ</option>
                 <option value="shop_owner">Shop Owner — ဆိုင်ရှင်</option>
                 <option value="rider">Rider — ပို့ဆောင်သူ</option>
               </select>
             </Field>
             <Field label="နာမည်">
-              <input data-testid="auth-name" value={name} onChange={(e) => setName(e.target.value)}
+              <input data-testid="auth-name" value={name} disabled={accountCreated} onChange={(e) => setName(e.target.value)}
                 className={inputCls} placeholder="နာမည် ထည့်ပါ" autoComplete="name" maxLength={120} />
             </Field>
             <Field label="ဖုန်းနံပါတ်">
-              <input data-testid="auth-phone" value={phone} onChange={(e) => setPhone(e.target.value)}
+              <input data-testid="auth-phone" value={phone} disabled={accountCreated} onChange={(e) => setPhone(e.target.value)}
                 className={inputCls} placeholder="09xxxxxxxxx" inputMode="tel" autoComplete="tel" maxLength={32} />
             </Field>
             {role === "shop_owner" && (
               <Field label="ဆိုင်အမည်">
-                <input data-testid="auth-shop-name" value={shopName} onChange={(e) => setShopName(e.target.value)}
+                <input data-testid="auth-shop-name" value={shopName} disabled={accountCreated} onChange={(e) => setShopName(e.target.value)}
                   className={inputCls} placeholder="ဆိုင်အမည် ထည့်ပါ" maxLength={160} />
               </Field>
             )}
             {role === "rider" && (
               <Field label="ယာဉ်အမျိုးအစား / မှတ်ချက် (မဖြစ်မနေ မဟုတ်ပါ)">
-                <input data-testid="auth-vehicle-note" value={vehicleNote} onChange={(e) => setVehicleNote(e.target.value)}
+                <input data-testid="auth-vehicle-note" value={vehicleNote} disabled={accountCreated} onChange={(e) => setVehicleNote(e.target.value)}
                   className={inputCls} placeholder="ဥပမာ - ဆိုင်ကယ်" maxLength={160} />
               </Field>
             )}
           </>
         )}
         <Field label="Email">
-          <input data-testid="auth-email" value={email} onChange={(e) => setEmail(e.target.value)}
+          <input data-testid="auth-email" value={email} disabled={accountCreated} onChange={(e) => setEmail(e.target.value)}
             className={inputCls} placeholder="name@example.com" type="email" autoComplete="email" />
         </Field>
         <Field label="Password">
-          <input data-testid="auth-password" value={password} onChange={(e) => setPassword(e.target.value)}
+          <input data-testid="auth-password" value={password} disabled={accountCreated} onChange={(e) => setPassword(e.target.value)}
             className={inputCls} placeholder="အနည်းဆုံး ၈ လုံး" type="password"
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
             onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
@@ -154,7 +156,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
             className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">{error}</p>
         )}
         <PrimaryBtn testId="auth-submit" disabled={busy} onClick={() => void submit()}>
-          {busy ? "ခဏစောင့်ပါ…" : mode === "signup" ? "အကောင့်ဖွင့်ရန်" : "ဝင်ရန်"}
+          {busy ? "ခဏစောင့်ပါ…" : mode === "signup" ? (accountCreated ? "ဆက်လက်လုပ်ဆောင်ရန်" : "အကောင့်ဖွင့်ရန်") : "ဝင်ရန်"}
         </PrimaryBtn>
         {mode === "signup" && (
           <p className="text-center text-[13px] leading-relaxed text-ink/55">
