@@ -1,23 +1,20 @@
 "use client";
 import React, { useState } from "react";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { authErrorMessage, type Profile } from "@/lib/supabase";
+import type { Profile } from "@/lib/supabase";
+import { neonAuth, loadNeonProfile, submitRoleRequest, neonAuthErrorMessage, type NeonAppProfile } from "@/lib/neon-auth";
 import { Field, LogoMark, PrimaryBtn, inputCls } from "./ui";
 
-/**
- * အကောင့်ဝင် / အကောင့်ဖွင့် screen (connected mode မှာပဲ ပေါ်တယ်)။
- * အကောင့်အသစ်တိုင်း customer အဖြစ် စတယ် — ဆိုင်ရှင်/rider/admin
- * ဖြစ်ဖို့ admin က promotion လုပ်ပေးရတယ် (docs/SUPABASE_SETUP.md)။
- */
-export function AuthScreen({ sb, onDone, onGuest, showToast }: {
-  sb: SupabaseClient;
-  onDone: () => void;
+export function AuthScreen({ onDone, onGuest, showToast }: {
+  onDone: (profile: NeonAppProfile) => void;
   onGuest: () => void;
   showToast: (m: string) => void;
 }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
+  const [role, setRole] = useState<"customer" | "shop_owner" | "rider">("customer");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [shopName, setShopName] = useState("");
+  const [vehicleNote, setVehicleNote] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -25,35 +22,48 @@ export function AuthScreen({ sb, onDone, onGuest, showToast }: {
 
   async function submit() {
     setError("");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
       setError("Email ပုံစံ မှန်အောင် ထည့်ပေးပါ"); return;
     }
-    if (password.length < 6) { setError("Password က အနည်းဆုံး ၆ လုံး ရှိရပါမယ်"); return; }
-    if (mode === "signup" && !name.trim()) { setError("နာမည် ထည့်ပေးပါ"); return; }
+    if (password.length < 8) { setError("Password အနည်းဆုံး ၈ လုံး ထည့်ပေးပါ"); return; }
+    if (mode === "signup" && (!name.trim() || !phone.trim())) {
+      setError("နာမည်နဲ့ ဖုန်းနံပါတ် ဖြည့်ပေးပါ"); return;
+    }
+    if (mode === "signup" && role === "shop_owner" && !shopName.trim()) {
+      setError("ဆိုင်အမည် ထည့်ပေးပါ"); return;
+    }
     setBusy(true);
     try {
       if (mode === "signup") {
-        const { data, error: err } = await sb.auth.signUp({
-          email: email.trim(), password,
-          options: { data: { name: name.trim(), phone: phone.trim() } },
+        const { error: signUpError } = await neonAuth.signUp.email({
+          email: email.trim(), password, name: name.trim(),
         });
-        if (err) { setError(authErrorMessage(err)); return; }
-        if (!data.session) {
-          showToast("အကောင့်ဖွင့်ပြီးပါပြီ — email ထဲက အတည်ပြု link ကို နှိပ်ပြီး ဝင်လိုက်ပါ");
-          setMode("login");
-          return;
+        if (signUpError) throw signUpError;
+        // Create the least-privileged customer profile before submitting any elevated-role request.
+        const profile = await loadNeonProfile();
+        if (role !== "customer") {
+          await submitRoleRequest({
+            role, name: name.trim(), phone: phone.trim(),
+            ...(role === "shop_owner" ? { shopName: shopName.trim() } : { vehicleNote: vehicleNote.trim() }),
+          });
+          showToast(role === "shop_owner"
+            ? "အကောင့်ဖွင့်ပြီးပါပြီ။ ဆိုင်ရှင်လျှောက်လွှာကို Admin အတည်ပြုရန် စောင့်ပါ။"
+            : "အကောင့်ဖွင့်ပြီးပါပြီ။ Rider လျှောက်လွှာကို Admin အတည်ပြုရန် စောင့်ပါ။");
+        } else {
+          showToast("Customer အကောင့်ဖွင့်ပြီးပါပြီ");
         }
-        showToast("အကောင့်ဖွင့်ပြီး ဝင်ပြီးပါပြီ");
+        onDone(profile);
       } else {
-        const { error: err } = await sb.auth.signInWithPassword({
+        const { error: signInError } = await neonAuth.signIn.email({
           email: email.trim(), password,
         });
-        if (err) { setError(authErrorMessage(err)); return; }
-        showToast("ဝင်ပြီးပါပြီ");
+        if (signInError) throw signInError;
+        const profile = await loadNeonProfile();
+        showToast("အကောင့်ဝင်ပြီးပါပြီ");
+        onDone(profile);
       }
-      onDone();
-    } catch {
-      setError("အင်တာနက် ချိတ်ဆက်မှု စစ်ပေးပါ");
+    } catch (err) {
+      setError(neonAuthErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -81,14 +91,33 @@ export function AuthScreen({ sb, onDone, onGuest, showToast }: {
 
         {mode === "signup" && (
           <>
+            <Field label="အကောင့်အမျိုးအစား">
+              <select data-testid="auth-role" value={role} onChange={(e) => setRole(e.target.value as typeof role)} className={inputCls}>
+                <option value="customer">Customer — စားသုံးသူ</option>
+                <option value="shop_owner">Shop Owner — ဆိုင်ရှင်</option>
+                <option value="rider">Rider — ပို့ဆောင်သူ</option>
+              </select>
+            </Field>
             <Field label="နာမည်">
               <input data-testid="auth-name" value={name} onChange={(e) => setName(e.target.value)}
-                className={inputCls} placeholder="နာမည် ထည့်ပါ" autoComplete="name" />
+                className={inputCls} placeholder="နာမည် ထည့်ပါ" autoComplete="name" maxLength={120} />
             </Field>
             <Field label="ဖုန်းနံပါတ်">
               <input data-testid="auth-phone" value={phone} onChange={(e) => setPhone(e.target.value)}
-                className={inputCls} placeholder="09xxxxxxxxx" inputMode="tel" autoComplete="tel" />
+                className={inputCls} placeholder="09xxxxxxxxx" inputMode="tel" autoComplete="tel" maxLength={32} />
             </Field>
+            {role === "shop_owner" && (
+              <Field label="ဆိုင်အမည်">
+                <input data-testid="auth-shop-name" value={shopName} onChange={(e) => setShopName(e.target.value)}
+                  className={inputCls} placeholder="ဆိုင်အမည် ထည့်ပါ" maxLength={160} />
+              </Field>
+            )}
+            {role === "rider" && (
+              <Field label="ယာဉ်အမျိုးအစား / မှတ်ချက် (မဖြစ်မနေ မဟုတ်ပါ)">
+                <input data-testid="auth-vehicle-note" value={vehicleNote} onChange={(e) => setVehicleNote(e.target.value)}
+                  className={inputCls} placeholder="ဥပမာ - ဆိုင်ကယ်" maxLength={160} />
+              </Field>
+            )}
           </>
         )}
         <Field label="Email">
@@ -97,28 +126,23 @@ export function AuthScreen({ sb, onDone, onGuest, showToast }: {
         </Field>
         <Field label="Password">
           <input data-testid="auth-password" value={password} onChange={(e) => setPassword(e.target.value)}
-            className={inputCls} placeholder="အနည်းဆုံး ၆ လုံး" type="password"
+            className={inputCls} placeholder="အနည်းဆုံး ၈ လုံး" type="password"
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
             onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
         </Field>
-
         {error && (
           <p role="alert" data-testid="auth-error"
-            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
-            {error}
-          </p>
+            className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">{error}</p>
         )}
-
         <PrimaryBtn testId="auth-submit" disabled={busy} onClick={() => void submit()}>
           {busy ? "ခဏစောင့်ပါ…" : mode === "signup" ? "အကောင့်ဖွင့်ရန်" : "ဝင်ရန်"}
         </PrimaryBtn>
-
-        <p className="text-center text-[13px] leading-relaxed text-ink/55">
-          အကောင့်အသစ်တိုင်း customer အဖြစ် စပါတယ်။ ဆိုင်ရှင် / rider
-          အကောင့်ဖြစ်ဖို့ စီမံခန့်ခွဲသူက ပြောင်းပေးရပါတယ်။
-        </p>
+        {mode === "signup" && (
+          <p className="text-center text-[13px] leading-relaxed text-ink/55">
+            Customer ကို အလိုအလျောက် အတည်ပြုပါမည်။ Shop Owner / Rider သည် Admin အတည်ပြုချက်ရပြီးမှ သက်ဆိုင်ရာ လုပ်ပိုင်ခွင့်ရပါမည်။ Admin အကောင့်ကို အများပြည်သူ Register မလုပ်နိုင်ပါ။
+          </p>
+        )}
       </div>
-
       <button type="button" data-testid="auth-guest" onClick={onGuest}
         className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-teal ring-1 ring-primary/40 transition active:scale-[0.98]">
         ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်
@@ -141,17 +165,16 @@ export function ConnectionCard({ connected, profile, onSignOut }: {
   onSignOut?: () => void;
 }) {
   return (
-    <section className="card-premium space-y-2 rounded-[18px] p-4" aria-label="Supabase ချိတ်ဆက်မှု"
+    <section className="card-premium space-y-2 rounded-[18px] p-4" aria-label="Neon Auth အခြေအနေ"
       data-testid="connection-card">
       <h3 className="flex items-center gap-2 font-extrabold">
         <span className={`h-2.5 w-2.5 rounded-full ${connected ? "bg-success" : "bg-primary"}`} aria-hidden />
-        {connected ? "Supabase ချိတ်ထားပြီ" : "နမူနာ (demo) mode"}
+        {connected ? "Neon Auth ချိတ်ထားပြီ" : "နမူနာ (demo) mode"}
       </h3>
       {connected ? (
         <>
           <p className="text-sm leading-relaxed text-ink/65">
-            Data က Supabase မှာ သိမ်းထားပြီး စက်အချင်းချင်း တကယ်
-            update ဖြစ်နေပါတယ်။
+            Account authentication ကို Neon Managed Auth မှာ စီမံထားပါတယ်။ App business data migration ကို သီးခြားဆက်လုပ်နေပါတယ်။
             {profile && <> အခုဝင်ထားတာ: <b>{profile.name || "အမည် မထည့်ရသေး"}</b> · {ROLE_LABEL[profile.role]}</>}
           </p>
           {onSignOut && (
@@ -164,10 +187,10 @@ export function ConnectionCard({ connected, profile, onSignOut }: {
       ) : (
         <p className="text-sm leading-relaxed text-ink/65">
           အခုအဆင့်မှာ data က ဒီစက်ထဲမှာပဲ ရှိပါတယ် — စက်အချင်းချင်း
-          မချိတ်ရသေးပါ။ Supabase project ဖန်တီးပြီး
-          <b> lib/supabase-config.ts </b>
-          မှာ Project URL နဲ့ anon key ဖြည့်လိုက်ရင် တကယ် ချိတ်သွားပါမယ်။
-          အဆင့်ဆင့်ကို <b>docs/SUPABASE_SETUP.md</b> မှာ ကြည့်ပါ။
+          မချိတ်ရသေးပါ။ Neon project ကို
+          <b> Neon Auth configuration </b>
+          မှာ Auth URL ဖြည့်လိုက်ရင် တကယ် ချိတ်သွားပါမယ်။
+          အဆင့်ဆင့်ကို <b>docs/NEON_BACKEND_API.md</b> မှာ ကြည့်ပါ။
         </p>
       )}
     </section>
