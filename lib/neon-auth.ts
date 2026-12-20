@@ -1,0 +1,83 @@
+import { createAuthClient } from "@neon/auth";
+import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
+
+const authUrl = (process.env.NEXT_PUBLIC_NEON_AUTH_URL
+  || "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth").replace(/\/$/, "");
+export const NEON_API_URL = (process.env.NEXT_PUBLIC_NEON_API_URL
+  || "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech").replace(/\/$/, "");
+
+export const neonAuth = createAuthClient(authUrl, {
+  adapter: BetterAuthReactAdapter(),
+});
+
+export type AppRole = "customer" | "shop_owner" | "rider" | "admin";
+export interface NeonAppProfile {
+  id: string;
+  role: AppRole;
+  name: string;
+  phone: string;
+  shopId: string | null;
+  riderId: string | null;
+  roles: AppRole[];
+  roleRequest: { requested_role: "shop_owner" | "rider"; status: "pending" | "approved" | "rejected" } | null;
+}
+
+async function apiToken(): Promise<string> {
+  const { data, error } = await neonAuth.token();
+  if (error || !data?.token) throw new Error("Authentication token မရရှိပါ");
+  return data.token;
+}
+
+export async function loadNeonProfile(): Promise<NeonAppProfile> {
+  const token = await apiToken();
+  const response = await fetch(`${NEON_API_URL}/v1/me`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Profile ဖတ်မရပါ");
+  const roles = Array.isArray(body.roles) ? body.roles.filter((r: unknown): r is AppRole =>
+    r === "customer" || r === "shop_owner" || r === "rider" || r === "admin") : [];
+  const role: AppRole = roles.includes("admin") ? "admin"
+    : roles.includes("shop_owner") ? "shop_owner"
+    : roles.includes("rider") ? "rider" : "customer";
+  return {
+    id: String(body.user?.user_id ?? ""),
+    role,
+    name: String(body.user?.display_name ?? ""),
+    phone: String(body.user?.phone ?? ""),
+    shopId: null,
+    riderId: null,
+    roles,
+    roleRequest: body.roleRequest ?? null,
+  };
+}
+
+export async function submitRoleRequest(input: {
+  role: "shop_owner" | "rider";
+  name: string;
+  phone: string;
+  shopName?: string;
+  vehicleNote?: string;
+}): Promise<void> {
+  const token = await apiToken();
+  const response = await fetch(`${NEON_API_URL}/v1/role-requests`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Role request မတင်နိုင်ပါ");
+}
+
+export function neonAuthErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  if (message.includes("invalid email or password") || message.includes("invalid password")) return "Email သို့မဟုတ် Password မှားနေပါတယ်";
+  if (message.includes("already exists") || message.includes("already been taken")) return "ဒီ Email နဲ့ အကောင့်ရှိပြီးသားပါ — Login ဝင်ပါ";
+  if (message.includes("password")) return "Password အနည်းဆုံး ၈ လုံး ထည့်ပေးပါ";
+  if (message.includes("rate limit") || message.includes("too many")) return "ခဏစောင့်ပြီး ပြန်ကြိုးစားပေးပါ";
+  if (message.includes("fetch") || message.includes("network")) return "အင်တာနက် ချိတ်ဆက်မှု စစ်ပေးပါ";
+  return "လုပ်ဆောင်မှု မအောင်မြင်ပါ — အချက်အလက်ကို စစ်ပြီး ပြန်ကြိုးစားပါ";
+}
