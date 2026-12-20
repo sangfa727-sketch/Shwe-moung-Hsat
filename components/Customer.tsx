@@ -46,8 +46,8 @@ export function toggleFavouriteInState(
 
 /* ------------------------- Address manager ------------------------- */
 
-export function AddressManager({ state, setState, showToast }: {
-  state: AppState; setState: SetState; showToast: (m: string) => void;
+export function AddressManager({ state, setState, showToast, authEnabled }: {
+  state: AppState; setState: SetState; showToast: (m: string) => void; authEnabled: boolean;
 }) {
   const customer = ensureCustomer(state.customer);
   const [editing, setEditing] = useState<SavedAddress | "new" | null>(null);
@@ -95,7 +95,9 @@ export function AddressManager({ state, setState, showToast }: {
       </div>
       {customer.addresses.length === 0 && (
         <p className="rounded-2xl bg-white/70 px-4 py-3 text-sm leading-relaxed text-ink/65 ring-1 ring-primary/20">
-          လိပ်စာ သိမ်းထားရင် နောက်တစ်ခါ order တင်တဲ့အခါ အလိုအလျောက် ဖြည့်ပေးပါမယ်။
+          {authEnabled
+            ? "ဒီလိပ်စာကို လက်ရှိအသုံးပြုနေတဲ့ Session အတွင်းသာ ယာယီသိမ်းထားပါတယ်။ Server သိမ်းဆည်းမှု မရသေးတဲ့အတွက် ထွက်လိုက်ခြင်း သို့မဟုတ် စာမျက်နှာပြန်ဖွင့်ခြင်းနောက်မှာ ပျောက်သွားနိုင်ပါတယ်။"
+            : "လိပ်စာ သိမ်းထားရင် နောက်တစ်ခါ order တင်တဲ့အခါ အလိုအလျောက် ဖြည့်ပေးပါမယ်။"}
         </p>
       )}
       {customer.addresses.map((a) => {
@@ -286,7 +288,7 @@ export function CustomerProfileView({ state, setState, showToast, connected, aut
       </h2>
       <p className="rounded-2xl bg-teal px-4 py-3 text-sm leading-relaxed text-white/85" data-testid="profile-mode-note">
         {authEnabled
-          ? "Neon အကောင့်နဲ့ ချိတ်ထားပါတယ်။ နာမည်နဲ့ ဖုန်းကို Server မှာ သိမ်းပြီး အကြိုက်ဆုံးဆိုင်နဲ့ လိပ်စာတွေက ဒီစက်ထဲမှာ သိမ်းထားပါတယ်။"
+          ? "Neon အကောင့်နဲ့ ချိတ်ထားပါတယ်။ နာမည်နဲ့ ဖုန်းကို Server မှာ သိမ်းထားပါတယ်။ အကြိုက်ဆုံးဆိုင်နဲ့ လိပ်စာတွေကို Server မှာ မသိမ်းရသေးတဲ့အတွက် လက်ရှိ Session အတွင်းသာ ယာယီရှိနေပြီး ထွက်လိုက်ခြင်း သို့မဟုတ် စာမျက်နှာပြန်ဖွင့်ခြင်းနောက်မှာ ပျောက်သွားနိုင်ပါတယ်။"
           : connected
             ? "အကောင့်နဲ့ ချိတ်ထားပါတယ်။ အကြိုက်ဆုံး ဆိုင်နဲ့ လိပ်စာတွေက ဒီစက်ထဲမှာ သိမ်းထားပါတယ်။"
             : "နမူနာ demo အခြေအနေပါ — အကြိုက်ဆုံး ဆိုင်၊ လိပ်စာနဲ့ ကိုယ်ရေး အချက်အလက်တွေက ဒီစက်ထဲမှာပဲ သိမ်းထားပါတယ်။"}
@@ -332,7 +334,7 @@ export function CustomerProfileView({ state, setState, showToast, connected, aut
         </section>
       )}
 
-      <AddressManager state={state} setState={setState} showToast={showToast} />
+      <AddressManager state={state} setState={setState} showToast={showToast} authEnabled={authEnabled} />
 
       <section className="space-y-2" aria-label="အကြိုက်ဆုံး ဆိုင်များ">
         <h3 className="text-[15px] font-extrabold tracking-tight">♥ အကြိုက်ဆုံး ဆိုင်များ</h3>
