@@ -5,7 +5,7 @@ import {
   mapsSearchUrl, pickedCount, pickedItemKey, riderDailySummaryText,
   riderEarningsByDay, riderQueue, riderStats, togglePickedItem,
 } from "../rider-logic";
-import { demoRiders, seedState } from "../seed";
+import { demoRiders, demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 
 const NOW = new Date("2026-12-19T12:00:00").getTime();
@@ -51,7 +51,7 @@ describe("online / offline (Section 3)", () => {
       riders: state.riders.map((r) => ({ ...r, isOnline: undefined })),
     };
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.riders[0].isOnline).toBe(true);
     expect(migrated.riders[2].isOnline).toBe(false); // admin-inactive demo rider
     expect(migrated.orders.length).toBe(state.orders.length);
