@@ -122,4 +122,25 @@ describe("shop registration: owner applies, admin approves", () => {
     expect(migrated.currentOwnerName).toBe("ယခင်စက်တွင်းပိုင်ရှင်");
     expect(migrated.shops[0].ownerName).toBe("ယခင်စက်တွင်းပိုင်ရှင်");
   });
+
+  it("does not replace another active owner while relabelling legacy shops", () => {
+    const base = seedState();
+    const legacy = {
+      ...base,
+      schemaVersion: 10,
+      wards: [{ id: "ward-real", name: "Real Ward", deliveryFee: 1000, deliveryMinutes: 20 }],
+      shops: [
+        { id: "shop-legacy", name: "Legacy Shop", wardId: "ward-real", isDemo: false, ownerId: "owner-demo", ownerName: "Demo Owner" },
+      ],
+      items: [], orders: [], riders: [],
+      selectedWardId: "ward-real",
+      currentOwnerId: "owner-active",
+      currentOwnerName: "Active Owner",
+    } as unknown as ReturnType<typeof seedState>;
+    const migrated = migrateState(legacy);
+    expect(migrated.currentOwnerId).toBe("owner-active");
+    expect(migrated.currentOwnerName).toBe("Active Owner");
+    expect(migrated.shops[0].ownerId).toBe("owner-demo");
+    expect(migrated.shops[0].ownerName).toBe("ယခင်စက်တွင်းပိုင်ရှင်");
+  });
 });
