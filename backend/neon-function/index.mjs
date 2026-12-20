@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import pg from "pg";
+import { inTransaction, readJsonLimited } from "./http-utils.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -21,60 +22,6 @@ function requestId() {
   return crypto.randomUUID();
 }
 
-async function readJsonLimited(request, maxBytes) {
-  const declaredLength = Number(request.headers.get("content-length") || 0);
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    return { error: "Request too large", status: 413 };
-  }
-  if (!request.body) return { error: "Invalid JSON", status: 400 };
-  const reader = request.body.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        return { error: "Request too large", status: 413 };
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return { error: "Unable to read request", status: 400 };
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  try {
-    return { value: JSON.parse(new TextDecoder().decode(bytes)) };
-  } catch {
-    return { error: "Invalid JSON", status: 400 };
-  }
-}
-
-async function inTransaction(callback) {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const result = await callback(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    try {
-      await client.query("ROLLBACK");
-    } catch {
-      // Preserve the original transaction error.
-    }
-    throw error;
-  } finally {
-    client.release();
-  }
-}
 function corsHeaders(request) {
   const origin = request.headers.get("origin");
   const headers = new Headers({
@@ -210,7 +157,7 @@ export default {
         return json(request, { error: "Invalid registration details", requestId: id }, 400, id);
       }
       try {
-        const result = await inTransaction(async (client) => {
+        const result = await inTransaction(pool, async (client) => {
           await client.query(
             `INSERT INTO public.profiles(user_id, display_name, phone)
              VALUES ($1::uuid, $2, $3)
