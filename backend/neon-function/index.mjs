@@ -185,7 +185,8 @@ export default {
              (user_id, requested_role, applicant_name, phone, shop_name, vehicle_note)
            VALUES ($1::uuid, $2, $3, $4, $5, $6)
            ON CONFLICT (user_id) WHERE status = 'pending'
-           DO UPDATE SET applicant_name = EXCLUDED.applicant_name,
+           DO UPDATE SET requested_role = EXCLUDED.requested_role,
+                         applicant_name = EXCLUDED.applicant_name,
                          phone = EXCLUDED.phone,
                          shop_name = EXCLUDED.shop_name,
                          vehicle_note = EXCLUDED.vehicle_note,
