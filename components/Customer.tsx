@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { AppState, SavedAddress, Shop } from "@/lib/types";
 import { formatMMK, isShopOpenNow } from "@/lib/logic";
 import {
@@ -186,16 +186,23 @@ export function AddressManager({ state, setState, showToast }: {
 
 /* --------------------------- Profile view --------------------------- */
 
-export function CustomerProfileView({ state, setState, showToast, connected, authEnabled, onSaveProfile, onSignOut, onOpenShop, onBrowseOrders }: {
+export function CustomerProfileView({ state, setState, showToast, connected, authEnabled, serverProfile, onSaveProfile, onSignOut, onOpenShop, onBrowseOrders }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   connected: boolean; authEnabled: boolean;
+  serverProfile?: { name: string; phone: string } | null;
   onSaveProfile?: (input: { name: string; phone: string }) => Promise<void>;
   onSignOut?: () => void; onOpenShop: (id: string) => void; onBrowseOrders: () => void;
 }) {
   const customer = ensureCustomer(state.customer);
-  const [name, setName] = useState(customer.name);
-  const [phone, setPhone] = useState(customer.phone);
+  const [name, setName] = useState(authEnabled && serverProfile ? serverProfile.name : customer.name);
+  const [phone, setPhone] = useState(authEnabled && serverProfile ? serverProfile.phone : customer.phone);
   const [error, setError] = useState("");
+  useEffect(() => {
+    if (!authEnabled || !serverProfile) return;
+    setName(serverProfile.name);
+    setPhone(serverProfile.phone);
+    setError("");
+  }, [authEnabled, serverProfile?.name, serverProfile?.phone]);
   const [saving, setSaving] = useState(false);
   const favourites = customer.favouriteShopIds
     .map((id) => state.shops.find((s) => s.id === id))
