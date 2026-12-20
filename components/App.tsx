@@ -379,13 +379,18 @@ export default function App() {
             )}
             <CustomerProfileView state={state} setState={setState} showToast={showToast} connected={connected}
               onSignOut={authEnabled ? async () => {
-                await neonAuth.signOut();
-                setProfile(null);
-                setNeonProfile(null);
-                setGuest(false);
-                setView("home");
-                setAuthChecked(true);
-                showToast("အကောင့်ထွက်ပြီးပါပြီ");
+                try {
+                  const result = await neonAuth.signOut();
+                  if (result.error) throw result.error;
+                  setProfile(null);
+                  setNeonProfile(null);
+                  setGuest(false);
+                  setView("home");
+                  setAuthChecked(true);
+                  showToast("အကောင့်ထွက်ပြီးပါပြီ");
+                } catch {
+                  showToast("အကောင့်ထွက်မရပါ — အင်တာနက်ချိတ်ဆက်မှုကို စစ်ပြီး ပြန်ကြိုးစားပါ");
+                }
               } : undefined}
               onOpenShop={(id) => { setView("home"); setShopDetailId(id); }} onBrowseOrders={() => setView("orders")} />
           </>
