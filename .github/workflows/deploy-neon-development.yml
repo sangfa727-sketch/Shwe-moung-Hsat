@@ -1,0 +1,51 @@
+name: Deploy Neon Development Function
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-development-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Neon Function dependencies
+        run: npm install --prefix backend/neon-function --no-package-lock
+      - name: Bundle Neon Function for Node 24
+        run: |
+          mkdir -p backend/neon-function/dist
+          npx --prefix backend/neon-function esbuild backend/neon-function/index.mjs --bundle --platform=node --target=node24 --format=esm --banner:js="import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);" --outfile=backend/neon-function/dist/index.mjs
+      - name: Deploy to Neon Development branch
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          test -n "$NEON_API_KEY"
+          npx --yes neon@latest functions deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --project-id steep-hill-42532956 --branch br-cool-grass-bid0kcxw --wait
+      - name: Verify deployed API
+        env:
+          NEON_API_URL: https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech
+        run: |
+          set -euo pipefail
+          health="$(curl --silent --show-error --fail "$NEON_API_URL/health")"
+          printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);if(v.ok!==true||v.database!=="connected")process.exit(1);console.log("health: ok; database: connected")})'
+          unauth_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$NEON_API_URL/v1/me")"
+          test "$unauth_status" = "401"
+          invalid_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Authorization: Bearer invalid-token' "$NEON_API_URL/v1/me")"
+          test "$invalid_status" = "401"
+          denied_origin_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X OPTIONS -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: GET' "$NEON_API_URL/v1/me")"
+          test "$denied_origin_status" = "403"
+          echo "unauthenticated: 401; malformed JWT: 401; disallowed CORS origin: 403"
