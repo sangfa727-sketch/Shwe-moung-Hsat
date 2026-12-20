@@ -17,8 +17,8 @@ if (!process.env.DATABASE_URL || !authBase || !jwksUrl) {
   throw new Error("Missing required Neon runtime configuration");
 }
 const jwks = createRemoteJWKSet(new URL(jwksUrl));
-// Neon Managed Auth issuer is the full branch Auth URL, including its path.
-const issuer = authBase;
+// Neon Managed Auth JWT issuer is the origin of the configured Auth URL.
+const issuer = new URL(authBase).origin;
 
 function requestId() {
   return crypto.randomUUID();
