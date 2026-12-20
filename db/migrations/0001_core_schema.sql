@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   code text NOT NULL UNIQUE,
   idempotency_key uuid NOT NULL,
-  customer_user_id uuid REFERENCES public.profiles(user_id) ON DELETE SET NULL,
+  customer_user_id uuid NOT NULL REFERENCES public.profiles(user_id) ON DELETE RESTRICT,
   shop_id uuid NOT NULL REFERENCES public.shops(id) ON DELETE RESTRICT,
   shop_name_snapshot text NOT NULL,
   customer_name text NOT NULL,
@@ -162,7 +162,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   UNIQUE (customer_user_id, idempotency_key),
   UNIQUE (id, shop_id),
   CHECK (payment_method = 'cod' OR cod_collected_mmk = 0),
-  CHECK (payment_method <> 'cod' OR cod_collected_mmk = 0 OR cod_collected_mmk = total_mmk OR nullif(btrim(cod_note),'') IS NOT NULL)
+  CHECK (status <> 'delivered' OR payment_method <> 'cod' OR cod_collected_mmk = total_mmk OR nullif(btrim(cod_note),'') IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS orders_customer_recent_idx ON public.orders(customer_user_id, placed_at DESC);
 CREATE INDEX IF NOT EXISTS orders_shop_status_idx ON public.orders(shop_id, status, placed_at DESC);
