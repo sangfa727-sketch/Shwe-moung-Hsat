@@ -67,6 +67,36 @@ export default {
         return json(request, { error: "Service unavailable", requestId: id }, 503, id);
       }
     }
+    if (url.pathname === "/v1/me" && request.method === "PATCH") {
+      const user = await authenticate(request);
+      if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      let body;
+      try {
+        const raw = await request.text();
+        if (raw.length > 4000) return json(request, { error: "Request too large", requestId: id }, 413, id);
+        body = JSON.parse(raw);
+      } catch {
+        return json(request, { error: "Invalid JSON", requestId: id }, 400, id);
+      }
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const phone = typeof body?.phone === "string" ? body.phone.trim() : "";
+      if (!name || name.length > 120 || phone.length < 5 || phone.length > 32) {
+        return json(request, { error: "Invalid profile details", requestId: id }, 400, id);
+      }
+      try {
+        const result = await pool.query(
+          `UPDATE public.profiles
+           SET display_name = $2, phone = $3, updated_at = now()
+           WHERE user_id = $1::uuid
+           RETURNING user_id, display_name, phone`,
+          [user.id, name, phone],
+        );
+        if (!result.rowCount) return json(request, { error: "Profile not found", requestId: id }, 404, id);
+        return json(request, { user: result.rows[0], requestId: id });
+      } catch {
+        return json(request, { error: "Unable to update profile", requestId: id }, 500, id);
+      }
+    }
     if (url.pathname === "/v1/me" && request.method === "GET") {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
