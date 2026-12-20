@@ -58,3 +58,39 @@ export function availableShells(roles: readonly LogicalRole[]): AppShell[] {
 export function isPublicSignupRole(value: string): value is PublicSignupRole {
   return (PUBLIC_SIGNUP_ROLES as readonly string[]).includes(value);
 }
+
+
+/**
+ * Parse roles returned by the trusted API without silently downgrading unknown
+ * or malformed assignments to Customer. The persisted schema currently supports
+ * only four roles; new roles must be added through a coordinated backend rollout.
+ */
+export type PersistedAppRole = Extract<LogicalRole, "customer" | "shop_owner" | "rider" | "admin">;
+
+const PERSISTED_APP_ROLES: readonly PersistedAppRole[] = [
+  "customer",
+  "shop_owner",
+  "rider",
+  "admin",
+];
+
+export function parsePersistedRoles(value: unknown): PersistedAppRole[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("No active application role is assigned");
+  }
+
+  const roles: PersistedAppRole[] = [];
+  for (const candidate of value) {
+    if (typeof candidate !== "string"
+      || !(PERSISTED_APP_ROLES as readonly string[]).includes(candidate)) {
+      throw new Error("Unsupported application role assignment");
+    }
+    const role = candidate as PersistedAppRole;
+    if (!roles.includes(role)) roles.push(role);
+  }
+
+  if (!roles.includes("customer")) {
+    throw new Error("Customer base role is missing");
+  }
+  return roles;
+}
