@@ -1,6 +1,6 @@
 # Neon API foundation — Phase C1
 
-## Deployed development function
+## Development function deployment
 - Neon project: `steep-hill-42532956`
 - Branch: `development` (`br-cool-grass-bid0kcxw`)
 - Function slug: `smhapi`
@@ -26,7 +26,8 @@
 - Do not expose the database connection string or auth secrets to GitHub Pages/browser code.
 
 ## Not yet verified / next gates
-- The function deployment reached active/completed status in Neon, but an external HTTP invocation could not be completed from the current execution environment. Live `/health`, invalid-token and valid-token checks remain required.
+- Initial deployment failed because the uploaded source ZIP was not bundled and the runtime could not resolve the `jose` package. The Neon deployment API expects a prebuilt bundle; CI is being updated to build with esbuild and publish a self-contained ZIP.
+- External HTTP invocation has not been verified. After bundled redeployment, test live `/health`, invalid-token and valid-token responses.
 - Add automated integration tests for JWT expiry/issuer/signature, unauthenticated access, profile bootstrap, and two-user isolation.
 - Add role/resource authorization guards before business endpoints.
 - Add transactional checkout and order-state transition services only after authorization tests.
