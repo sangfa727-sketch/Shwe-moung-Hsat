@@ -24,7 +24,7 @@ import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen } from "./Auth";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
-import { isNeonAuthConfigured, loadNeonProfile, neonAuth, type NeonAppProfile } from "@/lib/neon-auth";
+import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, type NeonAppProfile } from "@/lib/neon-auth";
 import {
   fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
@@ -377,7 +377,11 @@ export default function App() {
                 {neonProfile.roleRequest.status === "approved" && <p className="text-xs leading-relaxed text-ink/60">အတည်ပြုထားခြင်းသည် လုပ်ငန်းဆိုင်ရာ access အလိုအလျောက်ရရှိခြင်း မဟုတ်ပါ။ သက်ဆိုင်ရာ provisioning နှင့် permission စစ်ဆေးမှု ပြီးမှသာ အသုံးပြုနိုင်ပါမည်။</p>}
               </section>
             )}
-            <CustomerProfileView state={state} setState={setState} showToast={showToast} connected={connected}
+            <CustomerProfileView state={state} setState={setState} showToast={showToast} connected={connected} authEnabled={authEnabled}
+              onSaveProfile={authEnabled ? async (input) => {
+                await saveNeonProfile(input);
+                setNeonProfile((current) => current ? { ...current, name: input.name, phone: input.phone } : current);
+              } : undefined}
               onSignOut={authEnabled ? async () => {
                 try {
                   const result = await neonAuth.signOut();
