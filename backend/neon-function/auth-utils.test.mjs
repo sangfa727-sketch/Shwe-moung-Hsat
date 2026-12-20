@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateKeyPair, SignJWT } from "jose";
 import { createAuthenticator } from "./auth-utils.mjs";
 
-const issuer = "https://auth.example.test/project/auth";
+const issuer = "https://auth.example.test";
 const subject = "123e4567-e89b-42d3-a456-426614174000";
 
 async function fixture(overrides = {}) {
@@ -55,7 +55,7 @@ describe("createAuthenticator", () => {
     const f = await fixture();
     const jwt = await new SignJWT({ name: "Test Customer" })
       .setProtectedHeader({ alg: "RS256" })
-      .setIssuer("https://attacker.example/auth")
+      .setIssuer("https://auth.example.test/project/auth")
       .setSubject(subject)
       .setIssuedAt()
       .setExpirationTime("5m")
