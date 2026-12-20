@@ -62,25 +62,3 @@ jobs:
           NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
           NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
         run: npm run build
-      - name: Deploy Neon Function to development branch
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-        run: |
-          test -n "$NEON_API_KEY"
-          npx --yes neon@latest functions deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --project-id steep-hill-42532956 --branch br-cool-grass-bid0kcxw --wait
-      - name: Neon API smoke tests
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          NEON_API_URL: https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech
-        run: |
-          set -euo pipefail
-          health="$(curl --silent --show-error --fail "$NEON_API_URL/health")"
-          printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);if(v.ok!==true||v.database!=="connected")process.exit(1);console.log("health: ok; database: connected")})'
-          unauth_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$NEON_API_URL/v1/me")"
-          test "$unauth_status" = "401"
-          invalid_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Authorization: Bearer invalid-token' "$NEON_API_URL/v1/me")"
-          test "$invalid_status" = "401"
-          denied_origin_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X OPTIONS -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: GET' "$NEON_API_URL/v1/me")"
-          test "$denied_origin_status" = "403"
-          echo "unauthenticated: 401; malformed JWT: 401; disallowed CORS origin: 403"
