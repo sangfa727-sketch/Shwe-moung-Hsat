@@ -4,7 +4,7 @@ import {
   applyAutoCancel, canTransition, createOrder, filterOrders, isOverdue,
   isValidMyanmarPhone, normalizePhone, reorderToCart, transitionOrder,
 } from "../order-logic";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 
 const seed = seedState();
 const shop = seed.shops[0]; // ရွှေတောင်, prep 15, open
