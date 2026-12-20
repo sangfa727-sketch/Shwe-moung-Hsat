@@ -4,9 +4,9 @@ import { isShopOpenNow, shopOpenState } from "../logic";
 import { migrateState } from "../store";
 import { seedState } from "../seed";
 import {
-  DEMO_OWNER_ID, adminCreatedShop, applyForShop, approveShop,
+  adminCreatedShop, applyForShop, approveShop,
   customerVisibleShops, isShopApproved, pendingApplications,
-  reapplyShop, rejectShop, shopsForOwner,
+  reapplyShop, rejectShop,
 } from "../shop-registration";
 
 const draft: Shop = {
@@ -77,25 +77,24 @@ describe("shop registration: owner applies, admin approves", () => {
     expect(pendingApplications([a, b, c]).map((s) => s.id)).toEqual(["b", "a"]);
   });
 
-  it("seed shops have isolated demo owners and are approved", () => {
+  it("starts with empty production data instead of seeded demo shops", () => {
     const seed = seedState();
-    expect(seed.currentOwnerId).toBe(DEMO_OWNER_ID);
-    expect(seed.shops.every((s) => Boolean(s.ownerId) && isShopApproved(s))).toBe(true);
-    expect(seed.shops.find((s) => s.id === "shop-shwe")?.ownerId).toBe(DEMO_OWNER_ID);
-    expect(shopsForOwner(seed.shops, DEMO_OWNER_ID).map((s) => s.id)).toEqual(["shop-shwe"]);
+    expect(seed.wards).toEqual([]);
+    expect(seed.shops).toEqual([]);
+    expect(seed.items).toEqual([]);
+    expect(seed.orders).toEqual([]);
+    expect(seed.riders).toEqual([]);
+    expect(seed.currentOwnerId).toBe("");
   });
 
-  it("migration assigns legacy shops to the demo owner as approved", () => {
+  it("migrates old schema versions to the current empty-data schema", () => {
     const legacy = seedState();
-    legacy.schemaVersion = 7;
-    legacy.currentOwnerId = undefined;
-    legacy.currentOwnerName = undefined;
-    legacy.shops = legacy.shops.map((s) => ({ ...s, ownerId: undefined, approvalStatus: undefined }));
+    legacy.schemaVersion = 10;
     const migrated = migrateState(legacy);
-    expect(migrated.schemaVersion).toBe(10);
-    expect(migrated.currentOwnerId).toBe(DEMO_OWNER_ID);
-    expect(migrated.shops.every((s) => Boolean(s.ownerId) && s.approvalStatus === "approved")).toBe(true);
-    expect(migrated.shops.find((s) => s.id === "shop-shwe")?.ownerId).toBe(DEMO_OWNER_ID);
-    expect(migrated.shops.find((s) => s.id === "shop-shan")?.ownerId).toBe("owner-demo-shan");
+    expect(migrated.schemaVersion).toBe(11);
+    expect(migrated.shops).toEqual([]);
+    expect(migrated.items).toEqual([]);
+    expect(migrated.orders).toEqual([]);
+    expect(migrated.riders).toEqual([]);
   });
 });
