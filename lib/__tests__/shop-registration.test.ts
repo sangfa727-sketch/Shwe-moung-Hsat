@@ -98,7 +98,7 @@ describe("shop registration: owner applies, admin approves", () => {
       ],
       shops: [
         { id: "shop-demo", name: "Demo Shop", wardId: "ward-demo", isDemo: true },
-        { id: "shop-real", name: "Real Shop", wardId: "ward-real", isDemo: false },
+        { id: "shop-real", name: "Real Shop", wardId: "ward-real", isDemo: false, ownerId: "owner-demo", ownerName: "Demo Owner" },
       ],
       items: [
         { id: "item-demo", shopId: "shop-demo", name: "Demo Item", isDemo: true },
@@ -107,6 +107,8 @@ describe("shop registration: owner applies, admin approves", () => {
       orders: [{ id: "order-demo", isDemo: true }, { id: "order-real", isDemo: false }],
       riders: [{ id: "rider-demo", isDemo: true }, { id: "rider-real", isDemo: false }],
       selectedWardId: "ward-demo",
+      currentOwnerId: "owner-demo",
+      currentOwnerName: "Demo Owner",
     } as unknown as ReturnType<typeof seedState>;
     const migrated = migrateState(legacy);
     expect(migrated.schemaVersion).toBe(11);
@@ -116,5 +118,8 @@ describe("shop registration: owner applies, admin approves", () => {
     expect(migrated.riders.map((r) => r.id)).toEqual(["rider-real"]);
     expect(migrated.wards.map((w) => w.id)).toEqual(["ward-real"]);
     expect(migrated.selectedWardId).toBe("ward-real");
+    expect(migrated.currentOwnerId).toBe("owner-demo");
+    expect(migrated.currentOwnerName).toBe("ယခင်စက်တွင်းပိုင်ရှင်");
+    expect(migrated.shops[0].ownerName).toBe("ယခင်စက်တွင်းပိုင်ရှင်");
   });
 });
