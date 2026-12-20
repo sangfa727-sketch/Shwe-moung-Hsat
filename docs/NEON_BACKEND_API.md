@@ -7,7 +7,7 @@
 - Runtime: Node.js 24
 - CI builds a self-contained Node 24 bundle and deploys it only to this development branch after tests pass; the active deployment is tracked in Neon
 - Invocation URL: `https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech/`
-- Source of truth: `backend/neon-function/index.mjs`, `backend/neon-function/http-utils.mjs`, and `package.json`
+- Source of truth: `backend/neon-function/index.mjs`, `backend/neon-function/auth-utils.mjs`, `backend/neon-function/http-utils.mjs`, and `package.json`
 
 ## Implemented endpoints
 - `GET /health`: public liveness/readiness check; executes `SELECT 1` against the branch DB and returns no DB metadata or credentials.
@@ -20,7 +20,7 @@
 - Request JSON is streamed with byte limits (4 KB for profile updates; 16 KB for role requests), rejecting oversized bodies before buffering them in full.
 - Responses use `Cache-Control: no-store`, request IDs, generic error bodies, and no token/PII logging.
 - PostgreSQL uses the injected pooled `DATABASE_URL`, with a small per-isolate pool.
-- Development Function connects as `smh_api_runtime`, a non-admin login role with no `CREATEROLE`, `CREATEDB`, `REPLICATION`, or `BYPASSRLS` privileges. Its table grants are restricted to `profiles`, `user_roles`, and `role_requests`; it cannot access operational shop/order tables. `user_roles` is read/insert only.
+- Development Function connects as `smh_api_runtime`, a non-admin login role with no `CREATEROLE`, `CREATEDB`, `REPLICATION`, or `BYPASSRLS` privileges. Its table grants are restricted to `profiles`, `user_roles`, and `role_requests`; it cannot access operational shop/order tables. `user_roles` is SELECT-only for the runtime; the narrowly scoped `ensure_customer_role(uuid)` SECURITY DEFINER function is the only path for customer-role bootstrap.
 
 ## Security boundary
 - The Function URL is public. Authentication is verified inside the Function; CORS is not treated as authentication.
@@ -33,6 +33,7 @@
 ## Not yet verified / next gates
 - A bundled redeployment is now automated in GitHub Actions after typecheck, unit tests, and Pages build. The workflow is scoped to the `development` branch and uses the repository secret `NEON_API_KEY`.
 - CI performs live post-deployment smoke tests for database-backed `/health`, missing/invalid JWT rejection, and disallowed CORS origins. A real user-token success path and profile/role-request database integration still require a test account.
+- Deterministic JWT unit tests cover valid signature/issuer/UUID subject, missing Bearer token, untrusted signature, wrong issuer, expired token, non-UUID subject, and unsupported signing algorithm. The latest verified run passed 164 tests across 12 files; this does not replace a real Neon Auth session test.
 - Add automated integration tests for JWT expiry/issuer/signature, unauthenticated access, profile bootstrap, and two-user isolation.
 - Development application tables do not yet have RLS policies; no business data endpoints are exposed. Add tenant-aware RLS and API role/resource authorization guards before enabling business endpoints.
 - Add transactional checkout and order-state transition services only after authorization tests.
