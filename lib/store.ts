@@ -152,8 +152,10 @@ export function migrateState(parsed: AppState): AppState {
     const legacyOwnerShops = parsed.shops.filter((shop) => shop.ownerId === DEMO_OWNER_ID);
     if (legacyOwnerShops.length > 0) {
       for (const shop of legacyOwnerShops) shop.ownerName = "ယခင်စက်တွင်းပိုင်ရှင်";
-      parsed.currentOwnerId = DEMO_OWNER_ID;
-      parsed.currentOwnerName = "ယခင်စက်တွင်းပိုင်ရှင်";
+      if (!parsed.currentOwnerId || parsed.currentOwnerId === DEMO_OWNER_ID) {
+        parsed.currentOwnerId = DEMO_OWNER_ID;
+        parsed.currentOwnerName = "ယခင်စက်တွင်းပိုင်ရှင်";
+      }
     } else if (parsed.currentOwnerId === DEMO_OWNER_ID) {
       parsed.currentOwnerId = "";
       parsed.currentOwnerName = "";
