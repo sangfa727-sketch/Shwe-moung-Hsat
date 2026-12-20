@@ -31,8 +31,12 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: Dependency security audit (fail on vulnerabilities)
         run: npm audit --audit-level=low
-      - name: Install Neon Function bundler dependencies
-        run: npm install --prefix backend/neon-function --no-package-lock
+      - name: Generate Neon Function lockfile
+        run: npm install --package-lock-only --prefix backend/neon-function --ignore-scripts --no-audit --no-fund
+      - name: Install locked Neon Function dependencies
+        run: npm ci --prefix backend/neon-function
+      - name: Neon Function dependency security audit (fail on vulnerabilities)
+        run: npm audit --prefix backend/neon-function --audit-level=low
       - name: Bundle Neon Function for Node 24
         run: |
           mkdir -p backend/neon-function/dist
@@ -46,6 +50,13 @@ jobs:
           path: backend/neon-function/function.zip
           if-no-files-found: error
           retention-days: 7
+      - name: Upload generated Neon Function lockfile
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: neon-function-package-lock
+          path: backend/neon-function/package-lock.json
+          if-no-files-found: error
+          retention-days: 2
       - name: Upload committed root lockfile
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
