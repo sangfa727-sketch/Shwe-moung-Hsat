@@ -46,3 +46,31 @@ describe("six-role app shell policy", () => {
     expect(availableShells(["admin", "super_admin"])).toEqual(["internal_admin"]);
   });
 });
+
+
+describe("persisted API role parsing", () => {
+  it("accepts only the currently supported persisted roles", async () => {
+    const { parsePersistedRoles } = await import("../app-shells");
+    expect(parsePersistedRoles(["customer"])).toEqual(["customer"]);
+    expect(parsePersistedRoles(["customer", "shop_owner", "rider", "admin"])).toEqual([
+      "customer", "shop_owner", "rider", "admin",
+    ]);
+  });
+
+  it("deduplicates valid role assignments", async () => {
+    const { parsePersistedRoles } = await import("../app-shells");
+    expect(parsePersistedRoles(["customer", "customer", "rider"])).toEqual(["customer", "rider"]);
+  });
+
+  it.each([
+    ["unknown staff role", ["customer", "shop_staff"]],
+    ["unknown super-admin role", ["customer", "super_admin"]],
+    ["empty roles", []],
+    ["non-array roles", null],
+    ["missing customer base role", ["rider"]],
+    ["non-string role", ["customer", 42]],
+  ])("fails closed for %s", async (_label, input) => {
+    const { parsePersistedRoles } = await import("../app-shells");
+    expect(() => parsePersistedRoles(input)).toThrow();
+  });
+});
