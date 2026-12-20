@@ -114,7 +114,7 @@ describe("admin-managed shop categories", () => {
       riders: fixture.riders.map((r) => ({ ...r, isDemo: false })),
       wards: fixture.wards.map((w) => ({ ...w, isDemo: false })),
     };
-    old.shops = [...old.shops, shop("legacy", "ပင်လယ်စာ")];
+    old.shops = [...old.shops, { ...shop("legacy", "ပင်လယ်စာ"), isDemo: false }];
     const migrated = migrateState(structuredClone(old));
     expect(migrated.schemaVersion).toBe(11);
     expect(migrated.shopCategories?.some((c) => c.name === "မြန်မာစာ")).toBe(true);
