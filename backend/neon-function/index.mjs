@@ -74,17 +74,97 @@ export default {
         const result = await pool.query(
           `INSERT INTO public.profiles(user_id, display_name)
            VALUES ($1::uuid, $2)
-           ON CONFLICT (user_id) DO UPDATE SET updated_at = now()
+           ON CONFLICT (user_id) DO UPDATE SET
+             display_name = CASE WHEN public.profiles.display_name = '' THEN EXCLUDED.display_name ELSE public.profiles.display_name END,
+             updated_at = now()
            RETURNING user_id, display_name, phone`,
           [user.id, user.name],
         );
-        const roles = await pool.query(
-          "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+        // Every newly authenticated account receives only the least-privileged role.
+        await pool.query(
+          `INSERT INTO public.user_roles(user_id, role)
+           VALUES ($1::uuid, 'customer')
+           ON CONFLICT (user_id, role) DO NOTHING`,
           [user.id],
         );
-        return json(request, { user: result.rows[0], roles: roles.rows.map((row) => row.role), requestId: id });
+        const [roles, requestResult] = await Promise.all([
+          pool.query(
+            "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+            [user.id],
+          ),
+          pool.query(
+            `SELECT requested_role, status, requested_at
+             FROM public.role_requests WHERE user_id = $1::uuid
+             ORDER BY requested_at DESC LIMIT 1`,
+            [user.id],
+          ),
+        ]);
+        return json(request, {
+          user: result.rows[0],
+          roles: roles.rows.map((row) => row.role),
+          roleRequest: requestResult.rows[0] ?? null,
+          requestId: id,
+        });
       } catch {
         return json(request, { error: "Internal server error", requestId: id }, 500, id);
+      }
+    }
+    if (url.pathname === "/v1/role-requests" && request.method === "POST") {
+      const user = await authenticate(request);
+      if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      let body;
+      try {
+        const raw = await request.text();
+        if (raw.length > 16000) return json(request, { error: "Request too large", requestId: id }, 413, id);
+        body = JSON.parse(raw);
+      } catch {
+        return json(request, { error: "Invalid JSON", requestId: id }, 400, id);
+      }
+      const role = body?.role;
+      const name = typeof body?.name === "string" ? body.name.trim() : "";
+      const phone = typeof body?.phone === "string" ? body.phone.trim() : "";
+      const shopName = typeof body?.shopName === "string" ? body.shopName.trim() : "";
+      const vehicleNote = typeof body?.vehicleNote === "string" ? body.vehicleNote.trim() : "";
+      if (!["shop_owner", "rider"].includes(role)) {
+        return json(request, { error: "Unsupported role request", requestId: id }, 400, id);
+      }
+      if (!name || name.length > 120 || phone.length < 5 || phone.length > 32
+        || (role === "shop_owner" && (!shopName || shopName.length > 160))
+        || (role === "rider" && vehicleNote.length > 160)) {
+        return json(request, { error: "Invalid registration details", requestId: id }, 400, id);
+      }
+      try {
+        await pool.query(
+          `INSERT INTO public.profiles(user_id, display_name, phone)
+           VALUES ($1::uuid, $2, $3)
+           ON CONFLICT (user_id) DO UPDATE SET
+             display_name = EXCLUDED.display_name,
+             phone = EXCLUDED.phone,
+             updated_at = now()`,
+          [user.id, name, phone],
+        );
+        await pool.query(
+          `INSERT INTO public.user_roles(user_id, role)
+           VALUES ($1::uuid, 'customer')
+           ON CONFLICT (user_id, role) DO NOTHING`,
+          [user.id],
+        );
+        const result = await pool.query(
+          `INSERT INTO public.role_requests
+             (user_id, requested_role, applicant_name, phone, shop_name, vehicle_note)
+           VALUES ($1::uuid, $2, $3, $4, $5, $6)
+           ON CONFLICT (user_id) WHERE status = 'pending'
+           DO UPDATE SET applicant_name = EXCLUDED.applicant_name,
+                         phone = EXCLUDED.phone,
+                         shop_name = EXCLUDED.shop_name,
+                         vehicle_note = EXCLUDED.vehicle_note,
+                         requested_at = now()
+           RETURNING id, requested_role, status, requested_at`,
+          [user.id, role, name, phone, role === "shop_owner" ? shopName : null, role === "rider" ? vehicleNote : null],
+        );
+        return json(request, { roleRequest: result.rows[0], message: "Registration request submitted", requestId: id }, 201, id);
+      } catch {
+        return json(request, { error: "Unable to submit registration request", requestId: id }, 500, id);
       }
     }
     return json(request, { error: "Not found", requestId: id }, 404, id);
