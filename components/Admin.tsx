@@ -11,7 +11,7 @@ import {
   adminCreatedShop, approvalStatusOf, approveShop, isShopApproved,
   pendingApplications, rejectShop,
 } from "@/lib/shop-registration";
-import { migrateState, resetState } from "@/lib/store";
+import { migrateState } from "@/lib/store";
 import type { Profile } from "@/lib/supabase";
 import { AdminOrders, formatClock, useNow } from "./Orders";
 import { AdminRiders, Settlement } from "./Rider";
@@ -974,7 +974,6 @@ function AdminSettings({ state, setState, showToast, connected, profile, onSignO
   const [timeoutInput, setTimeoutInput] = useState(String(state.settings.acceptTimeoutMinutes));
   const [commissionInput, setCommissionInput] = useState(
     state.settings.commissionPercent === null ? "" : String(state.settings.commissionPercent));
-  const [confirmReset, setConfirmReset] = useState(false);
   const [pendingImport, setPendingImport] = useState<AppState | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -1092,19 +1091,6 @@ function AdminSettings({ state, setState, showToast, connected, profile, onSignO
         </section>
       )}
 
-      {!connected && (
-        <section className="card-premium rounded-[16px] p-3.5">
-          <h3 className="font-extrabold">နမူနာ အချက်အလက်</h3>
-          <p className="mt-1 text-sm leading-relaxed text-ink/65">
-            အခုအဆင့်မှာ အချက်အလက်တွေက ဒီဖုန်း/စက်ထဲမှာပဲ သိမ်းထားပါတယ်။
-          </p>
-          <button type="button" data-testid="admin-reset" onClick={() => setConfirmReset(true)}
-            className="mt-3 min-h-[50px] w-full rounded-full bg-teal-soft font-bold text-teal ring-1 ring-primary/30 active:scale-[0.99]">
-            နမူနာအတိုင်း ပြန်စရန်
-          </button>
-        </section>
-      )}
-
       {pendingImport && (
         <ConfirmDialog title="Backup ပြန်သွင်းမလား?"
           body={`ဆိုင် ${pendingImport.shops.length} ဆိုင်၊ order ${pendingImport.orders.length} ခု၊ ရပ်ကွက် ${pendingImport.wards.length} ခု ပါတဲ့ backup နဲ့ လက်ရှိအချက်အလက်တွေ အစားထိုးသွားပါမယ်။`}
@@ -1120,20 +1106,6 @@ function AdminSettings({ state, setState, showToast, connected, profile, onSignO
           }} />
       )}
 
-      {confirmReset && (
-        <ConfirmDialog title="နမူနာအတိုင်း ပြန်စမလား?"
-          body="ထည့်ထားတဲ့ ဆိုင်၊ menu၊ ရပ်ကွက်၊ order တွေနဲ့ ခြင်းထဲက ပစ္စည်းတွေ ပျောက်ပြီး နမူနာအချက်အလက် ပြန်ပေါ်လာပါမယ်။"
-          confirmLabel="ပြန်စမယ်" onCancel={() => setConfirmReset(false)}
-          onConfirm={() => {
-            setConfirmReset(false);
-            const fresh = resetState();
-            setState(fresh);
-            setCityName(fresh.cityName);
-            setTimeoutInput(String(fresh.settings.acceptTimeoutMinutes));
-            setCommissionInput("");
-            showToast("နမူနာအတိုင်း ပြန်စပြီးပါပြီ");
-          }} />
-      )}
     </div>
   );
 }
