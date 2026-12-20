@@ -6,7 +6,7 @@ import {
   shopToRow, syncStateDiff, visibleTabs, wardFromRow, wardToRow,
   type Profile,
 } from "../supabase";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 import type { Order } from "../types";
 
 describe("config detection", () => {
