@@ -13,7 +13,7 @@ export function createAuthenticator({ jwks, issuer }) {
       const { payload } = await jwtVerify(
         value.replace(/^Bearer\\s+/i, ""),
         jwks,
-        { issuer, algorithms: ["RS256", "ES256"] },
+        { issuer },
       );
       if (typeof payload.sub !== "string" || !UUID_PATTERN.test(payload.sub)) return null;
       return { id: payload.sub, name: typeof payload.name === "string" ? payload.name : "" };
