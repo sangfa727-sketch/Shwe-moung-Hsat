@@ -8,7 +8,7 @@ import { defaultShopCategories, ensureShopCategories } from "./shop-categories";
  * shops join. Everything here is editable/deletable in-app (Admin + Owner).
  * City is မိုင်းဆတ် (Mong Hsat); app brand is Big Big (formerly ရွှေမိုင်းဆတ်).
  */
-export function seedState(): AppState {
+export function demoSeedState(): AppState {
   const wards = [
     { id: "ward-1", name: "ရပ်ကွက် (၁)", deliveryFee: 1000, deliveryMinutes: 20, isDemo: true },
     { id: "ward-2", name: "ရပ်ကွက် (၂)", deliveryFee: 1500, deliveryMinutes: 30, isDemo: true },
@@ -45,6 +45,31 @@ export function seedState(): AppState {
     currentOwnerId: DEMO_OWNER_ID,
     currentOwnerName: DEMO_OWNER_NAME,
     // Commission rate deliberately unset — model not decided yet.
+    settings: { acceptTimeoutMinutes: 10, commissionPercent: null },
+    settlementMarks: {},
+    customer: { name: "", phone: "", addresses: [], favouriteShopIds: [] },
+    shopCategories: ensureShopCategories(defaultShopCategories(), shops, items),
+  };
+}
+
+/** Production starts empty; demo fixtures are never loaded for real users. */
+export function seedState(): AppState {
+  const wards = [];
+  const shops = [];
+  const items = [];
+  return {
+    schemaVersion: 11,
+    cityName: "မိုင်းဆတ်",
+    wards,
+    shops,
+    items,
+    cart: { shopId: null, lines: [] },
+    selectedWardId: "",
+    orders: [],
+    riders: [],
+    currentRiderId: null,
+    currentOwnerId: "",
+    currentOwnerName: "",
     settings: { acceptTimeoutMinutes: 10, commissionPercent: null },
     settlementMarks: {},
     customer: { name: "", phone: "", addresses: [], favouriteShopIds: [] },
