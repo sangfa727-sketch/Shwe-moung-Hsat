@@ -44,6 +44,22 @@ describe("createAuthenticator", () => {
     await expect(f.authenticate(request(null))).resolves.toBeNull();
   });
 
+  it("accepts Neon Managed Auth EdDSA tokens", async () => {
+    const { publicKey, privateKey } = await generateKeyPair("EdDSA");
+    const authenticate = createAuthenticator({ issuer, jwks: async () => publicKey });
+    const jwt = await new SignJWT({ name: "Neon Customer" })
+      .setProtectedHeader({ alg: "EdDSA" })
+      .setIssuer(issuer)
+      .setSubject(subject)
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    await expect(authenticate(request(jwt))).resolves.toEqual({
+      id: subject,
+      name: "Neon Customer",
+    });
+  });
+
   it("rejects a token signed by an untrusted key", async () => {
     const f = await fixture();
     const { privateKey: attackerKey } = await generateKeyPair("RS256");
