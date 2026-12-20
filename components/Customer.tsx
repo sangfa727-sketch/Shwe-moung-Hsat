@@ -186,9 +186,9 @@ export function AddressManager({ state, setState, showToast }: {
 
 /* --------------------------- Profile view --------------------------- */
 
-export function CustomerProfileView({ state, setState, showToast, connected, onOpenShop, onBrowseOrders }: {
+export function CustomerProfileView({ state, setState, showToast, connected, onSignOut, onOpenShop, onBrowseOrders }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
-  connected: boolean; onOpenShop: (id: string) => void; onBrowseOrders: () => void;
+  connected: boolean; onSignOut?: () => void; onOpenShop: (id: string) => void; onBrowseOrders: () => void;
 }) {
   const customer = ensureCustomer(state.customer);
   const [name, setName] = useState(customer.name);
@@ -277,6 +277,12 @@ export function CustomerProfileView({ state, setState, showToast, connected, onO
       )}
 
       <PrimaryBtn testId="profile-orders" onClick={onBrowseOrders}>မှာထားသော Order များ ကြည့်ရန်</PrimaryBtn>
+      {onSignOut && (
+        <button type="button" data-testid="profile-sign-out" onClick={onSignOut}
+          className="min-h-[46px] w-full rounded-full bg-danger-soft px-5 text-sm font-extrabold text-danger ring-1 ring-danger/25 transition active:scale-[0.98]">
+          အကောင့်ထွက်ရန်
+        </button>
+      )}
     </div>
   );
 }
