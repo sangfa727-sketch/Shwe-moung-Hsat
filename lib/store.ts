@@ -146,7 +146,15 @@ export function migrateState(parsed: AppState): AppState {
     const usedWardIds = new Set(parsed.shops.map((shop) => shop.wardId));
     parsed.wards = parsed.wards.filter((ward) => !ward.isDemo || usedWardIds.has(ward.id));
     if (!usedWardIds.has(parsed.selectedWardId)) parsed.selectedWardId = parsed.wards[0]?.id ?? "";
-    if (parsed.currentOwnerId === DEMO_OWNER_ID) {
+    // Older schema versions assigned every pre-registration shop to the
+    // local demo-owner placeholder. If any non-demo shop still uses it,
+    // preserve that owner scope but relabel it as legacy local ownership.
+    const legacyOwnerShops = parsed.shops.filter((shop) => shop.ownerId === DEMO_OWNER_ID);
+    if (legacyOwnerShops.length > 0) {
+      for (const shop of legacyOwnerShops) shop.ownerName = "ယခင်စက်တွင်းပိုင်ရှင်";
+      parsed.currentOwnerId = DEMO_OWNER_ID;
+      parsed.currentOwnerName = "ယခင်စက်တွင်းပိုင်ရှင်";
+    } else if (parsed.currentOwnerId === DEMO_OWNER_ID) {
       parsed.currentOwnerId = "";
       parsed.currentOwnerName = "";
     }
