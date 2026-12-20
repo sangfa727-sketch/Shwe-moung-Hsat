@@ -5,7 +5,7 @@
 - Branch: `development` (`br-cool-grass-bid0kcxw`)
 - Function slug: `smhapi`
 - Runtime: Node.js 24
-- Deployment: 1, active/completed
+- Initial deployment: 1, failed at runtime load (dependency bundling issue); a bundled redeployment is pending
 - Invocation URL: `https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech/`
 - Source of truth: `backend/neon-function/index.mjs` and `package.json`
 
