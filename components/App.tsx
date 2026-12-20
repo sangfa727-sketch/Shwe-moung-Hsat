@@ -44,7 +44,7 @@ export default function App() {
   const authEnabled = true; // Neon Managed Auth is configured for the development branch.
   const [state, setRawState] = useState<AppState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [authChecked, setAuthChecked] = useState(!connected && !authEnabled);
+  const [authChecked, setAuthChecked] = useState<boolean>(!connected && !authEnabled);
   const [guest, setGuest] = useState(false);
   const [remoteError, setRemoteError] = useState("");
   const profileRef = useRef<Profile | null>(null);
