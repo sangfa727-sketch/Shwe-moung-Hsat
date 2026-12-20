@@ -17,13 +17,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           # Pin every run to the exact PR commit that triggered it; never follow a moving branch ref.
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -40,14 +40,14 @@ jobs:
           cd backend/neon-function/dist
           zip -j ../function.zip index.mjs
       - name: Upload Neon Function deployment bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: neon-function-smhapi
           path: backend/neon-function/function.zip
           if-no-files-found: error
           retention-days: 7
       - name: Upload committed root lockfile
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: root-package-lock
           path: package-lock.json
