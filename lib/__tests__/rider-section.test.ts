@@ -48,7 +48,8 @@ describe("online / offline (Section 3)", () => {
     const state = seedState();
     const old = {
       ...state, schemaVersion: 5,
-      riders: state.riders.map((r) => ({ ...r, isOnline: undefined })),
+      riders: state.riders.map((r) => ({ ...r, isDemo: false, isOnline: undefined })),
+      orders: state.orders.map((o) => ({ ...o, isDemo: false })),
     };
     const migrated = migrateState(old);
     expect(migrated.schemaVersion).toBe(11);
