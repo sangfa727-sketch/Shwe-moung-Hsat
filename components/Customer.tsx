@@ -264,10 +264,13 @@ export function CustomerProfileView({ state, setState, showToast, connected, aut
     const normalizedPhone = phone.trim() ? normalizePhone(phone) : "";
     try {
       if (onSaveProfile) await onSaveProfile({ name: name.trim(), phone: normalizedPhone });
-      setState((s) => (s ? {
-        ...s,
-        customer: { ...ensureCustomer(s.customer), name: name.trim(), phone: normalizedPhone },
-      } : s));
+      // Neon profile data is server-owned; do not copy PII into shared device-local state.
+      if (!authEnabled) {
+        setState((s) => (s ? {
+          ...s,
+          customer: { ...ensureCustomer(s.customer), name: name.trim(), phone: normalizedPhone },
+        } : s));
+      }
       showToast("ကိုယ်ရေး အချက်အလက် သိမ်းပြီးပါပြီ");
     } catch {
       setError("ကိုယ်ရေးအချက်အလက် သိမ်းမရပါ — အင်တာနက်ချိတ်ဆက်မှုကို စစ်ပြီး ပြန်ကြိုးစားပါ");
