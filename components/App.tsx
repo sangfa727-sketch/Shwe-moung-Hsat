@@ -39,7 +39,9 @@ import {
 
 type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider" | "profile";
 
-export default function App() {
+export type AppContext = "customer" | "shop_owner" | "rider";
+
+export default function App({ appContext = "customer" }: { appContext?: AppContext }) {
   const sb = getSupabase();
   const authEnabled = isNeonAuthConfigured();
   // Neon Auth identities must never be reused as Supabase data-layer identities.
@@ -210,7 +212,7 @@ export default function App() {
 
   if (authEnabled && authChecked && !profile && !guest) {
     return (
-      <AuthScreen showToast={showToast}
+      <AuthScreen appContext={appContext} showToast={showToast}
         onDone={(remote: NeonAppProfile) => {
           setNeonProfile(remote);
           setProfile({ id: remote.id, role: remote.role, name: remote.name, phone: remote.phone, shopId: remote.shopId, riderId: remote.riderId });
