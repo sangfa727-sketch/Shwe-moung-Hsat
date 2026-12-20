@@ -24,7 +24,7 @@ import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen } from "./Auth";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
-import { loadNeonProfile, neonAuth, type NeonAppProfile } from "@/lib/neon-auth";
+import { isNeonAuthConfigured, loadNeonProfile, neonAuth, type NeonAppProfile } from "@/lib/neon-auth";
 import {
   fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
@@ -41,7 +41,7 @@ type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider
 export default function App() {
   const sb = getSupabase();
   const connected = isSupabaseConfigured() && sb !== null;
-  const authEnabled = true; // Neon Managed Auth is configured for the development branch.
+  const authEnabled = isNeonAuthConfigured();
   const [state, setRawState] = useState<AppState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(!connected && !authEnabled);
