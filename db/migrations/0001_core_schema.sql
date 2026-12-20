@@ -1,5 +1,6 @@
 -- Shwe Mong Hsat — PostgreSQL core schema (development-first).
 -- Auth identity is owned by Neon Managed Auth; application authorization is not.
+CREATE TABLE IF NOT EXISTS public.schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE IF NOT EXISTS public.profiles (
@@ -234,3 +235,5 @@ CREATE TABLE IF NOT EXISTS public.settlement_marks (
   PRIMARY KEY (settlement_date, entity_kind, entity_id)
 );
 CREATE INDEX IF NOT EXISTS settlement_marks_marked_by_idx ON public.settlement_marks(marked_by);
+
+INSERT INTO public.schema_migrations(version, name) VALUES (1, 'core_schema') ON CONFLICT (version) DO NOTHING;
