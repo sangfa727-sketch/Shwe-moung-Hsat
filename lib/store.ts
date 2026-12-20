@@ -16,7 +16,7 @@ import { ensureShopCategories } from "./shop-categories";
  * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
  */
 const KEY = "shwe-moung-hsat-m1-v1";
-export const CURRENT_SCHEMA_VERSION = 10;
+export const CURRENT_SCHEMA_VERSION = 11;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
 export function migrateState(parsed: AppState): AppState {
@@ -134,6 +134,24 @@ export function migrateState(parsed: AppState): AppState {
     }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
+  // Production cutover (v11): remove only explicitly tagged demo fixtures.
+  // Preserve all untagged/user-created records and shared wards still used
+  // by non-demo shops. Remove demo child records and orphaned demo menu rows.
+  if (version < 11) {
+    const demoShopIds = new Set(parsed.shops.filter((shop) => shop.isDemo).map((shop) => shop.id));
+    parsed.shops = parsed.shops.filter((shop) => !shop.isDemo);
+    parsed.items = parsed.items.filter((item) => !item.isDemo && !demoShopIds.has(item.shopId));
+    parsed.orders = parsed.orders.filter((order) => !order.isDemo);
+    parsed.riders = (Array.isArray(parsed.riders) ? parsed.riders : []).filter((rider) => !rider.isDemo);
+    const usedWardIds = new Set(parsed.shops.map((shop) => shop.wardId));
+    parsed.wards = parsed.wards.filter((ward) => !ward.isDemo || usedWardIds.has(ward.id));
+    if (!usedWardIds.has(parsed.selectedWardId)) parsed.selectedWardId = parsed.wards[0]?.id ?? "";
+    if (parsed.currentOwnerId === DEMO_OWNER_ID) {
+      parsed.currentOwnerId = "";
+      parsed.currentOwnerName = "";
+    }
+    parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
+  }
   // Defensive defaults for partially-shaped stored data.
   if (!Array.isArray(parsed.riders)) parsed.riders = [];
   if (parsed.currentRiderId === undefined) parsed.currentRiderId = null;
@@ -146,8 +164,8 @@ export function migrateState(parsed: AppState): AppState {
   if (!Array.isArray(parsed.customer.favouriteShopIds)) parsed.customer.favouriteShopIds = [];
   if (typeof parsed.customer.name !== "string") parsed.customer.name = "";
   if (typeof parsed.customer.phone !== "string") parsed.customer.phone = "";
-  if (!parsed.currentOwnerId) parsed.currentOwnerId = DEMO_OWNER_ID;
-  if (!parsed.currentOwnerName) parsed.currentOwnerName = DEMO_OWNER_NAME;
+  if (typeof parsed.currentOwnerId !== "string") parsed.currentOwnerId = "";
+  if (typeof parsed.currentOwnerName !== "string") parsed.currentOwnerName = "";
   return parsed;
 }
 
