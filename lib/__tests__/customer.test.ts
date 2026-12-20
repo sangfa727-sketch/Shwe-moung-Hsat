@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 import { addToCart, clearCart, lineKey, updateCartLine } from "../logic";
 import { createOrder, reorderToCart } from "../order-logic";
