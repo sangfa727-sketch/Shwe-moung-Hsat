@@ -219,7 +219,51 @@ No implementation may assume answers to these:
 11. What retention, export, and audit-access rules apply to financial records?
 12. What thresholds require dual approval or out-of-band review?
 
-## 9. Implementation gates
+## 9. Additional integrity clarifications before physical schema design
+
+The first logical model is a baseline, not yet sufficient to generate production DDL. The following gaps must be resolved in the physical design:
+
+### 9.1 Non-COD payment evidence
+
+The current order schema also permits `kbzpay` and `wave`. A COD-only receipt model cannot reconcile all customer payments or determine shop proceeds for those methods.
+
+Before financial activation, choose one of these designs:
+
+- Generalize collection evidence into a typed `payment_receipts` model with payment method (cod, kbzpay, wave), amount, currency, order, actor/provider, evidence/reference, verification state and idempotency; or
+- Keep `cod_receipts` for cash and add separate provider-payment receipt tables with equivalent immutable evidence and journal integration.
+
+For KBZPay/Wave, a client-supplied success flag or reference string is not proof of payment. Define the authoritative verification source (provider callback/API, trusted operator reconciliation, or explicitly labelled manual verification) and idempotent callback handling. Never store OTPs, PINs, passwords, or payment credentials. An order must not be financially marked paid solely because the browser says payment succeeded.
+
+### 9.2 Remove unchecked polymorphic financial references
+
+The proposed `financial_commands.resource_kind/resource_id` and `financial_journals.source_kind/source_id` pairs repeat the same unchecked-polymorphic-ID risk found in `settlement_marks`.
+
+Prefer typed nullable FK columns for each supported resource/source and a CHECK enforcing exactly one valid target for the relevant command/journal type. If a single generic reference is retained for audit display, it must not be the only integrity or authorization relationship. A service-layer existence check alone is not a substitute for referential integrity under concurrent writes.
+
+### 9.3 Remittance allocation and outstanding cash
+
+Multiple remittance rows can point to one receipt. The physical schema must define whether a receipt may be remitted in parts. Until partial remittance is explicitly approved, require one full-amount acknowledged remittance per receipt. If partial remittance is later approved, use an allocation/locking model that guarantees cumulative acknowledged remittances never exceed the receipt amount and makes the remaining holder/balance explicit. A remittance row marked initiated but not acknowledged must not reduce outstanding cash.
+
+### 9.4 Journal posting lifecycle
+
+Separate draft construction from posting:
+
+- Draft journal and draft lines may be edited only by the trusted posting service before posting.
+- Posting validates account/currency compatibility, balanced debit/credit totals, source uniqueness, and all authorization/approval requirements in one transaction.
+- A posted journal and its lines are immutable; only a linked reversal/adjustment journal may correct it.
+- Add explicit journal state and `posted_at`; batch inclusion must reference posted journals only.
+
+A row-level CHECK cannot guarantee a cross-row balance. The final implementation must serialize posting per journal and prevent concurrent line mutation during validation/posting.
+
+### 9.5 Settlement line allocation and beneficiary ownership
+
+A batch line must identify the typed beneficiary/account being settled, not only the source posting. Enforce that the source posting belongs to the same beneficiary/currency as the batch, or use an explicit allocation table with amount and typed destination account. Prevent the same posting amount from being paid twice across active or paid batches; if split settlement is approved, enforce cumulative allocation not greater than the source posting's unsettled balance under row locks.
+
+### 9.6 Account chart and actor separation
+
+Define which account owners are actual entities (shop, rider, platform legal entity) and which are internal clearing/revenue accounts with no user owner. Avoid forcing a fake `owner_user_id` on platform/clearing accounts. Define exact account identity uniqueness, allowed account codes, debit/credit normal balance and who may create/disable accounts. Require distinct initiator/approver/payer/recipient where policy demands it, with server-derived actor IDs and immutable audit.
+
+## 10. Implementation gates
 
 1. Product owner resolves the financial and custody policy decisions.
 2. Review this logical schema against the final assignment/custody schema and existing order lifecycle.
@@ -230,6 +274,6 @@ No implementation may assume answers to these:
 7. Verify CI on the exact commit, security tests, concurrency tests, ledger reconciliation, and browser/E2E workflows.
 8. Merge only after full diff audit, exact-head CI Green, and explicit user approval.
 
-## 10. Explicit non-actions
+## 11. Explicit non-actions
 
 This proposal creates no database objects and changes no application behavior. No SQL, DDL, migration, grant, RLS policy, backfill, data repair, runtime privilege expansion, API activation, financial calculation, settlement, Production change, deployment, or merge was performed.
