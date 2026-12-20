@@ -54,6 +54,18 @@ export async function loadNeonProfile(): Promise<NeonAppProfile> {
   };
 }
 
+export async function saveNeonProfile(input: { name: string; phone: string }): Promise<void> {
+  const token = await apiToken();
+  const response = await fetch(`${NEON_API_URL}/v1/me`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    cache: "no-store",
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Profile မသိမ်းနိုင်ပါ");
+}
+
 export async function submitRoleRequest(input: {
   role: "shop_owner" | "rider";
   name: string;
