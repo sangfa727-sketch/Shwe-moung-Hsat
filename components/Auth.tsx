@@ -5,13 +5,14 @@ import { neonAuth, loadNeonProfile, saveNeonProfile, submitRoleRequest, neonAuth
 import { isValidMyanmarPhone, normalizePhone } from "@/lib/order-logic";
 import { Field, LogoMark, PrimaryBtn, inputCls } from "./ui";
 
-export function AuthScreen({ onDone, onGuest, showToast }: {
+export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
+  appContext: "customer" | "shop_owner" | "rider";
   onDone: (profile: NeonAppProfile) => void;
   onGuest: () => void;
   showToast: (m: string) => void;
 }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
-  const [role, setRole] = useState<"customer" | "shop_owner" | "rider">("customer");
+  const role = appContext;
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [shopName, setShopName] = useState("");
@@ -29,7 +30,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
     try {
       // GitHub Pages uses a project base path; callbackURL must return to the app origin/path.
       const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-      const callbackURL = `${window.location.origin}${basePath}/`;
+      const callbackURL = `${window.location.origin}${basePath}/${appContext}/`;
       const { error: socialError } = await neonAuth.signIn.social({
         provider: "google",
         callbackURL,
@@ -124,6 +125,7 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         <div className="mb-2 flex justify-center"><LogoMark size={52} /></div>
         <h1 className="text-[26px] font-black leading-tight tracking-[0.14em]"><span className="text-ink">BIG</span> <span className="text-primary">BIG</span></h1>
         <p className="mt-1.5 text-sm text-ink/60">မိုင်းဆတ် · အစားအစာ ပို့ဆောင်မှု</p>
+        <p className="mt-1 text-xs font-bold text-primary">{appContext === "customer" ? "Customer App" : appContext === "shop_owner" ? "Shop Owner App" : "Rider App"}</p>
       </div>
 
       <div className="card-premium space-y-3.5 rounded-[18px] p-4" data-testid="auth-card">
@@ -157,13 +159,6 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
 
         {mode === "signup" && (
           <>
-            <Field label="အကောင့်အမျိုးအစား">
-              <select data-testid="auth-role" value={role} disabled={accountCreated} onChange={(e) => setRole(e.target.value as typeof role)} className={inputCls}>
-                <option value="customer">Customer — စားသုံးသူ</option>
-                <option value="shop_owner">Shop Owner — ဆိုင်ရှင်</option>
-                <option value="rider">Rider — ပို့ဆောင်သူ</option>
-              </select>
-            </Field>
             <Field label="နာမည်">
               <input data-testid="auth-name" value={name} disabled={accountCreated} onChange={(e) => setName(e.target.value)}
                 className={inputCls} placeholder="နာမည် ထည့်ပါ" autoComplete="name" maxLength={120} />
