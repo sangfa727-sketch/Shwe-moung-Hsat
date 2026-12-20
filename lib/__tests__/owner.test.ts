@@ -10,7 +10,7 @@ import {
   salesByDay, topItems,
 } from "../owner-logic";
 import { migrateState } from "../store";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 
 const shop: Shop = {
   id: "s1", name: "ဆိုင်", wardId: "w1", category: "မြန်မာစာ",
