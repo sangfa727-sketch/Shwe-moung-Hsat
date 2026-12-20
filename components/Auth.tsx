@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
 import type { Profile } from "@/lib/supabase";
-import { neonAuth, loadNeonProfile, submitRoleRequest, neonAuthErrorMessage, type NeonAppProfile } from "@/lib/neon-auth";
+import { neonAuth, loadNeonProfile, saveNeonProfile, submitRoleRequest, neonAuthErrorMessage, type NeonAppProfile } from "@/lib/neon-auth";
 import { Field, LogoMark, PrimaryBtn, inputCls } from "./ui";
 
 export function AuthScreen({ onDone, onGuest, showToast }: {
@@ -40,6 +40,8 @@ export function AuthScreen({ onDone, onGuest, showToast }: {
         });
         if (signUpError) throw signUpError;
         // Create the least-privileged customer profile before submitting any elevated-role request.
+        await loadNeonProfile(); // Bootstrap the server-owned profile before updating contact details.
+        await saveNeonProfile({ name: name.trim(), phone: phone.trim() });
         const profile = await loadNeonProfile();
         if (role !== "customer") {
           await submitRoleRequest({
