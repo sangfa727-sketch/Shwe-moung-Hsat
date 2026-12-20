@@ -5,20 +5,22 @@
 - Branch: `development` (`br-cool-grass-bid0kcxw`)
 - Function slug: `smhapi`
 - Runtime: Node.js 24
-- Latest deployment: ID `2`, status `completed`; CI builds a self-contained Node 24 bundle and deploys it to this development branch after tests pass
+- CI builds a self-contained Node 24 bundle and deploys it only to this development branch after tests pass; the active deployment is tracked in Neon
 - Invocation URL: `https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech/`
-- Source of truth: `backend/neon-function/index.mjs` and `package.json`
+- Source of truth: `backend/neon-function/index.mjs`, `backend/neon-function/http-utils.mjs`, and `package.json`
 
 ## Implemented endpoints
 - `GET /health`: public liveness/readiness check; executes `SELECT 1` against the branch DB and returns no DB metadata or credentials.
-- `GET /v1/me`: requires a Bearer token; verifies Managed Neon Auth JWT using injected `NEON_AUTH_JWKS_URL` and issuer `new URL(NEON_AUTH_BASE_URL).origin`; bootstraps the caller as `customer` if no role exists and returns the caller's profile, assigned roles, and latest role request.
+- `GET /v1/me`: requires a Bearer token; verifies Managed Neon Auth JWT using injected `NEON_AUTH_JWKS_URL` and the full `NEON_AUTH_BASE_URL` issuer, including its path; bootstraps the caller as `customer` if no role exists and returns the caller's profile, assigned roles, and latest role request.
 - `PATCH /v1/me`: requires a Bearer token; validates and updates the authenticated caller's display name and phone. The user ID is always derived from the verified token.
-- `POST /v1/role-requests`: requires a Bearer token; accepts only `shop_owner` or `rider`, validates registration fields, and creates/updates one pending request per user. It never grants the requested role.
+- `POST /v1/role-requests`: requires a Bearer token; accepts only `shop_owner` or `rider`, validates registration fields, and creates/updates one pending request per user. The profile, least-privilege customer role and pending request are written in one database transaction; failures roll back. It never grants the requested role.
 - Public registration cannot request or receive `admin`; elevated roles must be assigned through a separate trusted admin workflow.
 - Other routes return JSON 404.
 - CORS allows only the configured GitHub Pages origin and local development origins. Unknown browser origins are rejected.
+- Request JSON is streamed with byte limits (4 KB for profile updates; 16 KB for role requests), rejecting oversized bodies before buffering them in full.
 - Responses use `Cache-Control: no-store`, request IDs, generic error bodies, and no token/PII logging.
 - PostgreSQL uses the injected pooled `DATABASE_URL`, with a small per-isolate pool.
+- Development Function connects as `smh_api_runtime`, a non-admin login role with no `CREATEROLE`, `CREATEDB`, `REPLICATION`, or `BYPASSRLS` privileges. Its table grants are restricted to `profiles`, `user_roles`, and `role_requests`; it cannot access operational shop/order tables. `user_roles` is read/insert only.
 
 ## Security boundary
 - The Function URL is public. Authentication is verified inside the Function; CORS is not treated as authentication.
@@ -30,9 +32,9 @@
 
 ## Not yet verified / next gates
 - A bundled redeployment is now automated in GitHub Actions after typecheck, unit tests, and Pages build. The workflow is scoped to the `development` branch and uses the repository secret `NEON_API_KEY`.
-- External HTTP invocation has not yet been verified. After deployment, test live `/health`, invalid-token and valid-token responses.
+- CI performs live post-deployment smoke tests for database-backed `/health`, missing/invalid JWT rejection, and disallowed CORS origins. A real user-token success path and profile/role-request database integration still require a test account.
 - Add automated integration tests for JWT expiry/issuer/signature, unauthenticated access, profile bootstrap, and two-user isolation.
-- Add role/resource authorization guards before business endpoints.
+- Development application tables do not yet have RLS policies; no business data endpoints are exposed. Add tenant-aware RLS and API role/resource authorization guards before enabling business endpoints.
 - Add transactional checkout and order-state transition services only after authorization tests.
 - Configure production SMTP before production account verification; shared development mail is not a production mail plan.
 - Add explicit edge rate limiting and operational monitoring before public launch.
