@@ -186,7 +186,7 @@ export function AddressManager({ state, setState, showToast }: {
 
 /* --------------------------- Profile view --------------------------- */
 
-export function CustomerProfileView({ state, setState, showToast, connected, authEnabled, serverProfile, onSaveProfile, onSignOut, onOpenShop, onBrowseOrders }: {
+export function CustomerProfileView({ state, setState, showToast, connected, authEnabled, serverProfile, onSaveProfile, onSubmitRoleRequest, onSignOut, onOpenShop, onBrowseOrders }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   connected: boolean; authEnabled: boolean;
   serverProfile?: {
