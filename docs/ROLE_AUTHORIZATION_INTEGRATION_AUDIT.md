@@ -2,7 +2,7 @@
 
 Date: 2026-12-21
 Branch reviewed: `feat/neon-backend-foundation`
-Reviewed head: `b9b298c0da6c03324287156d73189a97d8d11c7c`
+Reviewed head: `b58ce75ad7d42a580e512ed2fd7823c6e7366d61`
 Scope: read-only review of Auth UI, Neon profile mapping, App routing, API routes, role schema, and tenant-security design. No database changes were made.
 
 ## Executive result
@@ -11,12 +11,15 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 
 ## Verified findings
 
+- CI run #182 (`50768776525`) passed for reviewed head `b58ce75ad7d42a580e512ed2fd7823c6e7366d61`: dependency audits, Node 24 Function bundle, TypeScript, unit tests, and GitHub Pages build. A later commit requires a new exact-head CI result.
+
 ### P0 — Authenticated users are not routed to role-specific app shells
 
-- `lib/app-shells.ts` defines four shells and six logical roles.
-- `components/App.tsx` does not import or call `shellForRole`, `canEnterShell`, or `availableShells`.
-- In Neon mode, the current tab policy explicitly leaves only `home` and `cart` enabled for every authenticated role; `orders`, `owner`, `admin`, and `rider` are disabled.
-- Therefore Customer, Shop Owner, Rider, and any future Staff/Admin account all land in the same customer-facing home/cart experience. The four shells do not yet exist as routed application experiences.
+- `lib/app-shells.ts` defines four shells, six logical roles, `availableShells()`, and `canEnterShell()`; unit tests verify mapping and de-duplication for multi-role inputs.
+- `components/App.tsx` does not integrate these helpers into authenticated routing or provide a shell chooser.
+- In Neon mode, only `home` and `cart` are enabled for every authenticated role; `orders`, `owner`, `admin`, and `rider` are disabled.
+- `handleNeonProfile()` compares the single primary `remote.role` with route `appContext`; it does not check the complete `remote.roles` set. A multi-role account therefore cannot reliably select another permitted shell, and a route mismatch may sign out an account despite another assigned role authorizing that shell.
+- This is a frontend integration gap, not an API authorization bypass. The backend must independently authorize every protected operation.
 
 ### P1 — Session lifecycle observer is implemented; browser verification remains open
 
@@ -27,9 +30,9 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 ### P0 — Six logical roles are not supported by the persisted/API role model
 
 - `db/migrations/0001_core_schema.sql` constrains `user_roles.role` to `customer`, `shop_owner`, `rider`, and `admin`.
-- `lib/neon-auth.ts` defines `AppRole` with those same four values and filters API role data to those values only.
-- `lib/app-shells.ts` now has `parsePersistedRoles()`, which rejects unknown/malformed roles and missing Customer base role rather than silently downgrading them. The current API/schema still supports only four persisted roles; `shop_staff` and `super_admin` cannot be activated yet.
-- The profile role selection prioritizes Admin, then Shop Owner, then Rider, and otherwise defaults to Customer. There is no explicit unsupported-role/error state.
+- `lib/neon-auth.ts` exposes both `roles` and a single compatibility `role`; `parsePersistedRoles()` validates the full role array and rejects unknown/malformed roles or a missing Customer base role.
+- The current schema/API supports only four persisted roles: `customer`, `shop_owner`, `rider`, and `admin`; `shop_staff` and `super_admin` cannot be activated. The profile mapper selects one primary role (Admin, then Shop Owner, then Rider, otherwise Customer), so callers that inspect only `role` discard multi-role context.
+- The role array is available at the profile boundary, but neither a shell chooser nor complete multi-role route authorization is wired into `App.tsx`.
 - Do not widen the SQL constraint alone: role provisioning, membership scope, permissions, RLS, and API enforcement must be introduced together in a reviewed migration.
 
 ### P0 — Role approval is not implemented end-to-end
