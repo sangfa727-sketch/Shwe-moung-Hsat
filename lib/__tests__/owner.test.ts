@@ -5,7 +5,7 @@ import { createOrder } from "../order-logic";
 import {
   acceptSecondsLeft, acceptWithPrep, addCategory, buildOptions,
   bulkSetAvailable, deleteCategory, duplicateItem, filterMenuItems,
-  findOwnerOrder, formatCountdown, groupOwnerOrders, listCategories, moveCategory,
+  deleteShopMenuItem, findOwnerOrder, formatCountdown, groupOwnerOrders, listCategories, moveCategory,
   orderSummaryText, ownerSettlement, ownerTodaySummary, renameCategory,
   salesByDay, topItems,
 } from "../owner-logic";
@@ -252,6 +252,12 @@ describe("owner order groups + today summary", () => {
     expect(groups.map((g) => [g.group, g.orders.length])).toEqual([
       ["new", 1], ["kitchen", 2], ["ready", 2], ["delivering", 1], ["done", 1],
     ]);
+  });
+  it("deletes a menu item only when it belongs to the active shop", () => {
+    const ownItem = { ...item, id: "shared-id", shopId: "s1" };
+    const otherItem = { ...item, id: "other-id", shopId: "s2" };
+    expect(deleteShopMenuItem([ownItem, otherItem], "s1", "shared-id")).toEqual([otherItem]);
+    expect(deleteShopMenuItem([ownItem, otherItem], "s1", "other-id")).toEqual([ownItem, otherItem]);
   });
   it("resolves reject targets only from the active shop", () => {
     const own = order({ id: "same-id", shopId: "s1" });
