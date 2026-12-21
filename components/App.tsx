@@ -834,12 +834,27 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
     if (result.ok) {
       setState((s) => (s ? { ...s, cart: result.cart } : s));
       showToast(`${item.name} ကို ခြင်းထဲ ထည့်ပြီးပါပြီ`);
-    } else if (result.reason === "other-shop") {
-      setPendingOtherShop({ item, qty, option, note });
-    } else if (result.reason === "sold-out") {
-      showToast("ဒီအစားအစာ ကုန်နေပါတယ်");
     } else {
-      showToast("ဆိုင် ပိတ်ထားပါတယ်");
+      switch (result.reason) {
+        case "other-shop":
+          setPendingOtherShop({ item, qty, option, note });
+          break;
+        case "sold-out":
+          showToast("ဒီအစားအစာ ကုန်နေပါတယ်");
+          break;
+        case "shop-closed":
+          showToast("ဆိုင် ပိတ်ထားပါတယ်");
+          break;
+        case "invalid-item":
+          showToast("အစားအစာအချက်အလက် မမှန်ကန်ပါ — ဆိုင်ကို အသိပေးပါ");
+          break;
+        case "invalid-quantity":
+          showToast("အရေအတွက် မမှန်ကန်ပါ — ပြန်ရွေးချယ်ပါ");
+          break;
+        case "invalid-option":
+          showToast("ရွေးချယ်ထားသော Option မမှန်ကန်ပါ — ပြန်ရွေးချယ်ပါ");
+          break;
+      }
     }
   }
 
@@ -1003,6 +1018,27 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
             if (result.ok) {
               setState((s) => (s ? { ...s, cart: result.cart } : s));
               showToast(`${item.name} ကို ခြင်းထဲ ထည့်ပြီးပါပြီ`);
+            } else {
+              switch (result.reason) {
+                case "other-shop":
+                  showToast("ခြင်းထဲမှာ တခြားဆိုင်က ပစ္စည်း ရှိနေပါတယ်");
+                  break;
+                case "sold-out":
+                  showToast("ဒီအစားအစာ ကုန်သွားပါပြီ");
+                  break;
+                case "shop-closed":
+                  showToast("ဆိုင် ပိတ်သွားပါပြီ");
+                  break;
+                case "invalid-item":
+                  showToast("အစားအစာအချက်အလက် မမှန်ကန်ပါ — ဆိုင်ကို အသိပေးပါ");
+                  break;
+                case "invalid-quantity":
+                  showToast("အရေအတွက် မမှန်ကန်ပါ — ပြန်ရွေးချယ်ပါ");
+                  break;
+                case "invalid-option":
+                  showToast("ရွေးချယ်ထားသော Option မမှန်ကန်ပါ — ပြန်ရွေးချယ်ပါ");
+                  break;
+              }
             }
           }}
         />
