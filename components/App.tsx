@@ -15,7 +15,7 @@ import { acceptWithPrep } from "@/lib/owner-logic";
 import { loadState, saveState } from "@/lib/store";
 import { seedState } from "@/lib/seed";
 import {
-  applyAutoCancel, isActiveOrder, isUnassignedReady, reorderToCart, replaceOrder, transitionOrder,
+  applyAutoCancel, AUTO_CANCEL_REASON, isActiveOrder, isUnassignedReady, reorderToCart, replaceOrder, transitionOrder,
   type OrderAction,
 } from "@/lib/order-logic";
 import { riderActiveDeliveries } from "@/lib/rider-logic";
@@ -204,15 +204,38 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
+  // Notify only after an auto-cancel has been committed to React state.
+  // The ref tracks status transitions so initial/historical cancelled orders
+  // do not generate a misleading notification.
+  const previousOrderStatuses = useRef<Map<string, { status: string; endReason?: string }> | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    const previous = previousOrderStatuses.current;
+    const current = new Map(state.orders.map((order) => [
+      order.id, { status: order.status, endReason: order.endReason },
+    ]));
+    if (previous) {
+      const newlyTimedOut = state.orders.find((order) =>
+        previous.get(order.id)?.status === "pending"
+        && order.status === "cancelled"
+        && order.endReason === AUTO_CANCEL_REASON
+      );
+      if (newlyTimedOut) {
+        showToast(`Order ${newlyTimedOut.code} ကို ဆိုင်လက်မခံလို့ ပယ်လိုက်ပါပြီ`);
+      }
+    }
+    previousOrderStatuses.current = current;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.orders]);
+
   // Auto-cancel pending orders the shop did not accept in time.
+  // Keep the state updater pure; notification is handled after commit above.
   useEffect(() => {
     const tick = () => {
       setState((st) => {
         if (!st) return st;
         const { orders, timedOut } = applyAutoCancel(st.orders);
-        if (timedOut.length === 0) return st;
-        showToast(`Order ${timedOut[0].code} ကို ဆိုင်လက်မခံလို့ ပယ်လိုက်ပါပြီ`);
-        return { ...st, orders };
+        return timedOut.length === 0 ? st : { ...st, orders };
       });
     };
     tick();
