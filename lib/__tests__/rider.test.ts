@@ -247,7 +247,7 @@ describe("settlement", () => {
 });
 
 describe("M3 migration", () => {
-  it("removes demo fixtures added by legacy migrations and preserves real orders", () => {
+  it("preserves legacy demo fixtures and real orders during migration", () => {
     const seed = seedState();
     const m2 = {
       ...seed,
@@ -262,11 +262,12 @@ describe("M3 migration", () => {
     expect(migrated.schemaVersion).toBe(11);
     expect(migrated.settings.acceptTimeoutMinutes).toBe(15); // preserved
     expect(migrated.settings.commissionPercent).toBeNull();
-    expect(migrated.riders).toHaveLength(0);
+    expect(migrated.riders).toHaveLength(seed.riders.length);
+    expect(migrated.riders.some((r) => r.isDemo)).toBe(true);
     expect(migrated.orders.some((o) => o.isDemo)).toBe(false);
     expect(migrated.orders.some((o) => o.status === "pending")).toBe(true); // old order kept
 
-    // Second migration does not re-add deleted demo data.
+    // Re-running migration is idempotent and does not recreate records removed by the user.
     const afterDelete = { ...migrated, riders: [], orders: [] };
     const again = migrateState(afterDelete);
     expect(again.riders).toHaveLength(0);
