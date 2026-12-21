@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoSeedState, seedState } from "../seed";
-import { migrateState, saveStateIfUnchanged, STATE_STORAGE_KEY } from "../store";
+import { isValidStoredStateShape, migrateState, saveStateIfUnchanged, STATE_STORAGE_KEY } from "../store";
 
 describe("production cutover migration", () => {
   it("preserves edited legacy records even when their demo marker remains", async () => {
@@ -37,6 +37,28 @@ describe("production cutover migration", () => {
 });
 
  
+describe("persisted state shape validation", () => {
+  it("accepts a complete current state", () => {
+    expect(isValidStoredStateShape(seedState())).toBe(true);
+  });
+
+  it("rejects missing cart data or a non-array cart lines field", () => {
+    const state = seedState();
+    const { cart: _cart, ...withoutCart } = state;
+    expect(isValidStoredStateShape(withoutCart)).toBe(false);
+    expect(isValidStoredStateShape({
+      ...state,
+      cart: { ...state.cart, lines: {} },
+    })).toBe(false);
+  });
+
+  it("rejects a current-version record with missing orders but preserves v1 migration compatibility", () => {
+    const state = seedState();
+    expect(isValidStoredStateShape({ ...state, orders: undefined })).toBe(false);
+    expect(isValidStoredStateShape({ ...state, schemaVersion: 1, orders: undefined })).toBe(true);
+  });
+});
+
 describe("multi-tab localStorage compare-and-set", () => {
   const testLocks = { request: async (_name: string, callback: (lock: Lock | null) => Promise<unknown>) => callback(null) } as unknown as Pick<LockManager, "request">;
 
