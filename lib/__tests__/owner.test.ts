@@ -281,6 +281,9 @@ describe("owner order groups + today summary", () => {
     expect(upsertOwnerShop([other], collision, "owner-a")).toEqual([other, collision]);
     expect(upsertOwnerShop([own, other], { ...other, name: "မမှန်" }, "owner-a")).toEqual([own, other]);
     expect(upsertOwnerShop([own], { ...own, ownerId: "owner-b" }, "owner-a")).toEqual([own]);
+    const linkedLegacy = { ...shop, ownerId: undefined };
+    expect(upsertOwnerShop([linkedLegacy], linkedLegacy, "owner-a", ["s1"]))
+      .toEqual([{ ...linkedLegacy, ownerId: "owner-a" }]);
   });
   it("resolves reject targets only from the active shop", () => {
     const own = order({ id: "same-id", shopId: "s1" });
