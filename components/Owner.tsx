@@ -330,7 +330,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   useEffect(() => {
     if (!pendingMenuSave || handledMenuSaveRef.current === pendingMenuSave.token) return;
     const committed = state.items.find((candidate) =>
-      candidate.id === pendingMenuSave.expected.id && candidate.shopId === shop.id);
+      candidate.id === pendingMenuSave.expected.id && candidate.shopId === pendingMenuSave.expected.shopId);
     if (committed && JSON.stringify(committed) === JSON.stringify(pendingMenuSave.expected)) {
       handledMenuSaveRef.current = pendingMenuSave.token;
       setEditingItem(null);
