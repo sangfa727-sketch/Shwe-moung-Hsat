@@ -81,7 +81,17 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
   const ward = shop ? state.wards.find((w) => w.id === shop.wardId) : undefined;
 
   function saveShop(next: Shop, msg: string) {
-    setState((st) => (st ? { ...st, shops: upsertOwnerShop(st.shops, next, myOwnerId, visibleShops.map((s) => s.id)) } : st));
+    const allowedShopIds = visibleShops.map((s) => s.id);
+    const validatedShops = upsertOwnerShop(state.shops, next, myOwnerId, allowedShopIds);
+    if (validatedShops === state.shops) {
+      showToast("ဆိုင်အချက်အလက် သိမ်းမရပါ — ပိုင်ဆိုင်မှုနှင့် ဆိုင်အချက်အလက်ကို ပြန်စစ်ပါ");
+      return;
+    }
+    setState((st) => {
+      if (!st) return st;
+      const shops = upsertOwnerShop(st.shops, next, myOwnerId, allowedShopIds);
+      return shops === st.shops ? st : { ...st, shops };
+    });
     showToast(msg);
   }
 
