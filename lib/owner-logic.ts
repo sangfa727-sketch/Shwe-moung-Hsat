@@ -237,6 +237,23 @@ export function patchShopMenuItem(
   return next;
 }
 
+
+/** Replace an edited menu item only if its source snapshot is still current. */
+export function replaceShopMenuItemIfUnchanged(
+  items: MenuItem[],
+  shopId: string,
+  expectedItem: MenuItem,
+  nextItem: MenuItem,
+): MenuItem[] {
+  if (!shopId || expectedItem.shopId !== shopId || nextItem.shopId !== shopId
+    || !expectedItem.id || nextItem.id !== expectedItem.id) return items;
+  const index = items.findIndex((item) => item.id === expectedItem.id && item.shopId === shopId);
+  if (index < 0 || JSON.stringify(items[index]) !== JSON.stringify(expectedItem)) return items;
+  const next = items.slice();
+  next[index] = nextItem;
+  return next;
+}
+
 /** Delete only the matching shop's record, preserving other tenants even on ID collision. */
 export function deleteShopMenuItem(items: MenuItem[], shopId: string, itemId: string): MenuItem[] {
   if (!shopId || !itemId) return items;
