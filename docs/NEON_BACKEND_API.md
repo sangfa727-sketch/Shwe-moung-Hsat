@@ -5,8 +5,9 @@
 - Branch: `development` (`br-cool-grass-bid0kcxw`)
 - Function slug: `smhapi`
 - Runtime: Node.js 24
-- The current deployment workflow is triggered by `push` to `main`, checks out `main`, bundles the Function, and deploys to the Neon Development branch. It does **not** currently depend on the PR CI workflow or require a successful CI run as an explicit deployment gate.
-- The PR CI workflow runs on `pull_request` to `main`; its artifact is not automatically deployed while the PR remains unmerged.
+- The Development deployment workflow is triggered by completion of the `CI` workflow on `main`. It proceeds only when the completed run was caused by a `push` event and its conclusion is `success`; it checks out the exact `workflow_run.head_sha` and deploys that commit to the Neon Development branch.
+- Pull-request CI runs do not deploy because the deployment job requires `workflow_run.event == 'push'`. The PR CI artifact is not automatically deployed while this PR remains unmerged.
+- This gate is committed in the PR branch but has not yet been exercised on `main`; verify its first trusted-main run and post-deployment smoke tests after an explicitly approved merge.
 - Invocation URL: `https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech/`
 - Source of truth: `backend/neon-function/index.mjs`, `backend/neon-function/auth-utils.mjs`, `backend/neon-function/http-utils.mjs`, and `backend/neon-function/package.json`.
 
@@ -36,7 +37,7 @@
 - The PR CI workflow builds and uploads a Node 24 Function bundle, then runs typecheck, unit tests and the GitHub Pages build. This CI is separate from the current `push: main` deployment workflow.
 - CI's live post-deployment smoke tests are not part of the PR CI workflow; the separate deployment workflow runs health, unauthenticated/malformed JWT, and disallowed-CORS checks after deployment.
 - A real user-token success path and profile/role-request database integration still require a test account and end-to-end verification.
-- Deterministic JWT unit tests cover matching issuer/audience, missing Bearer token, wrong/missing audience, untrusted signature, wrong issuer, expired token, non-UUID subject, and unsupported signing algorithm. The latest previously verified CI run was #159 on `6ae22adb2b38f859bbc8783289816d66f8c1cc4f`; any new commit requires a fresh exact-head CI result.
+- Deterministic JWT unit tests cover matching issuer/audience, missing Bearer token, wrong/missing audience, untrusted signature, wrong issuer, expired token, non-UUID subject, and unsupported signing algorithm. The latest verified exact-head CI run is #177 (`50752219852`) on commit `6d43a1687b843556b8d40542d72b9e28d9ae6329`; any subsequent commit requires a fresh exact-head CI result.
 - Runtime role provisioning and `ensure_customer_role(uuid)` are documented as manual Development preflight steps, not reproduced by the committed migrations. A clean database initialized from migrations alone is therefore not yet API-runnable.
 - Development application tables do not yet have RLS policies; no business data endpoints are exposed. Add tenant-aware RLS and API role/resource authorization guards before enabling business endpoints.
 - Add transactional checkout and order-state transition services only after authorization tests.
