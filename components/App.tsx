@@ -11,11 +11,11 @@ import {
   sortShops, type ShopSort,
 } from "@/lib/customer-logic";
 import { CustomerProfileView, FavouriteButton, toggleFavouriteInState } from "./Customer";
-import { acceptWithPrep } from "@/lib/owner-logic";
+import { applyOrderActionToOrders } from "@/lib/order-action-logic";
 import { loadState, saveState } from "@/lib/store";
 import { seedState } from "@/lib/seed";
 import {
-  applyAutoCancel, AUTO_CANCEL_REASON, isActiveOrder, isUnassignedReady, reorderToCart, replaceOrder, transitionOrder,
+  applyAutoCancel, AUTO_CANCEL_REASON, isActiveOrder, isUnassignedReady, reorderToCart,
   type OrderAction,
 } from "@/lib/order-logic";
 import { riderActiveDeliveries } from "@/lib/rider-logic";
@@ -130,6 +130,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const [view, setView] = useState<View>("home");
   const [pendingOrderAction, setPendingOrderAction] = useState<{
     orderId: string; action: OrderAction; reason?: string; prepExtraMinutes?: number;
+    phase: "queued" | "committing"; baselineHistoryLength?: number; expectedHistoryStatus?: string;
   } | null>(null);
   const [shopDetailId, setShopDetailId] = useState<string | null>(null);
   const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
@@ -234,9 +235,10 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   // Keep the state updater pure; notification is handled after commit above.
   useEffect(() => {
     const tick = () => {
+      const now = Date.now();
       setState((st) => {
         if (!st) return st;
-        const { orders, timedOut } = applyAutoCancel(st.orders);
+        const { orders, timedOut } = applyAutoCancel(st.orders, now);
         return timedOut.length === 0 ? st : { ...st, orders };
       });
     };
@@ -315,35 +317,53 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
 
   function handleOrderAction(order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) {
-    // Resolve by ID after React commits the latest state; the passed order is only
-    // a UI identity, never the transition source of truth.
-    setPendingOrderAction({ orderId: order.id, action, reason, prepExtraMinutes });
+    // The order object supplies identity only. Apply transitions to latest state.
+    setPendingOrderAction({ orderId: order.id, action, reason, prepExtraMinutes, phase: "queued" });
   }
 
   useEffect(() => {
     if (!pendingOrderAction || !state) return;
     const request = pendingOrderAction;
+
+    if (request.phase === "queued") {
+      const current = state.orders.find((candidate) => candidate.id === request.orderId);
+      const baselineHistoryLength = current?.history.length ?? -1;
+      const expectedHistoryStatus = request.action === "accept" ? "accepted"
+        : request.action === "reject" ? "rejected"
+        : request.action === "preparing" ? "preparing"
+        : request.action === "ready" ? "ready"
+        : "cancelled";
+      // Capture time outside the updater; React may invoke a pure updater more than once.
+      const now = Date.now();
+      setPendingOrderAction({ ...request, phase: "committing", baselineHistoryLength, expectedHistoryStatus });
+      setState((latest) => {
+        if (!latest) return latest;
+        const applied = applyOrderActionToOrders(latest.orders, request, now);
+        return applied.result.ok ? { ...latest, orders: applied.orders } : latest;
+      });
+      return;
+    }
+
     const current = state.orders.find((candidate) => candidate.id === request.orderId);
-    if (!current) {
-      showToast("Order ကို နောက်ဆုံးစာရင်းထဲမှာ မတွေ့တော့ပါ — ပြန်လည်စစ်ဆေးပါ");
+    const committed = Boolean(current && (request.baselineHistoryLength ?? -1) >= 0
+      && current.history.slice(request.baselineHistoryLength)
+        .some((event) => event.status === request.expectedHistoryStatus));
+
+    if (!committed) {
+      showToast(current
+        ? "Order အခြေအနေ သို့မဟုတ် လက်ခံချိန် ပြောင်းလဲသွားပါပြီ — လုပ်ဆောင်ချက် မပြုလုပ်နိုင်ပါ"
+        : "Order ကို နောက်ဆုံးစာရင်းထဲမှာ မတွေ့တော့ပါ — ပြန်လည်စစ်ဆေးပါ");
       setPendingOrderAction(null);
       return;
     }
-    const result = request.action === "accept"
-      ? acceptWithPrep(current, request.prepExtraMinutes ?? 0)
-      : transitionOrder(current, request.action, Date.now(), request.reason);
-    if (!result.ok) {
-      showToast("Order အခြေအနေ ပြောင်းလဲသွားပါပြီ — နောက်ဆုံးအခြေအနေကို ပြန်စစ်ပြီးမှ လုပ်ဆောင်ပါ");
-      setPendingOrderAction(null);
-      return;
-    }
-    setState({ ...state, orders: replaceOrder(state.orders, result.order) });
+
+    const code = current!.code;
     showToast(
-      request.action === "accept" ? `Order ${current.code} ကို လက်ခံပြီးပါပြီ${request.prepExtraMinutes ? ` (ပြင်ဆင် +${request.prepExtraMinutes} မိနစ်)` : ""}`
-      : request.action === "reject" ? `Order ${current.code} ကို ငြင်းပြီးပါပြီ`
+      request.action === "accept" ? "Order " + code + " ကို လက်ခံပြီးပါပြီ" + (request.prepExtraMinutes ? " (ပြင်ဆင် +" + request.prepExtraMinutes + " မိနစ်)" : "")
+      : request.action === "reject" ? "Order " + code + " ကို ငြင်းပြီးပါပြီ"
       : request.action === "preparing" ? "ပြင်ဆင်နေပြီလို့ မှတ်ပြီးပါပြီ"
       : request.action === "ready" ? "အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ"
-      : `Order ${current.code} ကို ပယ်ပြီးပါပြီ`,
+      : "Order " + code + " ကို ပယ်ပြီးပါပြီ",
     );
     setPendingOrderAction(null);
   }, [pendingOrderAction, state]);
