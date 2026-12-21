@@ -2,7 +2,7 @@
 
 Date: 2026-12-21
 Branch reviewed: `feat/neon-backend-foundation`
-Reviewed head: `a4ec83cf173c959b69246ebed3adbeb8b92c4c9a`
+Reviewed head: `b9b298c0da6c03324287156d73189a97d8d11c7c`
 Scope: read-only review of Auth UI, Neon profile mapping, App routing, API routes, role schema, and tenant-security design. No database changes were made.
 
 ## Executive result
@@ -18,11 +18,11 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 - In Neon mode, the current tab policy explicitly leaves only `home` and `cart` enabled for every authenticated role; `orders`, `owner`, `admin`, and `rider` are disabled.
 - Therefore Customer, Shop Owner, Rider, and any future Staff/Admin account all land in the same customer-facing home/cart experience. The four shells do not yet exist as routed application experiences.
 
-### P1 — Neon client session lifecycle is not continuously observed
+### P1 — Session lifecycle observer is implemented; browser verification remains open
 
-- `components/App.tsx` calls `neonAuth.getSession()` once during the Neon-mode effect and hydrates `/v1/me`.
-- The Neon path does not register an auth-state listener, unlike the legacy Supabase path. A session change after initial hydration (for example, sign-out in another tab or session invalidation) may leave stale client profile/shell state until a reload or another explicit flow updates it.
-- This is a client lifecycle correctness issue, not evidence of a server authorization bypass: API routes still require a verified bearer token. Add a supported Neon Auth session-change subscription and clear profile state on sign-out before enabling role-specific protected navigation.
+- `NeonSessionBridge` uses the Better Auth React adapter's `useSession()` hook and requests a fresh server-owned `/v1/me` profile whenever the observed session changes.
+- Missing sessions clear the local Neon profile; stale asynchronous profile reads are canceled when the bridge effect is cleaned up.
+- This is stronger than a one-time `getSession()` read, but cross-tab sign-out, token refresh, callback races, and session invalidation still require real browser E2E. It is not a substitute for API authorization.
 
 ### P0 — Six logical roles are not supported by the persisted/API role model
 
@@ -72,18 +72,25 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 7. **Security tests:** customer-to-customer IDOR, Shop A vs Shop B isolation, permission-denied direct API calls, immediate revocation, forged/client-supplied IDs, multi-shop permissions, and positive workflow tests.
 8. **End-to-end verification:** real Neon Auth user token, browser login/register/reload, approval, role activation, shell routing, API/RLS tests, full CI, and manual UX review.
 
-### P1 — Deployment workflow is not gated by PR CI
+### P1 — Trusted-main Development deployment gate is implemented but not live-tested
 
-- `.github/workflows/ci.yml` runs on `pull_request` and uploads a Function bundle.
-- `.github/workflows/deploy-neon-development.yml` runs independently on `push` to `main`, checks out `main`, and deploys to the Development branch.
-- There is no explicit successful-CI dependency between these workflows. The PR artifact is not automatically deployed before merge, and the current live Function remains deployment #43 until a separately verified deployment occurs.
-- Do not change the trigger or deploy behavior without first designing and testing a trustworthy exact-commit release gate.
+- `.github/workflows/deploy-neon-development.yml` listens for completion of the `CI` workflow on `main`, then requires the triggering run to be a successful `push` event.
+- It checks out `github.event.workflow_run.head_sha`, installs the locked Function dependencies, bundles for Node 24, and deploys only to the Neon Development branch.
+- Post-deploy smoke checks cover health/database connectivity, unauthenticated and malformed-token 401 responses, and disallowed-origin 403 behavior.
+- This gate has not yet been exercised by a successful `main` push because PR #14 remains unmerged. Verify the deployed SHA and smoke checks after an explicitly approved merge; do not treat the workflow definition alone as deployment evidence.
 
 ### P1 — Migration reproducibility is incomplete
 
 - Migrations `0001` and `0002` create application tables but do not provision `smh_api_runtime` or `ensure_customer_role(uuid)`.
 - The Development runbook describes these as manual provisioning steps. A clean environment created only from committed migrations cannot reproduce the currently working runtime grants/helper.
 - Do not add DDL/grants or modify Development/Production until a migration and rollback plan is reviewed and explicitly approved.
+
+### OAuth role-request callback follow-up
+
+- `lib/oauth-routes.ts` maps Customer, Shop Owner, and Rider to `/customer/`, `/shop/`, and `/rider/`; Shop Owner/Rider callbacks carry a `roleRequest` intent query parameter.
+- `canContinueRoleRequest()` permits only a Customer account with matching explicit intent or a matching persisted pending/rejected request to enter the role-application screen. An approved request alone does not grant access; the persisted role must change first.
+- The role-request screen collects name and Myanmar phone, requires a shop name for Shop Owner, and accepts an optional vehicle note for Rider. The API still grants only the Customer base role; Admin approval/provisioning is not implemented.
+- Unit tests cover callback URL mapping and role-request continuation rules. Real Google OAuth/browser callback E2E remains unverified.
 
 ## Gate / decision
 
