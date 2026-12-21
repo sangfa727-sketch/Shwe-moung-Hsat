@@ -61,6 +61,21 @@ describe("cart", () => {
     expect(next.shopId).toBeNull();
   });
 
+  it("rejects invalid cart mutations without changing existing cart", () => {
+    const original = addToCart(clearCart(), shopA, itemA, 1);
+    const badQty = addToCart(original.cart, shopA, itemA, 1.5);
+    expect(badQty).toMatchObject({ ok: false, reason: "invalid-quantity" });
+    expect(badQty.cart).toEqual(original.cart);
+
+    const otherShopItem = seed.items.find((i) => i.shopId === shopB.id && i.isAvailable)!;
+    expect(addToCart(clearCart(), shopA, otherShopItem, 1))
+      .toMatchObject({ ok: false, reason: "invalid-item" });
+    expect(addToCart(clearCart(), shopA, itemA, 1, "not-an-option"))
+      .toMatchObject({ ok: false, reason: "invalid-option" });
+    expect(setLineQty(original.cart, lineKey({ itemId: itemA.id }), 1.25))
+      .toEqual(original.cart);
+  });
+
   it("separate options are separate lines", () => {
     let cart = clearCart();
     cart = addToCart(cart, shopA, itemA, 1, "အစပ်နည်း").cart;
