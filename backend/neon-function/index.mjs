@@ -5,6 +5,7 @@ import { inTransaction, readJsonLimited } from "./http-utils.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
 import { isCustomerOnlyRoleRequest } from "./role-request-utils.mjs";
+import { createRateLimiter, RATE_LIMIT_POLICIES } from "./rate-limit.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -55,6 +56,29 @@ function json(request, data, status = 200, id = requestId()) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 const authenticate = createAuthenticator({ jwks, issuer: authOrigin, audience: authOrigin });
+const enforceRateLimit = createRateLimiter();
+
+async function rateLimitResponse(request, user, policy, id) {
+  const result = await enforceRateLimit({
+    userId: user.id,
+    scope: policy.scope,
+    maxRequests: policy.limit,
+    windowMs: policy.windowMs,
+  });
+  if (result.status !== "ok") {
+    return json(request, { error: "Service unavailable", requestId: id }, 503, id);
+  }
+  if (result.allowed) return null;
+  const response = json(request, {
+    error: "Too many requests",
+    retryAfterSeconds: result.retryAfterSeconds,
+    requestId: id,
+  }, 429, id);
+  response.headers.set("Retry-After", String(result.retryAfterSeconds));
+  response.headers.set("X-RateLimit-Limit", String(result.limit));
+  response.headers.set("X-RateLimit-Remaining", "0");
+  return response;
+}
 export default {
   async fetch(request) {
     const id = requestId();
@@ -83,6 +107,8 @@ export default {
     if (url.pathname === "/v1/me" && request.method === "PATCH") {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.profileWrite, id);
+      if (limited) return limited;
       const parsed = await readJsonLimited(request, 4000);
       if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
       const body = parsed.value;
@@ -108,6 +134,8 @@ export default {
     if (url.pathname === "/v1/me" && request.method === "GET") {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.profileRead, id);
+      if (limited) return limited;
       try {
         const profile = await inTransaction(pool, async (client) => {
           const result = await client.query(
@@ -147,6 +175,8 @@ export default {
     if (url.pathname === "/v1/role-requests" && request.method === "POST") {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.roleRequest, id);
+      if (limited) return limited;
       const parsed = await readJsonLimited(request, 16000);
       if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
       const body = parsed.value;
