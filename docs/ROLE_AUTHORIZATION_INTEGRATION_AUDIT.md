@@ -2,7 +2,7 @@
 
 Date: 2026-12-21
 Branch reviewed: `feat/neon-backend-foundation`
-Reviewed head: `6126e10d6f0bf9e9f430b67b282e55780b5f4d1c`
+Reviewed head: `a4ec83cf173c959b69246ebed3adbeb8b92c4c9a`
 Scope: read-only review of Auth UI, Neon profile mapping, App routing, API routes, role schema, and tenant-security design. No database changes were made.
 
 ## Executive result
@@ -92,3 +92,8 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 - No operational table grants or business endpoints enabled.
 - PR #14 remains Draft/Open/Unmerged.
 - This audit does not authorize merge. Continue only with safe code/docs work until a concrete schema migration is proposed for explicit approval.
+
+
+### Session lifecycle follow-up
+
+- Neon Auth session lifecycle is now observed through `BetterAuthReactAdapter`'s `useSession()` hook in a dedicated bridge mounted across loading, auth-screen, and app states. Session changes trigger a fresh server-owned `/v1/me` profile read; missing sessions clear the local profile. The bridge cancels stale async profile reads on cleanup. This improves client session freshness but does not replace server-side API authorization or prove cross-tab behavior in a real browser E2E.
