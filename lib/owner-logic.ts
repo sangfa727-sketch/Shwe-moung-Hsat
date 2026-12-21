@@ -1,5 +1,5 @@
 import type { MenuItem, Order, Shop } from "./types";
-import { deleteItem, formatMMK, uid } from "./logic";
+import { formatMMK, uid } from "./logic";
 
 export {
   isShopOpenNow, optionDelta, parseTimeToMinutes, shopOpenState,
@@ -210,10 +210,21 @@ export function ownerOrderGroup(order: Order): OwnerOrderGroup {
   }
 }
 
-/** Delete a menu item only when it belongs to the active shop. */
+/** Upsert only inside the active shop; cross-shop ID collisions fail closed. */
+export function upsertShopMenuItem(items: MenuItem[], shopId: string, nextItem: MenuItem): MenuItem[] {
+  if (!shopId || nextItem.shopId !== shopId || !nextItem.id) return items;
+  const ownIndex = items.findIndex((item) => item.id === nextItem.id && item.shopId === shopId);
+  if (ownIndex === -1 && items.some((item) => item.id === nextItem.id)) return items;
+  if (ownIndex === -1) return [...items, nextItem];
+  const next = items.slice();
+  next[ownIndex] = nextItem;
+  return next;
+}
+
+/** Delete only the matching shop's record, preserving other tenants even on ID collision. */
 export function deleteShopMenuItem(items: MenuItem[], shopId: string, itemId: string): MenuItem[] {
-  if (!items.some((item) => item.id === itemId && item.shopId === shopId)) return items;
-  return deleteItem(items, itemId);
+  if (!shopId || !itemId) return items;
+  return items.filter((item) => item.id !== itemId || item.shopId !== shopId);
 }
 
 /** Resolve an order only inside the active shop's tenant scope. */
