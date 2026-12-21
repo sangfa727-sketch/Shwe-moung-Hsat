@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MenuItem, Order, Shop } from "../types";
 import { cartTotals, isShopOpenNow, shopOpenState, unitPriceWithOption } from "../logic";
 import { createOrder } from "../order-logic";
+import { applyOrderActionToOrders } from "../order-action-logic";
 import {
   acceptSecondsLeft, acceptWithPrep, addCategory, buildOptions,
   bulkSetAvailable, deleteCategory, duplicateItem, filterMenuItems,
@@ -384,5 +385,39 @@ describe("Section 1 migration (v4)", () => {
     state.shops[0].menuCategories = ["အချိုပွဲ"];
     const migrated = migrateState(state);
     expect(migrated.shops[0].menuCategories).toEqual(["အချိုပွဲ"]);
+  });
+});
+
+
+/* ------------------------ tenant-scoped order actions ------------------------ */
+
+describe("applyOrderActionToOrders tenant scope", () => {
+  it("updates only the order matching both order ID and shop ID", () => {
+    const otherShopOrder = order({ shopId: "s2", shopName: "အခြားဆိုင်", status: "pending" });
+    const ownShopOrder = order({ shopId: "s1", status: "pending" });
+    const result = applyOrderActionToOrders(
+      [otherShopOrder, ownShopOrder],
+      { orderId: "o1", shopId: "s1", action: "accept" },
+      Date.now(),
+    );
+
+    expect(result.result.ok).toBe(true);
+    expect(result.orders[0]).toBe(otherShopOrder);
+    expect(result.orders[1].shopId).toBe("s1");
+    expect(result.orders[1].status).toBe("accepted");
+  });
+
+  it("fails closed when the requested shop does not own the matching order", () => {
+    const existing = order({ shopId: "s2" });
+    const result = applyOrderActionToOrders(
+      [existing],
+      { orderId: "o1", shopId: "s1", action: "accept" },
+      Date.now(),
+    );
+
+    expect(result.result).toEqual({ ok: false, reason: "not-found" });
+    expect(result.orders).toBeDefined();
+    expect(result.orders[0]).toBe(existing);
+    expect(existing.status).toBe("pending");
   });
 });
