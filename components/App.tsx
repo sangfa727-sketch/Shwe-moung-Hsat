@@ -215,13 +215,15 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
       order.id, { status: order.status, endReason: order.endReason },
     ]));
     if (previous) {
-      const newlyTimedOut = state.orders.find((order) =>
+      const newlyTimedOut = state.orders.filter((order) =>
         previous.get(order.id)?.status === "pending"
         && order.status === "cancelled"
         && order.endReason === AUTO_CANCEL_REASON
       );
-      if (newlyTimedOut) {
-        showToast(`Order ${newlyTimedOut.code} ကို ဆိုင်လက်မခံလို့ ပယ်လိုက်ပါပြီ`);
+      if (newlyTimedOut.length === 1) {
+        showToast(`Order ${newlyTimedOut[0].code} ကို ဆိုင်လက်မခံလို့ ပယ်လိုက်ပါပြီ`);
+      } else if (newlyTimedOut.length > 1) {
+        showToast(`Order ${newlyTimedOut.length} ခုကို ဆိုင်လက်မခံလို့ အလိုအလျောက် ပယ်လိုက်ပါပြီ`);
       }
     }
     previousOrderStatuses.current = current;
