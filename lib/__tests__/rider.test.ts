@@ -191,6 +191,18 @@ describe("failed delivery + retry / admin cancel", () => {
     expect(assignRider(ambiguous, riderB, NOW + 30_000).ok).toBe(false);
   });
 
+  it("fails closed when an assigned status conflicts with existing pickup evidence", () => {
+    const inconsistent = baseOrder({
+      status: "assigned",
+      riderId: riderA.id,
+      pickedUpAt: NOW + 10_000,
+    });
+    expect(canAssignRider(inconsistent)).toBe(false);
+    expect(assignRider(inconsistent, riderB, NOW + 30_000).ok).toBe(false);
+    expect(unassignRider(inconsistent, NOW + 30_000).ok).toBe(false);
+    expect(pickupOrder(inconsistent, NOW + 30_000).ok).toBe(false);
+  });
+
   it("admin cancels a failed order with reason; not other states", () => {
     const assigned = assignRider(baseOrder(), riderA, NOW).order;
     const failed = failDelivery(assigned, "Customer က ငြင်းလိုက်ပါတယ်", NOW).order;
