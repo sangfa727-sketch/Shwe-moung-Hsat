@@ -18,7 +18,8 @@ import {
 } from "@/lib/admin-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, copyToClipboard, inputCls } from "./ui";
 import {
-  defaultAddress, ensureCustomer, etaMinutesLeft, groupCustomerOrders, isAddressWardValid, upsertAddress,
+  defaultAddress, ensureCustomer, etaMinutesLeft, groupCustomerOrders, isAddressWardValid,
+  shouldResetAddressForWardChange, upsertAddress,
 } from "@/lib/customer-logic";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
