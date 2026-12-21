@@ -1,5 +1,5 @@
 "use client";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { AppState, Order, Rider } from "@/lib/types";
 import { formatMMK, uid } from "@/lib/logic";
 import { PAYMENT_LABELS, STATUS_LABELS, isOverdue, isValidMyanmarPhone, normalizePhone, mutateOrder } from "@/lib/order-logic";
@@ -371,6 +371,19 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   const checked = pickedCount(order);
   const step = order.status === "delivered" ? 3 : order.status === "picked_up" ? 2 : 1;
 
+  // Close confirmation sheets only after the latest order state makes the action unavailable.
+  // If a concurrent mutation rejects the action, the current status is unchanged and the sheet stays open.
+  useEffect(() => {
+    const stillEligible = sheet === "pickup-warn"
+      ? order.status === "assigned"
+      : sheet === "deliver"
+        ? order.status === "picked_up"
+        : sheet === "fail"
+          ? order.status === "assigned" || order.status === "picked_up"
+          : true;
+    if (!stillEligible) setSheet(null);
+  }, [sheet, order.status]);
+
   function doPickup() {
     const r = pickupOrder(order);
     if (!r.ok) { showToast("အခု ယူလို့မရသေးပါ — ဆိုင် အသင့်ဖြစ်မှ ယူပါ"); return; }
@@ -378,7 +391,6 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
       const latest = pickupOrder(current);
       return latest.ok ? latest.order : null;
     });
-    setSheet(null);
   }
 
   function doDeliver() {
@@ -403,7 +415,6 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
       });
       return latest.ok ? latest.order : null;
     });
-    setSheet(null);
   }
 
   function doFail() {
@@ -413,7 +424,6 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
       const latest = failDelivery(current, failReason);
       return latest.ok ? latest.order : null;
     });
-    setSheet(null);
   }
 
   async function copyAddress() {
