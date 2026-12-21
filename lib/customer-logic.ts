@@ -92,6 +92,11 @@ export function isAddressWardValid(wardId: string, wards: Ward[]): boolean {
   return typeof wardId === "string" && !!wardId.trim() && wards.some((ward) => ward.id === wardId);
 }
 
+/** Changing delivery Ward invalidates the address entered for the previous Ward. */
+export function shouldResetAddressForWardChange(currentWardId: string, nextWardId: string): boolean {
+  return currentWardId !== nextWardId;
+}
+
 /* --------------------------- Search & sort --------------------------- */
 
 export type ShopSort = "open" | "fastest" | "min-order";
