@@ -241,7 +241,7 @@ describe("latest-state order actions", () => {
     if (!created.ok) throw new Error("order");
     const timedOut = applyAutoCancel([created.order], created.order.acceptDeadline + 1);
     const applied = applyOrderActionToOrders(timedOut.orders, {
-      orderId: created.order.id, action: "accept",
+      orderId: created.order.id, shopId: shop.id, action: "accept",
     }, created.order.acceptDeadline + 2);
     expect(applied.result).toEqual({ ok: false, reason: "invalid-transition" });
     expect(applied.orders).toBe(timedOut.orders);
@@ -253,7 +253,7 @@ describe("latest-state order actions", () => {
     const created = makeOrder();
     if (!created.ok) throw new Error("order");
     const applied = applyOrderActionToOrders([created.order], {
-      orderId: created.order.id, action: "accept", prepExtraMinutes: 5,
+      orderId: created.order.id, shopId: shop.id, action: "accept", prepExtraMinutes: 5,
     }, created.order.acceptDeadline);
     expect(applied.result.ok).toBe(true);
     expect(applied.orders[0].status).toBe("accepted");
@@ -265,7 +265,7 @@ describe("latest-state order actions", () => {
     const created = makeOrder();
     if (!created.ok) throw new Error("order");
     const applied = applyOrderActionToOrders([created.order], {
-      orderId: created.order.id, action: "accept",
+      orderId: created.order.id, shopId: shop.id, action: "accept",
     }, created.order.acceptDeadline + 1);
     expect(applied.result).toEqual({ ok: false, reason: "accept-deadline-expired" });
     expect(applied.orders).toBeDefined();
@@ -276,10 +276,10 @@ describe("latest-state order actions", () => {
     const created = makeOrder();
     if (!created.ok) throw new Error("order");
     const accepted = applyOrderActionToOrders([created.order], {
-      orderId: created.order.id, action: "accept",
+      orderId: created.order.id, shopId: shop.id, action: "accept",
     }, NOW);
     const cancelled = applyOrderActionToOrders(accepted.orders, {
-      orderId: created.order.id, action: "cancel", reason: "Customer cancel",
+      orderId: created.order.id, shopId: shop.id, action: "cancel", reason: "Customer cancel",
     }, NOW + 1);
     expect(cancelled.result).toEqual({ ok: false, reason: "invalid-transition" });
     expect(cancelled.orders[0].status).toBe("accepted");
@@ -291,13 +291,13 @@ describe("latest-state order actions", () => {
     const unrelated = { ...created.order, id: "unrelated-order", code: "SMH-OTHER" };
     const before = [created.order, unrelated];
     const missing = applyOrderActionToOrders(before, {
-      orderId: "missing-order", action: "accept",
+      orderId: "missing-order", shopId: shop.id, action: "accept",
     }, NOW);
     expect(missing.result).toEqual({ ok: false, reason: "not-found" });
     expect(missing.orders).toBe(before);
 
     const applied = applyOrderActionToOrders(before, {
-      orderId: created.order.id, action: "accept",
+      orderId: created.order.id, shopId: shop.id, action: "accept",
     }, NOW);
     expect(applied.result.ok).toBe(true);
     expect(applied.orders[1]).toBe(unrelated);
