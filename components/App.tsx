@@ -25,6 +25,7 @@ import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen, RoleRequestScreen } from "./Auth";
 import { canContinueRoleRequest } from "@/lib/role-request-flow";
+import { hasAppContextRole } from "@/lib/app-shells";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, submitRoleRequest, type NeonAppProfile } from "@/lib/neon-auth";
 import {
@@ -66,10 +67,12 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const rejectedRoleSessionRef = useRef<string | null>(null);
   const syncChain = useRef<Promise<void>>(Promise.resolve());
   const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string) => {
-    const canSubmitRoleRequest = Boolean(remote && canContinueRoleRequest(
-      remote.role, appContext, roleRequestIntent, remote.roleRequest,
+    const hasCurrentAppRole = Boolean(remote && hasAppContextRole(remote.roles, appContext));
+    const isCustomerOnly = Boolean(remote && remote.roles.length === 1 && remote.roles[0] === "customer");
+    const canSubmitRoleRequest = Boolean(remote && isCustomerOnly && canContinueRoleRequest(
+      "customer", appContext, roleRequestIntent, remote.roleRequest,
     ));
-    if (remote && remote.role !== appContext && !canSubmitRoleRequest) {
+    if (remote && !hasCurrentAppRole && !canSubmitRoleRequest) {
       // A route is not an authorization boundary: reject mismatched role sessions.
       // The auth callback and session observer can report the same session concurrently.
       setNeonProfile(null);
@@ -238,8 +241,10 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
   // A Customer identity may submit an explicitly requested Shop/Rider application,
   // but remains a Customer until the server-side Admin approval changes its role.
-  if (authEnabled && neonProfile && (appContext === "shop_owner" || appContext === "rider")
-    && canContinueRoleRequest(neonProfile.role, appContext, roleRequestIntent, neonProfile.roleRequest)) {
+  if (authEnabled && neonProfile && !hasAppContextRole(neonProfile.roles, appContext)
+    && neonProfile.roles.length === 1 && neonProfile.roles[0] === "customer"
+    && (appContext === "shop_owner" || appContext === "rider")
+    && canContinueRoleRequest("customer", appContext, roleRequestIntent, neonProfile.roleRequest)) {
     return (
       <>
         <NeonSessionBridge onProfile={handleNeonProfile} />
