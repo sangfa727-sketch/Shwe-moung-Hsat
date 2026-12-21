@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableShells,
+  hasAppContextRole,
   parsePersistedRoles,
   canEnterShell,
   isPublicSignupRole,
@@ -70,5 +71,24 @@ describe("persisted API role parsing", () => {
     ["non-string role", ["customer", 42]],
   ])("fails closed for %s", async (_label, input) => {
     expect(() => parsePersistedRoles(input)).toThrow();
+  });
+});
+
+
+describe("multi-role app context access", () => {
+  it("allows every shell backed by any assigned role", () => {
+    const roles = ["customer", "shop_owner", "rider"];
+    expect(hasAppContextRole(roles, "customer")).toBe(true);
+    expect(hasAppContextRole(roles, "shop_owner")).toBe(true);
+    expect(hasAppContextRole(roles, "rider")).toBe(true);
+  });
+
+  it("allows Shop Staff in the Shop app without public signup support", () => {
+    expect(hasAppContextRole(["customer", "shop_staff"], "shop_owner")).toBe(true);
+  });
+
+  it("does not grant a shell from an unrelated role", () => {
+    expect(hasAppContextRole(["customer"], "rider")).toBe(false);
+    expect(hasAppContextRole(["rider"], "shop_owner")).toBe(false);
   });
 });
