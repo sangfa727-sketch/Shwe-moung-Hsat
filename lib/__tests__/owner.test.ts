@@ -253,6 +253,12 @@ describe("owner order groups + today summary", () => {
       ["new", 1], ["kitchen", 2], ["ready", 2], ["delivering", 1], ["done", 1],
     ]);
   });
+  it("resolves reject targets only from the active shop", () => {
+    const own = order({ id: "same-id", shopId: "s1" });
+    const other = order({ id: "same-id", shopId: "other" });
+    expect(findOwnerOrder([other, own], "s1", "same-id")).toBe(own);
+    expect(findOwnerOrder([other], "s1", "same-id")).toBeUndefined();
+  });
   it("today summary counts and sales", () => {
     expect(ownerTodaySummary(orders, "s1", now)).toEqual({
       ordersToday: 7, pending: 1, kitchen: 2, ready: 2,
