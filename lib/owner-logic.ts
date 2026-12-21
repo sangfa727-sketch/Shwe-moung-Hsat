@@ -235,13 +235,17 @@ export function upsertOwnerShop(
   ownerId: string,
   allowedShopIds: string[] = [],
 ): Shop[] {
-  if (!ownerId || nextShop.ownerId !== ownerId || !nextShop.id) return shops;
+  if (!ownerId || !nextShop.id) return shops;
   const existingIndex = shops.findIndex((shop) => shop.id === nextShop.id);
-  if (existingIndex === -1) return [...shops, nextShop];
+  const isLinkedLegacyShop = existingIndex >= 0
+    && allowedShopIds.includes(nextShop.id)
+    && !nextShop.ownerId;
+  if (nextShop.ownerId !== ownerId && !isLinkedLegacyShop) return shops;
+  if (existingIndex === -1) return [...shops, { ...nextShop, ownerId }];
   const existing = shops[existingIndex];
   if (existing.ownerId !== ownerId && !allowedShopIds.includes(existing.id)) return shops;
   const next = shops.slice();
-  next[existingIndex] = nextShop;
+  next[existingIndex] = { ...nextShop, ownerId };
   return next;
 }
 
