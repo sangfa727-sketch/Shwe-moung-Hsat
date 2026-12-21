@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addToCart, clearCart } from "../logic";
+import { applyOrderActionToOrders } from "../order-action-logic";
 import {
   applyAutoCancel, canTransition, createOrder, filterOrders, isOverdue,
   isValidMyanmarPhone, normalizePhone, reorderToCart, transitionOrder,
@@ -230,5 +231,76 @@ describe("filterOrders", () => {
     expect(seed.settings.commissionPercent).toBeNull();
     expect(seed.riders).toHaveLength(3);
     expect(seed.riders.every((r) => r.isDemo)).toBe(true);
+  });
+});
+
+
+describe("latest-state order actions", () => {
+  it("does not accept an order after auto-cancel has committed", () => {
+    const created = makeOrder();
+    if (!created.ok) throw new Error("order");
+    const timedOut = applyAutoCancel([created.order], created.order.acceptDeadline + 1);
+    const applied = applyOrderActionToOrders(timedOut.orders, {
+      orderId: created.order.id, action: "accept",
+    }, created.order.acceptDeadline + 2);
+    expect(applied.result).toEqual({ ok: false, reason: "invalid-transition" });
+    expect(applied.orders).toBe(timedOut.orders);
+    expect(applied.orders[0].status).toBe("cancelled");
+    expect(applied.orders[0].history.map((event) => event.status)).toEqual(["pending", "cancelled"]);
+  });
+
+  it("accepts before the deadline and prevents a later auto-cancel", () => {
+    const created = makeOrder();
+    if (!created.ok) throw new Error("order");
+    const applied = applyOrderActionToOrders([created.order], {
+      orderId: created.order.id, action: "accept", prepExtraMinutes: 5,
+    }, created.order.acceptDeadline);
+    expect(applied.result.ok).toBe(true);
+    expect(applied.orders[0].status).toBe("accepted");
+    expect(applied.orders[0].prepExtraMinutes).toBe(5);
+    expect(applyAutoCancel(applied.orders, created.order.acceptDeadline + 60_000).timedOut).toHaveLength(0);
+  });
+
+  it("rejects an accept action after the deadline even before the timer runs", () => {
+    const created = makeOrder();
+    if (!created.ok) throw new Error("order");
+    const applied = applyOrderActionToOrders([created.order], {
+      orderId: created.order.id, action: "accept",
+    }, created.order.acceptDeadline + 1);
+    expect(applied.result).toEqual({ ok: false, reason: "accept-deadline-expired" });
+    expect(applied.orders).toBeDefined();
+    expect(applied.orders[0]).toBe(created.order);
+  });
+
+  it("rejects customer cancellation after shop acceptance", () => {
+    const created = makeOrder();
+    if (!created.ok) throw new Error("order");
+    const accepted = applyOrderActionToOrders([created.order], {
+      orderId: created.order.id, action: "accept",
+    }, NOW);
+    const cancelled = applyOrderActionToOrders(accepted.orders, {
+      orderId: created.order.id, action: "cancel", reason: "Customer cancel",
+    }, NOW + 1);
+    expect(cancelled.result).toEqual({ ok: false, reason: "invalid-transition" });
+    expect(cancelled.orders[0].status).toBe("accepted");
+  });
+
+  it("fails safely for missing orders and preserves unrelated orders", () => {
+    const created = makeOrder();
+    if (!created.ok) throw new Error("order");
+    const unrelated = { ...created.order, id: "unrelated-order", code: "SMH-OTHER" };
+    const before = [created.order, unrelated];
+    const missing = applyOrderActionToOrders(before, {
+      orderId: "missing-order", action: "accept",
+    }, NOW);
+    expect(missing.result).toEqual({ ok: false, reason: "not-found" });
+    expect(missing.orders).toBe(before);
+
+    const applied = applyOrderActionToOrders(before, {
+      orderId: created.order.id, action: "accept",
+    }, NOW);
+    expect(applied.result.ok).toBe(true);
+    expect(applied.orders[1]).toBe(unrelated);
+    expect(applied.orders[0].status).toBe("accepted");
   });
 });
