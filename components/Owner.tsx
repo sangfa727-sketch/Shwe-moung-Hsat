@@ -476,12 +476,14 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           sharedCategories={sharedCategories} showToast={showToast}
           onClose={() => setCategoryOpen(false)}
           onAddCategory={(name) => {
-            const r = ensureSharedCategory(sharedCategories, name, uid("cat"));
-            if (!r.category) return false;
-            if (r.created) {
-              setState((st) => (st ? { ...st, shopCategories: r.categories } : st));
-            }
-            return r.created;
+            const categoryId = uid("cat");
+            setState((st) => {
+              if (!st) return st;
+              const latestCategories = ensureShopCategories(st.shopCategories, st.shops, st.items);
+              const result = ensureSharedCategory(latestCategories, name, categoryId);
+              return result.created ? { ...st, shopCategories: result.categories } : st;
+            });
+            return true;
           }} />
       )}
 
@@ -504,7 +506,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
               showToast("Menu ကို အခြားနေရာမှ ပြင်ထားပြီးပါပြီ။ နောက်ဆုံးအချက်အလက်ကို ပြန်ဖွင့်ပြီး ပြင်ပါ");
               return;
             }
-            const r = ensureSharedCategory(sharedCategories, item.category, uid("cat"));
+            const categoryId = uid("cat");
             const expected = nextItems.find((candidate) => candidate.id === item.id && candidate.shopId === shop.id);
             if (!expected) {
               showToast("Menu မသိမ်းနိုင်ပါ — Menu အချက်အလက်ကို ပြန်စစ်ပါ");
@@ -512,7 +514,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
             }
             setPendingMenuSave({
               expected,
-              categoryMessage: r.created ? `“${item.category}” အမျိုးအစားကို Admin စာရင်းထဲ ထည့်ပြီးပါပြီ` : "",
+              categoryMessage: `“${item.category}” အမျိုးအစားကို shared စာရင်းနှင့် ချိတ်ဆက်ပြီးပါပြီ`,
               successMessage: originalItem ? "Menu ပြင်ပြီးပါပြီ" : "Menu အသစ် တင်ပြီးပါပြီ",
               token: uid("menusave"),
             });
@@ -522,7 +524,13 @@ function OwnerMenu({ state, setState, shop, showToast }: {
                 ? replaceShopMenuItemIfUnchanged(st.items, shop.id, originalItem, item)
                 : upsertShopMenuItem(st.items, shop.id, item);
               if (committedItems === st.items) return st;
-              return { ...st, items: committedItems, shopCategories: r.categories };
+              const latestCategories = ensureShopCategories(st.shopCategories, st.shops, st.items);
+              const categoryResult = ensureSharedCategory(latestCategories, item.category, categoryId);
+              return {
+                ...st,
+                items: committedItems,
+                shopCategories: categoryResult.categories,
+              };
             });
           }} />
       )}
