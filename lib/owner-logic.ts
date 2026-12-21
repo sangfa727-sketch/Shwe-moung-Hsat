@@ -210,6 +210,11 @@ export function ownerOrderGroup(order: Order): OwnerOrderGroup {
   }
 }
 
+/** Resolve an order only inside the active shop's tenant scope. */
+export function findOwnerOrder(orders: Order[], shopId: string, orderId: string): Order | undefined {
+  return orders.find((order) => order.id === orderId && order.shopId === shopId);
+}
+
 /** Grouped, newest first inside each group; groups in work order. */
 export function groupOwnerOrders(orders: Order[], shopId: string):
   { group: OwnerOrderGroup; orders: Order[] }[] {
