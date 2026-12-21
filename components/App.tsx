@@ -72,11 +72,16 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   // Prevent duplicate mismatch handling when the auth callback and session observer race.
   const rejectedRoleSessionRef = useRef<string | null>(null);
   const syncChain = useRef<Promise<void>>(Promise.resolve());
-  const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string, sessionPresent = Boolean(remote)) => {
+  const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string, sessionPresent = Boolean(remote), sessionUserId?: string) => {
     setNeonSessionActive(sessionPresent);
     // A profile/API failure must not turn a valid Better Auth session into a signed-out state.
     // Keep any previously loaded profile and expose an explicit retry path instead.
     if (!remote && errorMessage && sessionPresent) {
+      // Never retain a profile from a previous account after a cross-account session switch.
+      if (neonProfile?.id !== sessionUserId) {
+        setNeonProfile(null);
+        setProfile(null);
+      }
       setRemoteError(errorMessage);
       setAuthChecked(true);
       return;
@@ -118,7 +123,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     setAuthChecked(true);
     if (!remote) setGuest(false);
     if (errorMessage) showToast(errorMessage);
-  }, [appContext, roleRequestIntent]);
+  }, [appContext, roleRequestIntent, neonProfile]);
 
   // Connected mode: state အပြောင်းအလဲတိုင်းကို Supabase ဆီ diff sync ပို့တယ်။
   // Demo mode မှာတော့ အရင်အတိုင်း စက်ထဲမှာပဲ သိမ်းတယ်။
@@ -712,7 +717,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
 /** Keeps BetterAuthReactAdapter session state reactive, including cross-tab sign-out. */
 function NeonSessionBridge({ onProfile, retryKey }: {
-  onProfile: (profile: NeonAppProfile | null, errorMessage?: string, sessionPresent?: boolean) => void;
+  onProfile: (profile: NeonAppProfile | null, errorMessage?: string, sessionPresent?: boolean, sessionUserId?: string) => void;
   retryKey: number;
 }) {
   const { data: session, isPending, error } = neonAuth.useSession();
@@ -721,7 +726,7 @@ function NeonSessionBridge({ onProfile, retryKey }: {
     if (isPending) return;
     let alive = true;
     if (error) {
-      onProfile(null, "Neon Auth session ကို အတည်မပြုနိုင်ပါ — ပြန်ဝင်ပေးပါ", Boolean(session?.user));
+      onProfile(null, "Neon Auth session ကို အတည်မပြုနိုင်ပါ — ပြန်ဝင်ပေးပါ", Boolean(session?.user), session?.user?.id);
       return () => { alive = false; };
     }
     if (!session?.user) {
@@ -729,9 +734,10 @@ function NeonSessionBridge({ onProfile, retryKey }: {
       return () => { alive = false; };
     }
     void loadNeonProfile().then((remote) => {
-      if (alive) onProfile(remote);
+      if (remote.id !== session.user.id) throw new Error("Session/Profile identity mismatch");
+      if (alive) onProfile(remote, undefined, true, session.user.id);
     }).catch(() => {
-      if (alive) onProfile(null, "Neon Profile ကို ပြန်ဖတ်မရပါ — အင်တာနက်နှင့် API ကို စစ်ပါ", true);
+      if (alive) onProfile(null, "Neon Profile ကို ပြန်ဖတ်မရပါ — အင်တာနက်နှင့် API ကို စစ်ပါ", true, session.user.id);
     });
     return () => { alive = false; };
   }, [session, isPending, error, onProfile, retryKey]);
