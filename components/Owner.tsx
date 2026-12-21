@@ -369,7 +369,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
       ? "\u201c" + pendingCategoryAdd.name + "\u201d ကို Admin shared အမျိုးအစားစာရင်းတွင် အတည်ပြုပြီးပါပြီ"
       : "\u201c" + pendingCategoryAdd.name + "\u201d အမျိုးအစား မထည့်နိုင်ပါ — နောက်ဆုံးစာရင်းကို ပြန်စစ်ပါ");
     setPendingCategoryAdd(null);
-  }, [state.shopCategories, pendingCategoryAdd, showToast]);
+  }, [state.shopCategories, state.shops, state.items, pendingCategoryAdd, showToast]);
 
   function applyItems(
     update: (items: MenuItem[]) => MenuItem[],
