@@ -18,7 +18,7 @@ import {
 } from "@/lib/admin-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, copyToClipboard, inputCls } from "./ui";
 import {
-  defaultAddress, ensureCustomer, etaMinutesLeft, groupCustomerOrders, upsertAddress,
+  defaultAddress, ensureCustomer, etaMinutesLeft, groupCustomerOrders, isAddressWardValid, upsertAddress,
 } from "@/lib/customer-logic";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
@@ -258,12 +258,14 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
   const customer = ensureCustomer(state.customer);
   const savedDefault = defaultAddress(customer);
+  const savedDefaultWardValid = !!savedDefault && isAddressWardValid(savedDefault.wardId, state.wards);
+  const usableDefault = savedDefaultWardValid ? savedDefault : undefined;
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone);
-  const [address, setAddress] = useState(savedDefault?.address ?? "");
-  const [landmark, setLandmark] = useState(savedDefault?.landmark ?? "");
-  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(savedDefault?.id ?? null);
-  const [saveAddress, setSaveAddress] = useState(!savedDefault);
+  const [address, setAddress] = useState(usableDefault?.address ?? "");
+  const [landmark, setLandmark] = useState(usableDefault?.landmark ?? "");
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(usableDefault?.id ?? null);
+  const [saveAddress, setSaveAddress] = useState(!usableDefault);
   const [addressLabel, setAddressLabel] = useState("အိမ်");
   const [note, setNote] = useState("");
   const [payment, setPayment] = useState<PaymentMethod>("cod");
@@ -272,9 +274,8 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
 
   // Prefill the default address's ward once, so fee/total match it.
   useEffect(() => {
-    if (savedDefault && savedDefault.wardId !== selectedWard.id &&
-        state.wards.some((w) => w.id === savedDefault.wardId)) {
-      setState((st) => (st ? { ...st, selectedWardId: savedDefault.wardId } : st));
+    if (usableDefault && usableDefault.wardId !== selectedWard.id) {
+      setState((st) => (st ? { ...st, selectedWardId: usableDefault.wardId } : st));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -373,12 +374,17 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
         )}
       </section>
 
+      {savedDefault && !savedDefaultWardValid && (
+        <p role="alert" data-testid="checkout-stale-default-address" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+          အဓိက သိမ်းထားသော လိပ်စာ၏ ရပ်ကွက်ကို မတွေ့တော့ပါ။ မှန်ကန်သော ရပ်ကွက်နှင့် လိပ်စာအသစ်ကို ရွေးပေးပါ။
+        </p>
+      )}
       <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="ပို့ရမည့်သူ အချက်အလက်">
         {customer.addresses.length > 0 && (
           <div>
             <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">သိမ်းထားသော လိပ်စာ ရွေးရန်</span>
             <div className="flex flex-wrap gap-2">
-              {customer.addresses.map((a) => (
+              {customer.addresses.map((a) => isAddressWardValid(a.wardId, state.wards) ? (
                 <Chip key={a.id} testId={`co-saved-${a.id}`} active={selectedAddressId === a.id}
                   onClick={() => {
                     setSelectedAddressId(a.id);
@@ -389,6 +395,10 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
                   }}>
                   {a.label}{a.isDefault ? " · အဓိက" : ""}
                 </Chip>
+              ) : (
+                <span key={a.id} data-testid={`co-saved-invalid-${a.id}`} className="rounded-full bg-danger-soft px-3.5 py-2 text-[13px] font-semibold text-danger">
+                  {a.label} · ရပ်ကွက် မရှိတော့ပါ — Address ပြင်ရန်လိုအပ်
+                </span>
               ))}
               <Chip testId="co-saved-new" active={selectedAddressId === null}
                 onClick={() => { setSelectedAddressId(null); setAddress(""); setLandmark(""); setSaveAddress(true); }}>
