@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import type { Profile } from "@/lib/supabase";
 import { neonAuth, loadNeonProfile, saveNeonProfile, submitRoleRequest, neonAuthErrorMessage, type NeonAppProfile } from "@/lib/neon-auth";
 import { isValidMyanmarPhone, normalizePhone } from "@/lib/order-logic";
+import { googleOAuthCallbackUrl } from "@/lib/oauth-routes";
 import { Field, LogoMark, PrimaryBtn, inputCls } from "./ui";
 
 export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
@@ -30,7 +31,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
     try {
       // GitHub Pages uses a project base path; callbackURL must return to the app origin/path.
       const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-      const callbackURL = `${window.location.origin}${basePath}/${appContext}/`;
+      const callbackURL = googleOAuthCallbackUrl(window.location.origin, basePath, appContext);
       const { error: socialError } = await neonAuth.signIn.social({
         provider: "google",
         callbackURL,
