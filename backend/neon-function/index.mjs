@@ -43,6 +43,7 @@ function corsHeaders(request) {
     "Vary": "Origin",
     "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
     "Access-Control-Allow-Headers": "Authorization,Content-Type,Idempotency-Key",
+    "Access-Control-Expose-Headers": "Retry-After,X-RateLimit-Limit,X-RateLimit-Remaining,X-Request-Id",
     "Access-Control-Max-Age": "600",
   });
   if (origin && allowedOrigins.has(origin)) headers.set("Access-Control-Allow-Origin", origin);
