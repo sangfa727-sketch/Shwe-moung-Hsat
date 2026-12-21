@@ -7,7 +7,7 @@ import {
 import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/order-logic";
 import {
   WEEKDAY_LABELS, buildOptions, bulkSetAvailable,
-  duplicateItem, filterMenuItems,
+  deleteShopMenuItem, duplicateItem, filterMenuItems,
   ownerSettlement, ownerTodaySummary, parseTimeToMinutes,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
@@ -454,7 +454,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           confirmLabel="ဖျက်မယ်"
           onCancel={() => setDeleteItemId(null)}
           onConfirm={() => {
-            applyItems(deleteItem(state.items, deleteItemId));
+            applyItems(deleteShopMenuItem(state.items, shop.id, deleteItemId));
             setDeleteItemId(null);
             showToast("Menu ဖျက်ပြီးပါပြီ");
           }} />
