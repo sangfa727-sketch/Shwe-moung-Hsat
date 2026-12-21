@@ -4,6 +4,7 @@ import pg from "pg";
 import { inTransaction, readJsonLimited } from "./http-utils.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
+import { isCustomerOnlyRoleSet } from "./role-request-utils.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -169,7 +170,7 @@ export default {
             [user.id],
           );
           const roles = roleResult.rows.map((row) => row.role);
-          if (roles.length !== 1 || roles[0] !== "customer") {
+          if (!isCustomerOnlyRoleSet(roles)) {
             return { denied: true };
           }
           await client.query(
