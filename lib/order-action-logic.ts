@@ -26,7 +26,7 @@ export function applyOrderActionToOrders(
   const current = orders.find((order) => order.id === request.orderId);
   if (!current) return { orders, result: { ok: false, reason: "not-found" } };
 
-  if (request.action === "accept" && now > current.acceptDeadline) {
+  if (request.action === "accept" && current.status === "pending" && now > current.acceptDeadline) {
     return { orders, result: { ok: false, reason: "accept-deadline-expired" } };
   }
 
