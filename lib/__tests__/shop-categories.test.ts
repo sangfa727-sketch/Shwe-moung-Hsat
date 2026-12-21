@@ -239,7 +239,7 @@ describe("one shared category list (owner menu = Admin = customer)", () => {
     expect(mine.map((s) => s.id)).toEqual(["shop-shwe"]);
   });
 
-  it("migration v9 -> v11 removes demo records and keeps category catalogue", () => {
+  it("migration v9 -> v11 preserves legacy records and keeps category catalogue", () => {
     const old = structuredClone(seedState());
     old.schemaVersion = 9;
     for (const s of old.shops) { s.ownerId = old.currentOwnerId; }
@@ -247,7 +247,7 @@ describe("one shared category list (owner menu = Admin = customer)", () => {
     old.items = [...old.items, item("i-new", "shop-shwe", "ကော်ဖီ")];
     const migrated = migrateState(old);
     expect(migrated.schemaVersion).toBe(11);
-    expect(migrated.shops).toEqual([]);
+    expect(migrated.shops.map((shop) => shop.id)).toEqual(old.shops.map((shop) => shop.id));
     expect(migrated.shopCategories?.some((c) => c.name === "ကော်ဖီ")).toBe(true);
     expect(migrated.shopCategories?.some((c) => c.name === "ထမင်းဟင်း")).toBe(true);
   });
