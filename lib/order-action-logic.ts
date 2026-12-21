@@ -12,7 +12,7 @@ export interface OrderActionRequest {
 
 export type OrderActionResult =
   | { ok: true; order: Order }
-  | { ok: false; reason: "not-found" | "invalid-transition" | "accept-deadline-expired" };
+  | { ok: false; reason: "not-found" | "ambiguous-order" | "invalid-transition" | "accept-deadline-expired" };
 
 /**
  * Pure, latest-snapshot order transition. Call from a functional state updater
@@ -24,8 +24,11 @@ export function applyOrderActionToOrders(
   request: OrderActionRequest,
   now: number,
 ): { orders: Order[]; result: OrderActionResult } {
-  const current = orders.find((order) => order.id === request.orderId && order.shopId === request.shopId);
-  if (!current) return { orders, result: { ok: false, reason: "not-found" } };
+  const matches = orders.filter((order) => order.id === request.orderId && order.shopId === request.shopId);
+  if (matches.length === 0) return { orders, result: { ok: false, reason: "not-found" } };
+  // Duplicate identities inside one shop are ambiguous; never mutate multiple records.
+  if (matches.length !== 1) return { orders, result: { ok: false, reason: "ambiguous-order" } };
+  const current = matches[0];
 
   if (request.action === "accept" && current.status === "pending" && now > current.acceptDeadline) {
     return { orders, result: { ok: false, reason: "accept-deadline-expired" } };

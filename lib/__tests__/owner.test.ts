@@ -418,6 +418,20 @@ describe("applyOrderActionToOrders tenant scope", () => {
     expect(result.orders[1].status).toBe("accepted");
   });
 
+  it("fails closed when the same order ID is duplicated inside one shop", () => {
+    const first = order({ shopId: "s1", status: "pending" });
+    const duplicate = order({ shopId: "s1", status: "pending", code: "SMH-DUP" });
+    const result = applyOrderActionToOrders(
+      [first, duplicate],
+      { orderId: "o1", shopId: "s1", action: "accept" },
+      Date.now(),
+    );
+
+    expect(result.result).toEqual({ ok: false, reason: "ambiguous-order" });
+    expect(result.orders).toEqual([first, duplicate]);
+    expect(first.status).toBe("pending");
+    expect(duplicate.status).toBe("pending");
+  });
   it("fails closed when the requested shop does not own the matching order", () => {
     const existing = order({ shopId: "s2" });
     const result = applyOrderActionToOrders(
