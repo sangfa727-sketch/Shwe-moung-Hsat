@@ -75,6 +75,14 @@ describe("createOrder", () => {
     chicken.price = 4500;
   });
 
+  it("rejects placeholder or malformed delivery wards", () => {
+    expect(makeOrder({ ward: { ...ward, id: "" } })).toMatchObject({ ok: false, reason: "invalid-ward" });
+    expect(makeOrder({ ward: { ...ward, name: " " } })).toMatchObject({ ok: false, reason: "invalid-ward" });
+    expect(makeOrder({ ward: { ...ward, deliveryFee: -1 } })).toMatchObject({ ok: false, reason: "invalid-ward" });
+    expect(makeOrder({ ward: { ...ward, deliveryMinutes: 1.5 } })).toMatchObject({ ok: false, reason: "invalid-ward" });
+    expect(makeOrder({ ward: { ...ward, deliveryMinutes: Number.NaN } })).toMatchObject({ ok: false, reason: "invalid-ward" });
+  });
+
   it("rejects empty cart, bad phone, missing name/address, sold-out line", () => {
     expect(makeOrder({ cart: clearCart() })).toMatchObject({ ok: false, reason: "empty-cart" });
     const bad = makeOrder();
