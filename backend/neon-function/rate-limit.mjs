@@ -11,24 +11,62 @@ export const RATE_LIMIT_POLICIES = Object.freeze({
   roleRequest: Object.freeze({ scope: "role-request", limit: 3, windowMs: 3_600_000 }),
 });
 
+const MAX_LOCAL_COUNTERS = 10_000;
+
+function createLocalRateLimiter() {
+  const counters = new Map();
+
+  return async function limitLocally({ userId, scope, maxRequests, windowMs }) {
+    const now = Date.now();
+    const key = `${scope}:${userId.toLowerCase()}`;
+    let entry = counters.get(key);
+
+    if (!entry || entry.resetAt <= now) {
+      if (counters.size >= MAX_LOCAL_COUNTERS) {
+        for (const [counterKey, counter] of counters) {
+          if (counter.resetAt <= now) counters.delete(counterKey);
+        }
+      }
+      if (counters.size >= MAX_LOCAL_COUNTERS) return { status: "unavailable" };
+      entry = { count: 0, resetAt: now + windowMs };
+    }
+
+    entry.count += 1;
+    counters.set(key, entry);
+    const ttlMs = Math.max(0, entry.resetAt - now);
+    return {
+      status: "ok",
+      mode: "local",
+      allowed: entry.count <= maxRequests,
+      limit: maxRequests,
+      remaining: Math.max(0, maxRequests - entry.count),
+      retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)),
+    };
+  };
+}
+
 export function createRateLimiter({
   url = process.env.UPSTASH_REDIS_REST_URL,
   token = process.env.UPSTASH_REDIS_REST_TOKEN,
   fetchImpl = fetch,
   timeoutMs = 3000,
 } = {}) {
-  const endpoint = typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
+  const endpoint = typeof url === "string" ? url.trim().replace(/\\/+$/, "") : "";
   const secret = typeof token === "string" ? token.trim() : "";
   const configured = Boolean(endpoint && secret);
+  const localLimiter = createLocalRateLimiter();
 
   return async function limit({ userId, scope, maxRequests, windowMs }) {
-    if (!configured) return { status: "unavailable" };
     if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)
       || typeof scope !== "string" || !/^[a-z0-9:_-]{1,64}$/.test(scope)
       || !Number.isSafeInteger(maxRequests) || maxRequests < 1
       || !Number.isSafeInteger(windowMs) || windowMs < 1) {
       return { status: "invalid" };
     }
+
+    // Development fallback only: counters are isolate-local and are not shared
+    // across Neon Function instances. Configure a shared limiter before public launch.
+    if (!configured) return localLimiter({ userId, scope, maxRequests, windowMs });
 
     const key = `smh:rl:v1:${scope}:${userId.toLowerCase()}`;
     const controller = new AbortController();
@@ -57,6 +95,7 @@ export function createRateLimiter({
       }
       return {
         status: "ok",
+        mode: "shared",
         allowed: count <= maxRequests,
         limit: maxRequests,
         remaining: Math.max(0, maxRequests - count),
