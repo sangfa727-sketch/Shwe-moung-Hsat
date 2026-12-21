@@ -13,9 +13,49 @@ function request(userId, policy) {
 }
 
 describe("createRateLimiter", () => {
-  it("fails closed when runtime credentials are missing", async () => {
-    const limiter = createRateLimiter({ url: "", token: "", fetchImpl: vi.fn() });
-    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileRead))).resolves.toEqual({ status: "unavailable" });
+  it("uses a bounded isolate-local fallback when shared-service credentials are absent", async () => {
+    const fetchImpl = vi.fn();
+    const limiter = createRateLimiter({ url: "", token: "", fetchImpl });
+
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
+      status: "ok",
+      mode: "local",
+      allowed: true,
+      limit: 3,
+      remaining: 2,
+    });
+    await limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest));
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
+      status: "ok",
+      mode: "local",
+      allowed: true,
+      remaining: 0,
+    });
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
+      status: "ok",
+      mode: "local",
+      allowed: false,
+      remaining: 0,
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("isolates local counters by authenticated user and endpoint scope", async () => {
+    const limiter = createRateLimiter({ url: "", token: "" });
+
+    await limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest));
+    await expect(limiter(request(userB, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
+      status: "ok",
+      mode: "local",
+      allowed: true,
+      remaining: 2,
+    });
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite))).resolves.toMatchObject({
+      status: "ok",
+      mode: "local",
+      allowed: true,
+      remaining: 9,
+    });
   });
 
   it("uses one atomic EVAL request and scopes the key to endpoint and authenticated user", async () => {
@@ -28,6 +68,7 @@ describe("createRateLimiter", () => {
 
     await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileRead))).resolves.toEqual({
       status: "ok",
+      mode: "shared",
       allowed: true,
       limit: 60,
       remaining: 58,
@@ -55,6 +96,7 @@ describe("createRateLimiter", () => {
 
     await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
       status: "ok",
+      mode: "shared",
       allowed: false,
       limit: 3,
       remaining: 0,
