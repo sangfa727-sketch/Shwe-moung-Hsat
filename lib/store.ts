@@ -16,7 +16,8 @@ import { ensureShopCategories } from "./shop-categories";
  * Migrations are additive and versioned (schemaVersion) so existing
  * on-device shops, menu, cart, and orders are preserved.
  */
-const KEY = "shwe-moung-hsat-m1-v1";
+export const STATE_STORAGE_KEY = "shwe-moung-hsat-m1-v1";
+const KEY = STATE_STORAGE_KEY;
 export const CURRENT_SCHEMA_VERSION = 11;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
@@ -175,25 +176,55 @@ export function migrateState(parsed: AppState): AppState {
   return parsed;
 }
 
-export function loadState(): AppState {
+export interface LoadedStateSnapshot {
+  state: AppState;
+  /** Exact raw value observed before this tab starts editing. */
+  snapshot: string | null;
+}
+
+export function loadStateWithSnapshot(): LoadedStateSnapshot {
+  let raw: string | null = null;
   try {
-    const raw = window.localStorage.getItem(KEY);
-    if (!raw) return seedState();
+    raw = window.localStorage.getItem(KEY);
+    if (!raw) return { state: seedState(), snapshot: null };
     const parsed = JSON.parse(raw) as AppState;
     if (!parsed || !Array.isArray(parsed.wards) || !Array.isArray(parsed.shops) || !Array.isArray(parsed.items)) {
-      return seedState();
+      return { state: seedState(), snapshot: raw };
     }
-    return migrateState(parsed);
+    return { state: migrateState(parsed), snapshot: raw };
   } catch {
-    return seedState();
+    return { state: seedState(), snapshot: raw };
   }
 }
 
-export function saveState(state: AppState): void {
+export function loadState(): AppState {
+  return loadStateWithSnapshot().state;
+}
+
+export type SaveStateResult =
+  | { ok: true; snapshot: string }
+  | { ok: false; reason: "conflict" | "unavailable" };
+
+/**
+ * Synchronous compare-and-set for same-origin tabs. localStorage operations
+ * run synchronously, so the read/compare/write sequence cannot be interleaved
+ * by another tab's JavaScript task. Never overwrite a value this tab did not
+ * last observe; callers must stop persisting and surface a reload warning.
+ */
+export function saveStateIfUnchanged(
+  state: AppState,
+  expectedSnapshot: string | null,
+  storage: Pick<Storage, "getItem" | "setItem"> = window.localStorage,
+): SaveStateResult {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(state));
+    if (storage.getItem(KEY) !== expectedSnapshot) return { ok: false, reason: "conflict" };
+    const snapshot = JSON.stringify(state);
+    storage.setItem(KEY, snapshot);
+    return { ok: true, snapshot };
   } catch {
-    // Storage full (e.g. large photos) — keep the app usable in-memory.
+    // Storage full/unavailable — keep the app usable in-memory, but report
+    // that persistence failed rather than pretending the save succeeded.
+    return { ok: false, reason: "unavailable" };
   }
 }
 
