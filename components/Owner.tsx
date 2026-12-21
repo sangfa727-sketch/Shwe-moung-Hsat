@@ -363,9 +363,10 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   useEffect(() => {
     if (!pendingCategoryAdd || handledCategoryAddRef.current === pendingCategoryAdd.token) return;
     handledCategoryAddRef.current = pendingCategoryAdd.token;
-    const exists = state.shopCategories.some((category) => category.name === pendingCategoryAdd.name);
+    const latestCategories = ensureShopCategories(state.shopCategories, state.shops, state.items);
+    const exists = latestCategories.some((category) => category.name === pendingCategoryAdd.name);
     showToast(exists
-      ? "\u201c" + pendingCategoryAdd.name + "\u201d ကို Admin အမျိုးအစား စာရင်းထဲ ထည့်ပြီးပါပြီ"
+      ? "\u201c" + pendingCategoryAdd.name + "\u201d ကို Admin shared အမျိုးအစားစာရင်းတွင် အတည်ပြုပြီးပါပြီ"
       : "\u201c" + pendingCategoryAdd.name + "\u201d အမျိုးအစား မထည့်နိုင်ပါ — နောက်ဆုံးစာရင်းကို ပြန်စစ်ပါ");
     setPendingCategoryAdd(null);
   }, [state.shopCategories, pendingCategoryAdd, showToast]);
