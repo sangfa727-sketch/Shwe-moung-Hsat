@@ -38,12 +38,30 @@ export type RiderFailReason =
   | "cod-invalid";
 
 const ASSIGNABLE: Order["status"][] = [
-  "accepted", "preparing", "ready", "assigned", "delivery_failed",
+  "accepted", "preparing", "ready", "assigned",
 ];
 
-/** Admin may assign/reassign an active rider before pickup. */
+/** Pickup evidence is sticky: a timestamp OR an immutable history event is enough. */
+function hasPickupEvidence(order: Order): boolean {
+  return order.pickedUpAt !== undefined ||
+    order.history.some((event) => event.status === "picked_up");
+}
+
+/**
+ * A failed delivery may be retried only when the event history positively
+ * establishes an assignment but contains no pickup evidence. Ambiguous or
+ * incomplete legacy records fail closed until custody is reconciled.
+ */
+function isSafePrePickupFailure(order: Order): boolean {
+  return order.status === "delivery_failed" &&
+    Boolean(order.riderId) &&
+    !hasPickupEvidence(order) &&
+    order.history.some((event) => event.status === "assigned");
+}
+
+/** Admin may assign/reassign only before pickup or after a proven pre-pickup failure. */
 export function canAssignRider(order: Order): boolean {
-  return ASSIGNABLE.includes(order.status);
+  return ASSIGNABLE.includes(order.status) || isSafePrePickupFailure(order);
 }
 
 export function assignRider(order: Order, rider: Rider, now = Date.now()): RiderResult {
@@ -160,7 +178,8 @@ export function failDelivery(order: Order, reason: string, now = Date.now()): Ri
 
 /** Admin cancels a failed delivery (with reason shown to the customer). */
 export function adminCancelFailed(order: Order, reason: string, now = Date.now()): RiderResult {
-  if (order.status !== "delivery_failed") {
+  if (order.status !== "delivery_failed" || hasPickupEvidence(order) ||
+      !order.riderId || !order.history.some((event) => event.status === "assigned")) {
     return { ok: false, reason: "invalid-transition", order };
   }
   if (!reason.trim()) return { ok: false, reason: "reason-required", order };
