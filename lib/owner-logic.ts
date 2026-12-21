@@ -222,6 +222,21 @@ export function upsertShopMenuItem(items: MenuItem[], shopId: string, nextItem: 
   return next;
 }
 
+/** Patch the latest matching item without replacing unrelated fields from a stale UI snapshot. */
+export function patchShopMenuItem(
+  items: MenuItem[],
+  shopId: string,
+  itemId: string,
+  patch: Partial<Omit<MenuItem, "id" | "shopId">>,
+): MenuItem[] {
+  if (!shopId || !itemId) return items;
+  const index = items.findIndex((item) => item.id === itemId && item.shopId === shopId);
+  if (index < 0) return items;
+  const next = items.slice();
+  next[index] = { ...items[index], ...patch, id: itemId, shopId };
+  return next;
+}
+
 /** Delete only the matching shop's record, preserving other tenants even on ID collision. */
 export function deleteShopMenuItem(items: MenuItem[], shopId: string, itemId: string): MenuItem[] {
   if (!shopId || !itemId) return items;
