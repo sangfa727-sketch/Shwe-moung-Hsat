@@ -18,14 +18,14 @@ describe("isCustomerOnlyRoleRequest", () => {
   });
 
   it.each([
-    [],
-    ["shop_owner"],
-    ["rider"],
-    ["admin"],
-    ["customer", "shop_owner"],
-    ["customer", "rider"],
-    ["customer", "admin"],
-  ])("rejects persisted role sets: %j", async (roles) => {
+    { roles: [] },
+    { roles: ["shop_owner"] },
+    { roles: ["rider"] },
+    { roles: ["admin"] },
+    { roles: ["customer", "shop_owner"] },
+    { roles: ["customer", "rider"] },
+    { roles: ["customer", "admin"] },
+  ])("rejects persisted role sets: $roles", async ({ roles }) => {
     await expect(isCustomerOnlyRoleRequest(clientWithRoles(roles), "user-123"))
       .resolves.toBe(false);
   });
