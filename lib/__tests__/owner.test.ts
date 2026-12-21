@@ -102,6 +102,10 @@ describe("option prices", () => {
       .toEqual({ ok: false, reason: "duplicate" });
     expect(buildOptions([{ name: "a", delta: -100 }]))
       .toEqual({ ok: false, reason: "negative" });
+    expect(buildOptions([{ name: "a", delta: 1.5 }]))
+      .toEqual({ ok: false, reason: "invalid-delta" });
+    expect(buildOptions([{ name: "a", delta: Number.MAX_VALUE }]))
+      .toEqual({ ok: false, reason: "invalid-delta" });
   });
   it("createOrder snapshots the option-priced unit price", () => {
     const r = createOrder({
