@@ -24,6 +24,7 @@ import { Checkout, CustomerOrders } from "./Orders";
 import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen, RoleRequestScreen } from "./Auth";
+import { canContinueRoleRequest } from "@/lib/role-request-flow";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, submitRoleRequest, type NeonAppProfile } from "@/lib/neon-auth";
 import {
@@ -65,13 +66,9 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const rejectedRoleSessionRef = useRef<string | null>(null);
   const syncChain = useRef<Promise<void>>(Promise.resolve());
   const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string) => {
-    const canSubmitRoleRequest = Boolean(
-      remote
-      && remote.role === "customer"
-      && roleRequestIntent === appContext
-      && (!remote.roleRequest
-        || (remote.roleRequest.requested_role === appContext && remote.roleRequest.status !== "approved")),
-    );
+    const canSubmitRoleRequest = Boolean(remote && canContinueRoleRequest(
+      remote.role, appContext, roleRequestIntent, remote.roleRequest,
+    ));
     if (remote && remote.role !== appContext && !canSubmitRoleRequest) {
       // A route is not an authorization boundary: reject mismatched role sessions.
       // The auth callback and session observer can report the same session concurrently.
@@ -241,7 +238,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
   // A Customer identity may submit an explicitly requested Shop/Rider application,
   // but remains a Customer until the server-side Admin approval changes its role.
-  if (authEnabled && neonProfile?.role === "customer" && roleRequestIntent === appContext) {
+  if (authEnabled && neonProfile && canContinueRoleRequest(neonProfile.role, appContext, roleRequestIntent, neonProfile.roleRequest)) {
     return (
       <>
         <NeonSessionBridge onProfile={handleNeonProfile} />
