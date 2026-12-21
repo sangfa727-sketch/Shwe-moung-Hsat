@@ -120,7 +120,7 @@ describe("shop registration: owner applies, admin approves", () => {
     expect(migrated.selectedWardId).toBe("ward-demo");
     expect(migrated.currentOwnerId).toBe("owner-demo");
     expect(migrated.currentOwnerName).toBe("ယခင်စက်တွင်းပိုင်ရှင်");
-    expect(migrated.shops[0].ownerName).toBe("ယခင်စက်တွင်းပိုင်ရှင်");
+    expect(migrated.shops.find((s) => s.id === "shop-real")?.ownerName).toBe("ယခင်စက်တွင်းပိုင်ရှင်");
   });
 
   it("does not replace another active owner while relabelling legacy shops", () => {
