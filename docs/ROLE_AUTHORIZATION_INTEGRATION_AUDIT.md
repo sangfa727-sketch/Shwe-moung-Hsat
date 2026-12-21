@@ -1,8 +1,8 @@
 # Role Authorization Integration Audit
 
-Date: 2026-12-20
+Date: 2026-12-21
 Branch reviewed: `feat/neon-backend-foundation`
-Reviewed head: `631b967ac150e859996aa433cd5aecba374da4ca`
+Reviewed head: `6ae22adb2b38f859bbc8783289816d66f8c1cc4f` (latest audited PR head before this documentation-only update)
 Scope: read-only review of Auth UI, Neon profile mapping, App routing, API routes, role schema, and tenant-security design. No database changes were made.
 
 ## Executive result
@@ -51,7 +51,7 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 
 - Public signup role choices exclude Staff, Admin, and Super Admin.
 - The API accepts only `shop_owner` or `rider` in public role requests and does not grant either role.
-- JWT authentication verifies signature/issuer and UUID subject before authenticated routes.
+- JWT authentication verifies signature, issuer, audience, explicit EdDSA algorithm, and UUID subject before authenticated routes. The hardened code is in the PR branch and CI artifact; Development Function deployment #43 has not yet been updated.
 - The role-shell module explicitly documents that it is a UI contract, not backend authorization.
 - Production database changes are not part of this work.
 
@@ -65,6 +65,19 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 6. **Frontend integration:** route each effective role to its permitted shell; support multiple roles/shell selection only when backed by server grants; show pending/rejected states separately from active access.
 7. **Security tests:** customer-to-customer IDOR, Shop A vs Shop B isolation, permission-denied direct API calls, immediate revocation, forged/client-supplied IDs, multi-shop permissions, and positive workflow tests.
 8. **End-to-end verification:** real Neon Auth user token, browser login/register/reload, approval, role activation, shell routing, API/RLS tests, full CI, and manual UX review.
+
+### P1 — Deployment workflow is not gated by PR CI
+
+- `.github/workflows/ci.yml` runs on `pull_request` and uploads a Function bundle.
+- `.github/workflows/deploy-neon-development.yml` runs independently on `push` to `main`, checks out `main`, and deploys to the Development branch.
+- There is no explicit successful-CI dependency between these workflows. The PR artifact is not automatically deployed before merge, and the current live Function remains deployment #43 until a separately verified deployment occurs.
+- Do not change the trigger or deploy behavior without first designing and testing a trustworthy exact-commit release gate.
+
+### P1 — Migration reproducibility is incomplete
+
+- Migrations `0001` and `0002` create application tables but do not provision `smh_api_runtime` or `ensure_customer_role(uuid)`.
+- The Development runbook describes these as manual provisioning steps. A clean environment created only from committed migrations cannot reproduce the currently working runtime grants/helper.
+- Do not add DDL/grants or modify Development/Production until a migration and rollback plan is reviewed and explicitly approved.
 
 ## Gate / decision
 
