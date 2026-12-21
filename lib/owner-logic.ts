@@ -23,7 +23,7 @@ export interface OptionDraft { name: string; delta: number }
 
 export type OptionsResult =
   | { ok: true; options: string[]; optionPrices: Record<string, number> }
-  | { ok: false; reason: "duplicate" | "negative" | "too-many" };
+  | { ok: false; reason: "duplicate" | "negative" | "invalid-delta" | "too-many" };
 
 /** Clean owner-entered options: trim, drop blanks, guard dupes/negatives. */
 export function buildOptions(drafts: OptionDraft[]): OptionsResult {
@@ -33,7 +33,8 @@ export function buildOptions(drafts: OptionDraft[]): OptionsResult {
     const name = d.name.trim();
     if (!name) continue;
     if (options.includes(name)) return { ok: false, reason: "duplicate" };
-    if (!Number.isFinite(d.delta) || d.delta < 0) return { ok: false, reason: "negative" };
+    if (!Number.isSafeInteger(d.delta)) return { ok: false, reason: "invalid-delta" };
+    if (d.delta < 0) return { ok: false, reason: "negative" };
     options.push(name);
     if (d.delta > 0) optionPrices[name] = Math.round(d.delta);
   }
