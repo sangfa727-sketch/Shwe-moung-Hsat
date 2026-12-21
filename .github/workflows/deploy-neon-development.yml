@@ -1,7 +1,9 @@
 name: Deploy Neon Development Function
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
 
 permissions:
@@ -13,11 +15,14 @@ concurrency:
 
 jobs:
   deploy:
+    # Only deploy a trusted main-branch push after CI passed for that exact SHA.
+    if: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout trusted main
+      - name: Checkout the exact CI-verified main commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -33,6 +38,7 @@ jobs:
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         run: |
+          set -euo pipefail
           test -n "$NEON_API_KEY"
           npx --yes neon@9.22.2 function deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --project-id steep-hill-42532956 --branch br-cool-grass-bid0kcxw --wait
       - name: Verify deployed API
