@@ -128,8 +128,19 @@ export function updateCartLine(
 ): Cart {
   const lines: CartLine[] = [];
   for (const l of cart.lines) {
-    const next = lineKey(l) === key
-      ? { ...l, option: patch.option, note: patch.note?.trim() || undefined }
+    const isTarget = lineKey(l) === key;
+    const next = isTarget
+      ? {
+          ...l,
+          // Omitted patch fields mean "leave unchanged"; an explicitly
+          // present undefined option means the user cleared the option.
+          ...(Object.prototype.hasOwnProperty.call(patch, "option")
+            ? { option: patch.option }
+            : {}),
+          ...(Object.prototype.hasOwnProperty.call(patch, "note")
+            ? { note: patch.note?.trim() || undefined }
+            : {}),
+        }
       : { ...l };
     const dup = lines.find((x) => lineKey(x) === lineKey(next));
     if (dup) {
