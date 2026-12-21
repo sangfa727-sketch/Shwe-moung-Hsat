@@ -1,17 +1,18 @@
 # Neon API foundation — Phase C1
 
-## Development function deployment
+## Development Function deployment
 - Neon project: `steep-hill-42532956`
 - Branch: `development` (`br-cool-grass-bid0kcxw`)
 - Function slug: `smhapi`
 - Runtime: Node.js 24
-- CI builds a self-contained Node 24 bundle and deploys it only to this development branch after tests pass; the active deployment is tracked in Neon
+- The current deployment workflow is triggered by `push` to `main`, checks out `main`, bundles the Function, and deploys to the Neon Development branch. It does **not** currently depend on the PR CI workflow or require a successful CI run as an explicit deployment gate.
+- The PR CI workflow runs on `pull_request` to `main`; its artifact is not automatically deployed while the PR remains unmerged.
 - Invocation URL: `https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech/`
-- Source of truth: `backend/neon-function/index.mjs`, `backend/neon-function/auth-utils.mjs`, `backend/neon-function/http-utils.mjs`, and `package.json`
+- Source of truth: `backend/neon-function/index.mjs`, `backend/neon-function/auth-utils.mjs`, `backend/neon-function/http-utils.mjs`, and `backend/neon-function/package.json`.
 
 ## Implemented endpoints
 - `GET /health`: public liveness/readiness check; executes `SELECT 1` against the branch DB and returns no DB metadata or credentials.
-- `GET /v1/me`: requires a Bearer token; verifies Managed Neon Auth JWT using injected `NEON_AUTH_JWKS_URL` and the full `NEON_AUTH_BASE_URL` issuer, including its path; bootstraps the caller as `customer` if no role exists and returns the caller's profile, assigned roles, and latest role request.
+- `GET /v1/me`: requires a Bearer token; verifies the Managed Neon Auth JWT signature using `NEON_AUTH_JWKS_URL`, enforces the Auth URL **origin** as both issuer and audience, restricts the algorithm to `EdDSA`, and validates the UUID subject. It bootstraps the caller as `customer` if no role exists and returns the caller's profile, assigned roles, and latest role request.
 - `PATCH /v1/me`: requires a Bearer token; validates and updates the authenticated caller's display name and phone. The user ID is always derived from the verified token.
 - `POST /v1/role-requests`: requires a Bearer token; accepts only `shop_owner` or `rider`, validates registration fields, and creates/updates one pending request per user. The profile, least-privilege customer role and pending request are written in one database transaction; failures roll back. It never grants the requested role.
 - Public registration cannot request or receive `admin`; elevated roles must be assigned through a separate trusted admin workflow.
@@ -31,10 +32,12 @@
 - Do not expose the database connection string or auth secrets to GitHub Pages/browser code.
 
 ## Not yet verified / next gates
-- A bundled redeployment is now automated in GitHub Actions after typecheck, unit tests, and Pages build. The workflow is scoped to the `development` branch and uses the repository secret `NEON_API_KEY`.
-- CI performs live post-deployment smoke tests for database-backed `/health`, missing/invalid JWT rejection, and disallowed CORS origins. A real user-token success path and profile/role-request database integration still require a test account.
-- Deterministic JWT unit tests cover valid signature/issuer/UUID subject, missing Bearer token, untrusted signature, wrong issuer, expired token, non-UUID subject, and unsupported signing algorithm. The latest verified run passed 164 tests across 12 files; this does not replace a real Neon Auth session test.
-- Add automated integration tests for JWT expiry/issuer/signature, unauthenticated access, profile bootstrap, and two-user isolation.
+- The currently deployed Development Function is deployment **#43**. The PR's latest JWT issuer/audience/algorithm hardening is present in the CI artifact but has **not** been deployed; do not treat the live Function as containing that fix until a new deployment is verified.
+- The PR CI workflow builds and uploads a Node 24 Function bundle, then runs typecheck, unit tests and the GitHub Pages build. This CI is separate from the current `push: main` deployment workflow.
+- CI's live post-deployment smoke tests are not part of the PR CI workflow; the separate deployment workflow runs health, unauthenticated/malformed JWT, and disallowed-CORS checks after deployment.
+- A real user-token success path and profile/role-request database integration still require a test account and end-to-end verification.
+- Deterministic JWT unit tests cover matching issuer/audience, missing Bearer token, wrong/missing audience, untrusted signature, wrong issuer, expired token, non-UUID subject, and unsupported signing algorithm. The latest previously verified CI run was #159 on `6ae22adb2b38f859bbc8783289816d66f8c1cc4f`; any new commit requires a fresh exact-head CI result.
+- Runtime role provisioning and `ensure_customer_role(uuid)` are documented as manual Development preflight steps, not reproduced by the committed migrations. A clean database initialized from migrations alone is therefore not yet API-runnable.
 - Development application tables do not yet have RLS policies; no business data endpoints are exposed. Add tenant-aware RLS and API role/resource authorization guards before enabling business endpoints.
 - Add transactional checkout and order-state transition services only after authorization tests.
 - Configure production SMTP before production account verification; shared development mail is not a production mail plan.
