@@ -11,7 +11,7 @@ import {
 } from "@/lib/rider-logic";
 import {
   OWNER_GROUP_LABELS, PREP_EXTRA_CHOICES, acceptSecondsLeft, formatCountdown,
-  groupOwnerOrders, orderSummaryText,
+  findOwnerOrder, groupOwnerOrders, orderSummaryText,
 } from "@/lib/owner-logic";
 import {
   adminCancelOrder, bulkAssignRider, canAdminCancel, filterByDateRange, groupAdminOrders,
@@ -891,7 +891,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
               </button>
               <button type="button" data-testid="reject-confirm"
                 onClick={() => {
-                  const order = state.orders.find((o) => o.id === rejectId);
+                  const order = findOwnerOrder(state.orders, shop.id, rejectId);
                   setRejectId(null);
                   setDetailId(null);
                   if (order) onAction(order, "reject", rejectReason);
