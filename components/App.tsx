@@ -56,6 +56,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const storageSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [profile, setProfile] = useState<Profile | null>(null);
   const [neonProfile, setNeonProfile] = useState<NeonAppProfile | null>(null);
+  const neonProfileRef = useRef<NeonAppProfile | null>(null);
+  neonProfileRef.current = neonProfile;
   const [neonSessionActive, setNeonSessionActive] = useState(false);
   const [profileRetryKey, setProfileRetryKey] = useState(0);
   // OAuth callback carries a public role-request intent; this never grants a role.
@@ -78,7 +80,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     // Keep any previously loaded profile and expose an explicit retry path instead.
     if (!remote && errorMessage && sessionPresent) {
       // Never retain a profile from a previous account after a cross-account session switch.
-      if (neonProfile?.id !== sessionUserId) {
+      if (neonProfileRef.current?.id !== sessionUserId) {
         setNeonProfile(null);
         setProfile(null);
       }
@@ -123,7 +125,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     setAuthChecked(true);
     if (!remote) setGuest(false);
     if (errorMessage) showToast(errorMessage);
-  }, [appContext, roleRequestIntent, neonProfile]);
+  }, [appContext, roleRequestIntent]);
 
   // Connected mode: state အပြောင်းအလဲတိုင်းကို Supabase ဆီ diff sync ပို့တယ်။
   // Demo mode မှာတော့ အရင်အတိုင်း စက်ထဲမှာပဲ သိမ်းတယ်။
