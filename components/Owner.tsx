@@ -320,6 +320,8 @@ function OwnerMenu({ state, setState, shop, showToast }: {
     token: string; message: string; verify: (items: MenuItem[]) => boolean;
   } | null>(null);
   const handledMenuMutationRef = useRef<string | null>(null);
+  const [pendingCategoryAdd, setPendingCategoryAdd] = useState<{ name: string; token: string } | null>(null);
+  const handledCategoryAddRef = useRef<string | null>(null);
 
   const shopItems = state.items.filter((i) => i.shopId === shop.id);
   // One shared category list with Admin + customer circles.
@@ -357,6 +359,16 @@ function OwnerMenu({ state, setState, shop, showToast }: {
       : "Menu ပြောင်းလဲမှု မအောင်မြင်ပါ — နောက်ဆုံးအချက်အလက်ကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
     setPendingMenuMutation(null);
   }, [state.items, pendingMenuMutation, showToast]);
+
+  useEffect(() => {
+    if (!pendingCategoryAdd || handledCategoryAddRef.current === pendingCategoryAdd.token) return;
+    handledCategoryAddRef.current = pendingCategoryAdd.token;
+    const exists = state.shopCategories.some((category) => category.name === pendingCategoryAdd.name);
+    showToast(exists
+      ? "\u201c" + pendingCategoryAdd.name + "\u201d ကို Admin အမျိုးအစား စာရင်းထဲ ထည့်ပြီးပါပြီ"
+      : "\u201c" + pendingCategoryAdd.name + "\u201d အမျိုးအစား မထည့်နိုင်ပါ — နောက်ဆုံးစာရင်းကို ပြန်စစ်ပါ");
+    setPendingCategoryAdd(null);
+  }, [state.shopCategories, pendingCategoryAdd, showToast]);
 
   function applyItems(
     update: (items: MenuItem[]) => MenuItem[],
@@ -509,14 +521,18 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           sharedCategories={sharedCategories} showToast={showToast}
           onClose={() => setCategoryOpen(false)}
           onAddCategory={(name) => {
+            if (pendingCategoryAdd) {
+              showToast("အမျိုးအစား ထည့်သွင်းနေပါတယ် — ခဏစောင့်ပါ");
+              return;
+            }
             const categoryId = uid("cat");
+            setPendingCategoryAdd({ name, token: uid("categoryadd") });
             setState((st) => {
               if (!st) return st;
               const latestCategories = ensureShopCategories(st.shopCategories, st.shops, st.items);
               const result = ensureSharedCategory(latestCategories, name, categoryId);
               return result.created ? { ...st, shopCategories: result.categories } : st;
             });
-            return true;
           }} />
       )}
 
@@ -615,8 +631,8 @@ function CategorySheet({ shop, items, sharedCategories, showToast, onClose, onAd
   shop: Shop; items: MenuItem[]; sharedCategories: ShopCategory[];
   showToast: (m: string) => void;
   onClose: () => void;
-  /** Returns true when a brand-new shared category was created. */
-  onAddCategory: (name: string) => boolean;
+  /** Queues a shared category add; completion is confirmed from committed state. */
+  onAddCategory: (name: string) => void;
 }) {
   const [newName, setNewName] = useState("");
   const countOf = (name: string) =>
@@ -661,10 +677,8 @@ function CategorySheet({ shop, items, sharedCategories, showToast, onClose, onAd
                 showToast("ဒီအမျိုးအစား Admin စာရင်းထဲမှာ ရှိပြီးသားပါ");
                 return;
               }
-              if (onAddCategory(name)) {
-                setNewName("");
-                showToast(`“${name}” ကို Admin အမျိုးအစား စာရင်းထဲ ထည့်ပြီးပါပြီ`);
-              }
+              onAddCategory(name);
+              setNewName("");
             }}
             className="primary-grad min-h-[48px] shrink-0 rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
             ထည့်ရန်
@@ -718,7 +732,7 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
     }
     onSubmit({
       id: initial?.id ?? uid("item"), shopId: shop.id, name: name.trim(),
-      price: Math.round(priceNum), category: category.trim(),
+      price: priceNum, category: category.trim(),
       description: description.trim(), photoDataUrl: photo, isAvailable,
       isPopular: isPopular || undefined,
       options: built.options.length ? built.options : undefined,
