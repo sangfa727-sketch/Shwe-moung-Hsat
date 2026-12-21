@@ -56,6 +56,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const storageSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [profile, setProfile] = useState<Profile | null>(null);
   const [neonProfile, setNeonProfile] = useState<NeonAppProfile | null>(null);
+  const [neonSessionActive, setNeonSessionActive] = useState(false);
+  const [profileRetryKey, setProfileRetryKey] = useState(0);
   // OAuth callback carries a public role-request intent; this never grants a role.
   const [roleRequestIntent] = useState<AppContext | null>(() => {
     if (typeof window === "undefined") return null;
@@ -70,7 +72,15 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   // Prevent duplicate mismatch handling when the auth callback and session observer race.
   const rejectedRoleSessionRef = useRef<string | null>(null);
   const syncChain = useRef<Promise<void>>(Promise.resolve());
-  const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string) => {
+  const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string, sessionPresent = Boolean(remote)) => {
+    setNeonSessionActive(sessionPresent);
+    // A profile/API failure must not turn a valid Better Auth session into a signed-out state.
+    // Keep any previously loaded profile and expose an explicit retry path instead.
+    if (!remote && errorMessage && sessionPresent) {
+      setRemoteError(errorMessage);
+      setAuthChecked(true);
+      return;
+    }
     const hasCurrentAppRole = Boolean(remote && hasAppContextRole(remote.roles, appContext));
     const isCustomerOnly = Boolean(remote && remote.roles.length === 1 && remote.roles[0] === "customer");
     const canSubmitRoleRequest = Boolean(remote && isCustomerOnly && canContinueRoleRequest(
@@ -296,10 +306,31 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     toastTimer.current = setTimeout(() => setToast(""), 2600);
   }
 
+  if (authEnabled && authChecked && neonSessionActive && !profile && !guest) {
+    return (
+      <>
+        <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />
+        <div className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] flex-col justify-center px-4 py-8">
+          <section className="card-premium space-y-3 rounded-[18px] p-5" data-testid="neon-profile-recovery">
+            <h1 className="text-lg font-extrabold">Account Session ရှိနေပါသည်</h1>
+            <p role="alert" className="text-sm leading-relaxed text-ink/70">{remoteError || "Profile ကို ဖတ်မရသေးပါ။"} Session ကို မထွက်စေဘဲ ပြန်လည်ချိတ်ဆက်နိုင်ပါသည်။</p>
+            <PrimaryBtn testId="neon-profile-retry" onClick={() => setProfileRetryKey((value) => value + 1)}>ပြန်ကြိုးစားရန်</PrimaryBtn>
+            <button type="button" data-testid="neon-profile-signout" onClick={() => {
+              void neonAuth.signOut().then((result) => {
+                if (result.error) { showToast("အကောင့်ထွက်မရပါ — ပြန်ကြိုးစားပါ"); return; }
+                handleNeonProfile(null, undefined, false);
+              }).catch(() => showToast("အကောင့်ထွက်မရပါ — ပြန်ကြိုးစားပါ"));
+            }} className="min-h-[46px] w-full rounded-full bg-teal-soft px-5 text-sm font-extrabold text-teal ring-1 ring-primary/30">အကောင့်ထွက်ရန်</button>
+          </section>
+        </div>
+      </>
+    );
+  }
+
   if (authEnabled && authChecked && !profile && !guest) {
     return (
       <>
-      <NeonSessionBridge onProfile={handleNeonProfile} />
+      <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />
       <AuthScreen appContext={appContext} showToast={showToast}
         onDone={(remote: NeonAppProfile) => handleNeonProfile(remote)}
         onGuest={() => setGuest(true)} />
@@ -308,7 +339,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   }
 
   if (!state || (connected && !authChecked) || (authEnabled && !authChecked)) {
-    return <><NeonSessionBridge onProfile={handleNeonProfile} /><SplashScreen /></>;
+    return <><NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} /><SplashScreen /></>;
   }
 
   // A Customer identity may submit an explicitly requested Shop/Rider application,
@@ -432,7 +463,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const cartBarVisible = totals.itemCount > 0 && view === "home";
   return (
     <>
-    <NeonSessionBridge onProfile={handleNeonProfile} />
+    <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />
     <div className={`app-column mx-auto min-h-dvh w-full max-w-[440px] ${cartBarVisible ? "pb-52" : "pb-28"}`}>
       <header className="glass-header sticky top-0 z-30 text-ink">
         <div className="px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -665,8 +696,9 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 }
 
 /** Keeps BetterAuthReactAdapter session state reactive, including cross-tab sign-out. */
-function NeonSessionBridge({ onProfile }: {
-  onProfile: (profile: NeonAppProfile | null, errorMessage?: string) => void;
+function NeonSessionBridge({ onProfile, retryKey }: {
+  onProfile: (profile: NeonAppProfile | null, errorMessage?: string, sessionPresent?: boolean) => void;
+  retryKey: number;
 }) {
   const { data: session, isPending, error } = neonAuth.useSession();
 
@@ -674,20 +706,20 @@ function NeonSessionBridge({ onProfile }: {
     if (isPending) return;
     let alive = true;
     if (error) {
-      onProfile(null, "Neon Auth session ကို အတည်မပြုနိုင်ပါ — ပြန်ဝင်ပေးပါ");
+      onProfile(null, "Neon Auth session ကို အတည်မပြုနိုင်ပါ — ပြန်ဝင်ပေးပါ", Boolean(session?.user));
       return () => { alive = false; };
     }
     if (!session?.user) {
-      onProfile(null);
+      onProfile(null, undefined, false);
       return () => { alive = false; };
     }
     void loadNeonProfile().then((remote) => {
       if (alive) onProfile(remote);
     }).catch(() => {
-      if (alive) onProfile(null, "Neon Profile ကို ပြန်ဖတ်မရပါ — အင်တာနက်နှင့် API ကို စစ်ပါ");
+      if (alive) onProfile(null, "Neon Profile ကို ပြန်ဖတ်မရပါ — အင်တာနက်နှင့် API ကို စစ်ပါ", true);
     });
     return () => { alive = false; };
-  }, [session, isPending, error, onProfile]);
+  }, [session, isPending, error, onProfile, retryKey]);
 
   return null;
 }
