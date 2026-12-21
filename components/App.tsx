@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, MenuItem, Order, Shop, Ward } from "@/lib/types";
 import {
   addToCart, cartTotals, clearCart, etaMinutes, formatMMK,
@@ -56,6 +56,17 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const profileRef = useRef<Profile | null>(null);
   profileRef.current = profile;
   const syncChain = useRef<Promise<void>>(Promise.resolve());
+  const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string) => {
+    setNeonProfile(remote);
+    setProfile(remote ? {
+      id: remote.id, role: remote.role, name: remote.name, phone: remote.phone,
+      shopId: remote.shopId, riderId: remote.riderId,
+    } : null);
+    setRemoteError(errorMessage || "");
+    setAuthChecked(true);
+    if (!remote) setGuest(false);
+    if (errorMessage) showToast(errorMessage);
+  }, []);
 
   // Connected mode: state အပြောင်းအလဲတိုင်းကို Supabase ဆီ diff sync ပို့တယ်။
   // Demo mode မှာတော့ အရင်အတိုင်း စက်ထဲမှာပဲ သိမ်းတယ်။
@@ -153,40 +164,6 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  // Neon Managed Auth session is independent from the legacy business-data adapter.
-  useEffect(() => {
-    if (!authEnabled) return;
-    let alive = true;
-    async function loadNeonSession() {
-      try {
-        const session = await neonAuth.getSession();
-        if (!alive) return;
-        if (!session.data?.user) {
-          setProfile(null);
-          setNeonProfile(null);
-          return;
-        }
-        const remote = await loadNeonProfile();
-        if (!alive) return;
-        setNeonProfile(remote);
-        setProfile({
-          id: remote.id, role: remote.role, name: remote.name, phone: remote.phone,
-          shopId: remote.shopId, riderId: remote.riderId,
-        });
-      } catch {
-        if (alive) {
-          setProfile(null);
-          setNeonProfile(null);
-          setRemoteError("Neon Auth ချိတ်ဆက်မှု မအောင်မြင်ပါ — အင်တာနက်နှင့် Development Auth ကို စစ်ပါ");
-        }
-      } finally {
-        if (alive) setAuthChecked(true);
-      }
-    }
-    void loadNeonSession();
-    return () => { alive = false; };
-  }, [authEnabled]);
-
   // Auto-cancel pending orders the shop did not accept in time.
   useEffect(() => {
     const tick = () => {
@@ -212,6 +189,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
   if (authEnabled && authChecked && !profile && !guest) {
     return (
+      <>
+      <NeonSessionBridge onProfile={handleNeonProfile} />
       <AuthScreen appContext={appContext} showToast={showToast}
         onDone={(remote: NeonAppProfile) => {
           setNeonProfile(remote);
@@ -220,11 +199,12 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
           setGuest(false);
         }}
         onGuest={() => setGuest(true)} />
+      </>
     );
   }
 
   if (!state || (connected && !authChecked) || (authEnabled && !authChecked)) {
-    return <SplashScreen />;
+    return <><NeonSessionBridge onProfile={handleNeonProfile} /><SplashScreen /></>;
   }
 
   const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0] ?? {
@@ -285,6 +265,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
   const cartBarVisible = totals.itemCount > 0 && view === "home";
   return (
+    <>
+    <NeonSessionBridge onProfile={handleNeonProfile} />
     <div className={`app-column mx-auto min-h-dvh w-full max-w-[440px] ${cartBarVisible ? "pb-52" : "pb-28"}`}>
       <header className="glass-header sticky top-0 z-30 text-ink">
         <div className="px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -497,7 +479,36 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
         </div>
       )}
     </div>
+    </>
   );
+}
+
+/** Keeps BetterAuthReactAdapter session state reactive, including cross-tab sign-out. */
+function NeonSessionBridge({ onProfile }: {
+  onProfile: (profile: NeonAppProfile | null, errorMessage?: string) => void;
+}) {
+  const { data: session, isPending, error } = neonAuth.useSession();
+
+  useEffect(() => {
+    if (isPending) return;
+    let alive = true;
+    if (error) {
+      onProfile(null, "Neon Auth session ကို အတည်မပြုနိုင်ပါ — ပြန်ဝင်ပေးပါ");
+      return () => { alive = false; };
+    }
+    if (!session?.user) {
+      onProfile(null);
+      return () => { alive = false; };
+    }
+    void loadNeonProfile().then((remote) => {
+      if (alive) onProfile(remote);
+    }).catch(() => {
+      if (alive) onProfile(null, "Neon Profile ကို ပြန်ဖတ်မရပါ — အင်တာနက်နှင့် API ကို စစ်ပါ");
+    });
+    return () => { alive = false; };
+  }, [session, isPending, error, onProfile]);
+
+  return null;
 }
 
 /* ------------------------------ Home ------------------------------ */
