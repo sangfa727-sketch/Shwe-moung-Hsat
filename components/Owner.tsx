@@ -7,7 +7,7 @@ import {
 import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/order-logic";
 import {
   WEEKDAY_LABELS, buildOptions, bulkSetAvailable,
-  deleteShopMenuItem, duplicateItem, filterMenuItems, patchShopMenuItem, upsertOwnerShop, upsertShopMenuItem,
+  deleteShopMenuItem, duplicateItem, filterMenuItems, patchShopMenuItem, replaceShopMenuItemIfUnchanged, upsertOwnerShop, upsertShopMenuItem,
   ownerSettlement, ownerTodaySummary, parseTimeToMinutes,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
@@ -449,16 +449,27 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           onSubmit={(item) => {
             // A new category name joins the shared Admin list in the
             // same save — never a disconnected per-shop category.
+            const originalItem = editingItem === "new" ? null : editingItem;
+            const nextItems = originalItem
+              ? replaceShopMenuItemIfUnchanged(state.items, shop.id, originalItem, item)
+              : upsertShopMenuItem(state.items, shop.id, item);
+            if (nextItems === state.items) {
+              showToast("Menu ကို အခြားနေရာမှ ပြင်ထားပြီးပါပြီ။ နောက်ဆုံးအချက်အလက်ကို ပြန်ဖွင့်ပြီး ပြင်ပါ");
+              return;
+            }
             const r = ensureSharedCategory(sharedCategories, item.category, uid("cat"));
-            setState((st) => (st ? {
-              ...st,
-              items: upsertShopMenuItem(st.items, shop.id, item),
-              shopCategories: r.categories,
-            } : st));
+            setState((st) => {
+              if (!st) return st;
+              const committedItems = originalItem
+                ? replaceShopMenuItemIfUnchanged(st.items, shop.id, originalItem, item)
+                : upsertShopMenuItem(st.items, shop.id, item);
+              if (committedItems === st.items) return st;
+              return { ...st, items: committedItems, shopCategories: r.categories };
+            });
             setEditingItem(null);
             showToast(r.created
               ? `Menu သိမ်းပြီး “${item.category}” အမျိုးအစားကို Admin စာရင်းထဲ ထည့်ပြီးပါပြီ`
-              : editingItem === "new" ? "Menu အသစ် တင်ပြီးပါပြီ" : "Menu ပြင်ပြီးပါပြီ");
+              : originalItem ? "Menu ပြင်ပြီးပါပြီ" : "Menu အသစ် တင်ပြီးပါပြီ");
           }} />
       )}
 
