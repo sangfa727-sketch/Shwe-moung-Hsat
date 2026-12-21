@@ -3,7 +3,7 @@ import { addToCart, clearCart } from "../logic";
 import { applyOrderActionToOrders } from "../order-action-logic";
 import {
   applyAutoCancel, canTransition, createOrder, filterOrders, isOverdue,
-  isValidMyanmarPhone, normalizePhone, reorderToCart, replaceOrder, transitionOrder,
+  isValidMyanmarPhone, normalizePhone, reorderToCart, mutateOrder, replaceOrder, transitionOrder,
 } from "../order-logic";
 import { demoSeedState as seedState } from "../seed";
 
@@ -264,6 +264,53 @@ describe("tenant-scoped order replacement", () => {
     const replaced = replaceOrder(orders, { ...first.order, shopId: "another-shop", status: "accepted" });
     expect(replaced).toBe(orders);
     expect(replaced[0].status).toBe("pending");
+  });
+});
+
+describe("latest-state tenant-scoped order mutations", () => {
+  it("applies an action to the latest order and preserves intervening history and notes", () => {
+    const created = makeOrder();
+    if (!created.ok) throw new Error("order");
+    const latest = {
+      ...created.order,
+      riderNotes: [{ at: NOW + 1, text: "arrived" }],
+      history: [...created.order.history, { status: "accepted" as const, at: NOW + 1 }],
+      status: "accepted" as const,
+    };
+    const result = mutateOrder([latest], created.order.id, created.order.shopId, (current) => ({
+      ...current,
+      riderNotes: [...(current.riderNotes ?? []), { at: NOW + 2, text: "customer called" }],
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.orders[0].status).toBe("accepted");
+    expect(result.orders[0].history).toEqual(latest.history);
+    expect(result.orders[0].riderNotes).toEqual([
+      { at: NOW + 1, text: "arrived" },
+      { at: NOW + 2, text: "customer called" },
+    ]);
+  });
+
+  it("rejects missing, duplicate, cross-shop, and invalid mutations without changing state", () => {
+    const created = makeOrder();
+    if (!created.ok) throw new Error("order");
+    const duplicate = { ...created.order, code: "SMH-DUP" };
+    const same = [created.order, duplicate];
+    const update = (current: typeof created.order) => ({ ...current, status: "accepted" as const });
+    expect(mutateOrder([], created.order.id, created.order.shopId, update)).toMatchObject({ ok: false, reason: "not-found", orders: [] });
+    expect(mutateOrder(same, created.order.id, created.order.shopId, update)).toMatchObject({ ok: false, reason: "ambiguous", orders: same });
+    expect(mutateOrder([created.order], created.order.id, "other-shop", update)).toMatchObject({ ok: false, reason: "not-found", orders: [created.order] });
+    expect(mutateOrder([created.order], created.order.id, created.order.shopId, () => null)).toMatchObject({ ok: false, reason: "rejected", orders: [created.order] });
+  });
+
+  it("rejects an updater that attempts to change the tenant-scoped identity", () => {
+    const created = makeOrder();
+    if (!created.ok) throw new Error("order");
+    const result = mutateOrder([created.order], created.order.id, created.order.shopId, (current) => ({
+      ...current, shopId: "other-shop",
+    }));
+    expect(result).toMatchObject({ ok: false, reason: "rejected" });
+    expect(result.orders[0]).toBe(created.order);
   });
 });
 
