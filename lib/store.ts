@@ -176,6 +176,28 @@ export function migrateState(parsed: AppState): AppState {
   return parsed;
 }
 
+/**
+ * Validate the minimum structural contract required before migration.
+ * Older v1 records may not contain orders (the migration creates them),
+ * but every supported stored version must retain a cart with a lines array.
+ */
+export function isValidStoredStateShape(value: unknown): value is AppState {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<AppState>;
+  if (!Array.isArray(candidate.wards) || !Array.isArray(candidate.shops) || !Array.isArray(candidate.items)) {
+    return false;
+  }
+  if (!candidate.cart || typeof candidate.cart !== "object" || !Array.isArray(candidate.cart.lines)) {
+    return false;
+  }
+  if (Number.isFinite(candidate.schemaVersion)
+    && (candidate.schemaVersion as number) >= 2
+    && !Array.isArray(candidate.orders)) {
+    return false;
+  }
+  return true;
+}
+
 export interface LoadedStateSnapshot {
   state: AppState;
   /** Exact raw value observed before this tab starts editing. */
@@ -189,8 +211,10 @@ export function loadStateWithSnapshot(): LoadedStateSnapshot {
   try {
     raw = window.localStorage.getItem(KEY);
     if (!raw) return { state: seedState(), snapshot: null, canPersist: true };
-    const parsed = JSON.parse(raw) as AppState;
-    if (!parsed || !Array.isArray(parsed.wards) || !Array.isArray(parsed.shops) || !Array.isArray(parsed.items)) {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidStoredStateShape(parsed)) {
+      // Keep the original bytes untouched; a partial/corrupt state must never
+      // be silently replaced by a fresh seed on the next persistence cycle.
       return { state: seedState(), snapshot: raw, canPersist: false };
     }
     return { state: migrateState(parsed), snapshot: raw, canPersist: true };
