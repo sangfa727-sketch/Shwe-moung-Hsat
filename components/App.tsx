@@ -53,6 +53,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const [storageIssue, setStorageIssue] = useState<"conflict" | "unavailable" | "invalid" | null>(null);
   const storageSnapshotRef = useRef<string | null>(null);
   const storageConflictRef = useRef(false);
+  const storageSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [profile, setProfile] = useState<Profile | null>(null);
   const [neonProfile, setNeonProfile] = useState<NeonAppProfile | null>(null);
   // OAuth callback carries a public role-request intent; this never grants a role.
@@ -159,15 +160,21 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   }, []);
   useEffect(() => {
     if (!state || connected || authEnabled || storageConflictRef.current) return;
-    const saved = saveStateIfUnchanged(state, storageSnapshotRef.current);
-    if (saved.ok) {
-      storageSnapshotRef.current = saved.snapshot;
-    } else if (saved.reason === "conflict") {
-      storageConflictRef.current = true;
-      setStorageIssue("conflict");
-    } else {
+    const stateToSave = state;
+    storageSaveChainRef.current = storageSaveChainRef.current.then(async () => {
+      if (storageConflictRef.current) return;
+      const saved = await saveStateIfUnchanged(stateToSave, storageSnapshotRef.current);
+      if (saved.ok) {
+        storageSnapshotRef.current = saved.snapshot;
+      } else if (saved.reason === "conflict") {
+        storageConflictRef.current = true;
+        setStorageIssue("conflict");
+      } else {
+        setStorageIssue("unavailable");
+      }
+    }).catch(() => {
       setStorageIssue("unavailable");
-    }
+    });
   }, [state, connected, authEnabled]);
 
   // Another same-origin tab changed or cleared the persisted snapshot.
