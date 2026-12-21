@@ -1,6 +1,6 @@
 import type { Order } from "./types";
 import { acceptWithPrep } from "./owner-logic";
-import { replaceOrder, transitionOrder, type OrderAction } from "./order-logic";
+import { transitionOrder, type OrderAction } from "./order-logic";
 
 export interface OrderActionRequest {
   orderId: string;
