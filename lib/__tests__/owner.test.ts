@@ -7,7 +7,7 @@ import {
   bulkSetAvailable, deleteCategory, duplicateItem, filterMenuItems,
   deleteShopMenuItem, findOwnerOrder, formatCountdown, groupOwnerOrders, listCategories, moveCategory,
   orderSummaryText, ownerSettlement, ownerTodaySummary, renameCategory,
-  salesByDay, topItems, patchShopMenuItem, upsertOwnerShop, upsertShopMenuItem,
+  salesByDay, topItems, patchShopMenuItem, replaceShopMenuItemIfUnchanged, upsertOwnerShop, upsertShopMenuItem,
 } from "../owner-logic";
 import { migrateState } from "../store";
 import { demoSeedState as seedState } from "../seed";
@@ -269,6 +269,15 @@ describe("owner order groups + today summary", () => {
     expect(patchShopMenuItem([latest, other], "s1", "i1", { isAvailable: false }))
       .toEqual([{ ...latest, isAvailable: false }, other]);
     expect(patchShopMenuItem([other], "s1", "i1", { isAvailable: false })).toEqual([other]);
+  });
+  it("rejects stale menu edit snapshots instead of overwriting newer changes", () => {
+    const original = { ...item };
+    const newer = { ...item, name: "နောက်ဆုံးပြင်ထားသောအမည်", price: 5200 };
+    const staleEdit = { ...original, description: "အဟောင်းကနေ ပြင်ထားသည်" };
+    expect(replaceShopMenuItemIfUnchanged([newer], "s1", original, staleEdit)).toEqual([newer]);
+    expect(replaceShopMenuItemIfUnchanged([original], "s1", original, staleEdit)).toEqual([staleEdit]);
+    expect(replaceShopMenuItemIfUnchanged([original], "s2", original, staleEdit)).toEqual([original]);
+    expect(replaceShopMenuItemIfUnchanged([], "s1", original, staleEdit)).toEqual([]);
   });
   it("upserts menu items only inside the active shop even when IDs collide", () => {
     const otherItem = { ...item, id: "shared-id", shopId: "s2", name: "တခြားဆိုင်" };
