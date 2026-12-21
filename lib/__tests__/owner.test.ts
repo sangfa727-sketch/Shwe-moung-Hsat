@@ -7,7 +7,7 @@ import {
   bulkSetAvailable, deleteCategory, duplicateItem, filterMenuItems,
   deleteShopMenuItem, findOwnerOrder, formatCountdown, groupOwnerOrders, listCategories, moveCategory,
   orderSummaryText, ownerSettlement, ownerTodaySummary, renameCategory,
-  salesByDay, topItems,
+  salesByDay, topItems, upsertShopMenuItem,
 } from "../owner-logic";
 import { migrateState } from "../store";
 import { demoSeedState as seedState } from "../seed";
@@ -255,9 +255,18 @@ describe("owner order groups + today summary", () => {
   });
   it("deletes a menu item only when it belongs to the active shop", () => {
     const ownItem = { ...item, id: "shared-id", shopId: "s1" };
-    const otherItem = { ...item, id: "other-id", shopId: "s2" };
+    const otherItem = { ...item, id: "shared-id", shopId: "s2" };
     expect(deleteShopMenuItem([ownItem, otherItem], "s1", "shared-id")).toEqual([otherItem]);
-    expect(deleteShopMenuItem([ownItem, otherItem], "s1", "other-id")).toEqual([ownItem, otherItem]);
+    expect(deleteShopMenuItem([ownItem, otherItem], "s1", "missing-id")).toEqual([ownItem, otherItem]);
+  });
+  it("upserts menu items only inside the active shop even when IDs collide", () => {
+    const otherItem = { ...item, id: "shared-id", shopId: "s2", name: "တခြားဆိုင်" };
+    const ownItem = { ...item, id: "shared-id", shopId: "s1", name: "ကိုယ့်ဆိုင်" };
+    const updatedOwn = { ...ownItem, name: "ပြင်ပြီး" };
+    expect(upsertShopMenuItem([otherItem, ownItem], "s1", updatedOwn))
+      .toEqual([otherItem, updatedOwn]);
+    expect(upsertShopMenuItem([otherItem], "s1", ownItem)).toEqual([otherItem]);
+    expect(upsertShopMenuItem([ownItem], "s2", ownItem)).toEqual([ownItem]);
   });
   it("resolves reject targets only from the active shop", () => {
     const own = order({ id: "same-id", shopId: "s1" });
