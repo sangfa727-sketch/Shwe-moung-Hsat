@@ -180,18 +180,20 @@ export interface LoadedStateSnapshot {
   state: AppState;
   /** Exact raw value observed before this tab starts editing. */
   snapshot: string | null;
+  /** False when stored data could not be parsed safely; never overwrite it. */
+  canPersist: boolean;
 }
 
 export function loadStateWithSnapshot(): LoadedStateSnapshot {
   let raw: string | null = null;
   try {
     raw = window.localStorage.getItem(KEY);
-    if (!raw) return { state: seedState(), snapshot: null };
+    if (!raw) return { state: seedState(), snapshot: null, canPersist: true };
     const parsed = JSON.parse(raw) as AppState;
     if (!parsed || !Array.isArray(parsed.wards) || !Array.isArray(parsed.shops) || !Array.isArray(parsed.items)) {
-      return { state: seedState(), snapshot: raw };
+      return { state: seedState(), snapshot: raw, canPersist: false };
     }
-    return { state: migrateState(parsed), snapshot: raw };
+    return { state: migrateState(parsed), snapshot: raw, canPersist: true };
   } catch {
     return { state: seedState(), snapshot: raw };
   }
