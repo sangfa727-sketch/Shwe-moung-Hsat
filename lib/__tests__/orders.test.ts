@@ -3,7 +3,7 @@ import { addToCart, clearCart } from "../logic";
 import { applyOrderActionToOrders } from "../order-action-logic";
 import {
   applyAutoCancel, canTransition, createOrder, filterOrders, isOverdue,
-  isValidMyanmarPhone, normalizePhone, reorderToCart, transitionOrder,
+  isValidMyanmarPhone, normalizePhone, reorderToCart, replaceOrder, transitionOrder,
 } from "../order-logic";
 import { demoSeedState as seedState } from "../seed";
 
@@ -234,6 +234,38 @@ describe("filterOrders", () => {
   });
 });
 
+
+describe("tenant-scoped order replacement", () => {
+  it("replaces only the matching shop order when IDs collide across shops", () => {
+    const first = makeOrder();
+    if (!first.ok) throw new Error("order");
+    const otherShop = { ...first.order, shopId: "another-shop", status: "pending" as const };
+    const next = { ...first.order, status: "accepted" as const };
+    const replaced = replaceOrder([otherShop, first.order], next);
+    expect(replaced[0]).toBe(otherShop);
+    expect(replaced[1]).toBe(next);
+  });
+
+  it("does not mutate when the tenant-scoped order identity is duplicated", () => {
+    const first = makeOrder();
+    if (!first.ok) throw new Error("order");
+    const duplicate = { ...first.order, code: "SMH-DUP" };
+    const orders = [first.order, duplicate];
+    const replaced = replaceOrder(orders, { ...first.order, status: "accepted" });
+    expect(replaced).toBe(orders);
+    expect(replaced[0].status).toBe("pending");
+    expect(replaced[1].status).toBe("pending");
+  });
+
+  it("does not replace an order from another shop", () => {
+    const first = makeOrder();
+    if (!first.ok) throw new Error("order");
+    const orders = [first.order];
+    const replaced = replaceOrder(orders, { ...first.order, shopId: "another-shop", status: "accepted" });
+    expect(replaced).toBe(orders);
+    expect(replaced[0].status).toBe("pending");
+  });
+});
 
 describe("latest-state order actions", () => {
   it("does not accept an order after auto-cancel has committed", () => {

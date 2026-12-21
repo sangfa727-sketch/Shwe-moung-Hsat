@@ -186,7 +186,17 @@ export function transitionOrder(
 }
 
 export function replaceOrder(orders: Order[], next: Order): Order[] {
-  return orders.map((o) => (o.id === next.id ? next : o));
+  const matches = orders.filter((order) => order.id === next.id && order.shopId === next.shopId);
+  // A missing or duplicate tenant-scoped identity is ambiguous; preserve state.
+  if (matches.length !== 1) return orders;
+  let replaced = false;
+  return orders.map((order) => {
+    if (!replaced && order.id === next.id && order.shopId === next.shopId) {
+      replaced = true;
+      return next;
+    }
+    return order;
+  });
 }
 
 /* ---------------------------- Auto-cancel ---------------------------- */
