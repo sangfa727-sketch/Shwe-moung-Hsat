@@ -195,7 +195,7 @@ export function loadStateWithSnapshot(): LoadedStateSnapshot {
     }
     return { state: migrateState(parsed), snapshot: raw, canPersist: true };
   } catch {
-    return { state: seedState(), snapshot: raw };
+    return { state: seedState(), snapshot: raw, canPersist: false };
   }
 }
 
