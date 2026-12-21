@@ -20,11 +20,11 @@ type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 function applyOrder(
   setState: SetState,
   order: Order,
-  update: (current: Order) => Order | null,
+  update: (current: Order, currentState: AppState) => Order | null,
 ) {
   setState((st) => {
     if (!st) return st;
-    const result = mutateOrder(st.orders, order.id, order.shopId, update);
+    const result = mutateOrder(st.orders, order.id, order.shopId, (current) => update(current, st));
     return result.ok ? { ...st, orders: result.orders } : st;
   });
 }
@@ -994,7 +994,7 @@ function AssignBoard({ state, setState, showToast, now }: {
                 <Chip key={r.id} testId={`board-assign-${order.id}-${r.id}`}
                   onClick={() => {
                     applyOrder(setState, order, (current) => {
-                      const latestRider = state.riders.find((candidate) => candidate.id === r.id);
+                      const latestRider = currentState.riders.find((candidate) => candidate.id === r.id);
                       if (!latestRider) return null;
                       const result = assignRider(current, latestRider);
                       return result.ok ? result.order : null;
