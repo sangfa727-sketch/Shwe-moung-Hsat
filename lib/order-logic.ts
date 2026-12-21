@@ -2,7 +2,7 @@ import type {
   Cart, MenuItem, Order, OrderStatus, PaymentMethod, Shop, Ward,
 } from "./types";
 import {
-  addToCart, cartTotals, clearCart, etaMinutes, isShopOpenNow, uid,
+  addToCart, clearCart, etaMinutes, isShopOpenNow, uid,
   unitPriceWithOption,
 } from "./logic";
 
