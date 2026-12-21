@@ -40,7 +40,8 @@ export function applyOrderActionToOrders(
   }
 
   return {
-    orders: replaceOrder(orders, transition.order),
+    orders: orders.map((order) => order.id === request.orderId && order.shopId === request.shopId
+      ? transition.order : order),
     result: { ok: true, order: transition.order },
   };
 }
