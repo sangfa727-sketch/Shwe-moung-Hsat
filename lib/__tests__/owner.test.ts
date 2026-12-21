@@ -7,7 +7,7 @@ import {
   bulkSetAvailable, deleteCategory, duplicateItem, filterMenuItems,
   deleteShopMenuItem, findOwnerOrder, formatCountdown, groupOwnerOrders, listCategories, moveCategory,
   orderSummaryText, ownerSettlement, ownerTodaySummary, renameCategory,
-  salesByDay, topItems, upsertOwnerShop, upsertShopMenuItem,
+  salesByDay, topItems, patchShopMenuItem, upsertOwnerShop, upsertShopMenuItem,
 } from "../owner-logic";
 import { migrateState } from "../store";
 import { demoSeedState as seedState } from "../seed";
@@ -262,6 +262,13 @@ describe("owner order groups + today summary", () => {
     const otherItem = { ...item, id: "shared-id", shopId: "s2" };
     expect(deleteShopMenuItem([ownItem, otherItem], "s1", "shared-id")).toEqual([otherItem]);
     expect(deleteShopMenuItem([ownItem, otherItem], "s1", "missing-id")).toEqual([ownItem, otherItem]);
+  });
+  it("patches the latest own-shop menu item without losing unrelated fields", () => {
+    const latest = { ...item, name: "နောက်ဆုံးအမည်", price: 5200, isAvailable: true };
+    const other = { ...item, id: "i2", shopId: "s2" };
+    expect(patchShopMenuItem([latest, other], "s1", "i1", { isAvailable: false }))
+      .toEqual([{ ...latest, isAvailable: false }, other]);
+    expect(patchShopMenuItem([other], "s1", "i1", { isAvailable: false })).toEqual([other]);
   });
   it("upserts menu items only inside the active shop even when IDs collide", () => {
     const otherItem = { ...item, id: "shared-id", shopId: "s2", name: "တခြားဆိုင်" };
