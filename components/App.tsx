@@ -12,7 +12,7 @@ import {
 } from "@/lib/customer-logic";
 import { CustomerProfileView, FavouriteButton, toggleFavouriteInState } from "./Customer";
 import { applyOrderActionToOrders } from "@/lib/order-action-logic";
-import { loadState, saveState } from "@/lib/store";
+import { loadStateWithSnapshot, saveStateIfUnchanged, STATE_STORAGE_KEY } from "@/lib/store";
 import { seedState } from "@/lib/seed";
 import {
   applyAutoCancel, AUTO_CANCEL_REASON, isActiveOrder, isUnassignedReady, reorderToCart,
@@ -50,6 +50,9 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   // Until Neon operational APIs are ready, Neon mode stays read-only/demo for business workflows.
   const connected = !authEnabled && isSupabaseConfigured() && sb !== null;
   const [state, setRawState] = useState<AppState | null>(null);
+  const [storageIssue, setStorageIssue] = useState<"conflict" | "unavailable" | null>(null);
+  const storageSnapshotRef = useRef<string | null>(null);
+  const storageConflictRef = useRef(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [neonProfile, setNeonProfile] = useState<NeonAppProfile | null>(null);
   // OAuth callback carries a public role-request intent; this never grants a role.
@@ -140,14 +143,42 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   useEffect(() => {
     // Neon Auth mode must never hydrate another account's legacy device-local data.
     // Keep existing localStorage untouched until a user-scoped backend store exists.
-    const initial = authEnabled ? seedState() : loadState();
+    const loaded = authEnabled
+      ? { state: seedState(), snapshot: null }
+      : loadStateWithSnapshot();
+    storageSnapshotRef.current = loaded.snapshot;
     // Connected mode: remote data မရောက်ခင် demo data ကို အစစ်လို မပြပါ။
     setRawState(connected
-      ? { ...initial, shops: [], items: [], orders: [], riders: [], cart: clearCart() }
-      : initial);
+      ? { ...loaded.state, shops: [], items: [], orders: [], riders: [], cart: clearCart() }
+      : loaded.state);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { if (state && !connected && !authEnabled) saveState(state); }, [state, connected, authEnabled]);
+  useEffect(() => {
+    if (!state || connected || authEnabled || storageConflictRef.current) return;
+    const saved = saveStateIfUnchanged(state, storageSnapshotRef.current);
+    if (saved.ok) {
+      storageSnapshotRef.current = saved.snapshot;
+    } else if (saved.reason === "conflict") {
+      storageConflictRef.current = true;
+      setStorageIssue("conflict");
+    } else {
+      setStorageIssue("unavailable");
+    }
+  }, [state, connected, authEnabled]);
+
+  // Another same-origin tab changed or cleared the persisted snapshot.
+  // Do not hydrate over in-memory edits or silently overwrite the other tab.
+  useEffect(() => {
+    if (connected || authEnabled) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STATE_STORAGE_KEY && event.key !== null) return;
+      if (event.newValue === storageSnapshotRef.current) return;
+      storageConflictRef.current = true;
+      setStorageIssue("conflict");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [connected, authEnabled]);
 
   // Connected mode: session/profile ဖတ်၊ remote data ဖတ်၊ realtime နားထောင်။
   useEffect(() => {
@@ -441,6 +472,16 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
       </header>
 
       <main className="px-3.5 pt-3">
+        {storageIssue === "conflict" && (
+          <p role="alert" data-testid="storage-conflict" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
+            အခြား Tab တစ်ခုက Data ကို ပြောင်းလဲသိမ်းဆည်းထားပါတယ်။ ဒီ Tab မှာ ဆက်မပြင်ပါနှင့်။ မသိမ်းရသေးသော ပြောင်းလဲမှုများကို လိုအပ်ပါက မှတ်သားပြီး နောက်ဆုံး Data ကို ရယူရန် Page ကို Reload လုပ်ပါ။
+          </p>
+        )}
+        {storageIssue === "unavailable" && (
+          <p role="alert" data-testid="storage-unavailable" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
+            စက်ထဲတွင် Data သိမ်းဆည်းမရပါ။ Storage နေရာလွတ်နှင့် Browser Permission ကို စစ်ဆေးပါ။ လက်ရှိပြောင်းလဲမှုများကို သိမ်းပြီးပြီဟု မယူဆပါနှင့်။
+          </p>
+        )}
         {remoteError && (
           <p role="alert" data-testid="remote-error" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
             {remoteError}
