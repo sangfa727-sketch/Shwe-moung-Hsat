@@ -208,10 +208,9 @@ export type SaveStateResult =
   | { ok: false; reason: "conflict" | "unavailable" };
 
 /**
- * Synchronous compare-and-set for same-origin tabs. localStorage operations
- * run synchronously, so the read/compare/write sequence cannot be interleaved
- * by another tab's JavaScript task. Never overwrite a value this tab did not
- * last observe; callers must stop persisting and surface a reload warning.
+ * Cross-tab compare-and-set protected by the origin-wide Web Locks API.
+ * Never overwrite a value this tab did not last observe; callers must stop
+ * persisting and surface a reload warning after a conflict.
  */
 export async function saveStateIfUnchanged(
   state: AppState,
