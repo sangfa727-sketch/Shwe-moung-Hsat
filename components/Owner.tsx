@@ -570,7 +570,7 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
   function submit() {
     if (!name.trim()) { setError("အစားအစာ နာမည် ထည့်ပေးပါ"); return; }
     const priceNum = Number(price);
-    if (!Number.isFinite(priceNum) || priceNum <= 0) { setError("ဈေးနှုန်းကို မှန်အောင် ထည့်ပေးပါ"); return; }
+    if (!Number.isSafeInteger(priceNum) || priceNum <= 0) { setError("ဈေးနှုန်းကို ကျပ်ပြည့်ကိန်းဂဏန်းဖြင့် မှန်အောင် ထည့်ပေးပါ"); return; }
     if (!category.trim() || category.trim() === "အားလုံး") {
       setError("Menu အမျိုးအစား မှန်အောင် ထည့်ပေးပါ"); return;
     }
