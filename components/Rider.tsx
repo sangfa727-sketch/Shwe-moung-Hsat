@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from "react";
 import type { AppState, Order, Rider } from "@/lib/types";
 import { formatMMK, uid } from "@/lib/logic";
-import { PAYMENT_LABELS, STATUS_LABELS, isOverdue, isValidMyanmarPhone, normalizePhone, replaceOrder } from "@/lib/order-logic";
+import { PAYMENT_LABELS, STATUS_LABELS, isOverdue, isValidMyanmarPhone, normalizePhone, mutateOrder } from "@/lib/order-logic";
 import {
   FAIL_REASONS, addRiderNote, allItemsPicked, amountToCollect, changeDue, dayLabel, hasPickupEvidence,
   deliverOrder, deliveredTiming, failDelivery, isRiderOnline, mapsSearchUrl,
@@ -17,8 +17,16 @@ import { formatClock, useNow } from "./Orders";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 
-function applyOrder(setState: SetState, order: Order) {
-  setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, order) } : st));
+function applyOrder(
+  setState: SetState,
+  order: Order,
+  update: (current: Order) => Order | null,
+) {
+  setState((st) => {
+    if (!st) return st;
+    const result = mutateOrder(st.orders, order.id, order.shopId, update);
+    return result.ok ? { ...st, orders: result.orders } : st;
+  });
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
@@ -366,9 +374,11 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   function doPickup() {
     const r = pickupOrder(order);
     if (!r.ok) { showToast("အခု ယူလို့မရသေးပါ — ဆိုင် အသင့်ဖြစ်မှ ယူပါ"); return; }
-    applyOrder(setState, r.order);
+    applyOrder(setState, order, (current) => {
+      const latest = pickupOrder(current);
+      return latest.ok ? latest.order : null;
+    });
     setSheet(null);
-    showToast(`Order ${order.code} ကို ယူပြီးပါပြီ — ပို့ဆောင်နေပါတယ်`);
   }
 
   function doDeliver() {
@@ -386,19 +396,24 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
       );
       return;
     }
-    applyOrder(setState, r.order);
+    applyOrder(setState, order, (current) => {
+      const latest = deliverOrder(current, {
+        codCollected: current.paymentMethod === "cod" ? Number(codInput) : 0,
+        codNote,
+      });
+      return latest.ok ? latest.order : null;
+    });
     setSheet(null);
-    showToast(`Order ${order.code} ပို့ဆောင်ပြီးပါပြီ`);
-    onBack();
   }
 
   function doFail() {
     const r = failDelivery(order, failReason);
     if (!r.ok) { setError("အကြောင်းရင်း ရွေးပေးပါ သို့မဟုတ် ရေးပေးပါ"); return; }
-    applyOrder(setState, r.order);
+    applyOrder(setState, order, (current) => {
+      const latest = failDelivery(current, failReason);
+      return latest.ok ? latest.order : null;
+    });
     setSheet(null);
-    showToast("ပို့လို့မရကြောင်း Admin ကို မှတ်ပြီးပါပြီ");
-    onBack();
   }
 
   async function copyAddress() {
@@ -408,9 +423,8 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
 
   function addNote(text: string) {
     if (!text.trim()) return;
-    applyOrder(setState, addRiderNote(order, text));
+    applyOrder(setState, order, (current) => addRiderNote(current, text));
     setNoteInput("");
-    showToast("မှတ်ချက် သိမ်းပြီးပါပြီ");
   }
 
   return (
@@ -470,7 +484,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
                 return (
                   <button
                     key={key} type="button" data-testid={`rider-check-${idx}`} aria-pressed={on}
-                    onClick={() => applyOrder(setState, togglePickedItem(order, key))}
+                    onClick={() => applyOrder(setState, order, (current) => togglePickedItem(current, key))}
                     className={`flex min-h-[54px] w-full items-center gap-3 rounded-2xl px-3 text-left ring-1 transition active:scale-[0.99] ${on ? "bg-success-soft ring-success/35" : "bg-white ring-primary/20"}`}
                   >
                     <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[16px] font-extrabold ${on ? "bg-success text-white" : "bg-black/10 text-ink/45"}`} aria-hidden>
@@ -979,10 +993,12 @@ function AssignBoard({ state, setState, showToast, now }: {
               {activeRiders.map((r) => (
                 <Chip key={r.id} testId={`board-assign-${order.id}-${r.id}`}
                   onClick={() => {
-                    const res = assignRider(order, r);
-                    if (!res.ok) { showToast("Rider ပေးလို့မရပါ"); return; }
-                    applyOrder(setState, res.order);
-                    showToast(`${r.name} ကို ${order.code} ပေးပြီးပါပြီ`);
+                    applyOrder(setState, order, (current) => {
+                      const latestRider = state.riders.find((candidate) => candidate.id === r.id);
+                      if (!latestRider) return null;
+                      const result = assignRider(current, latestRider);
+                      return result.ok ? result.order : null;
+                    });
                   }}>
                   {r.name} ကို ပေးမယ်
                 </Chip>
