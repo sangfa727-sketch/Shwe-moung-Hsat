@@ -1239,6 +1239,15 @@ function AdminOrderActions({ state, setState, showToast, order }: {
   }
 
   function doCancel() {
+    if (!reason.trim()) {
+      showToast("ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ");
+      return;
+    }
+    const validation = adminCancelOrder(order, reason);
+    if (!validation.ok) {
+      showToast("ဒီအခြေအနေမှာ ပယ်လို့မရပါ — Order အခြေအနေကို ပြန်စစ်ပါ");
+      return;
+    }
     setState((st) => {
       if (!st) return st;
       const result = mutateOrder(st.orders, order.id, order.shopId, (current) => {
