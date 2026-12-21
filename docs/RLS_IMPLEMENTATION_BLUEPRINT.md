@@ -24,23 +24,24 @@ Keep operational tables inaccessible to `smh_api_runtime` until the policy suite
 
 ### Required connection behavior
 - Begin a transaction for every authenticated database unit of work.
-- Set identity context with transaction-local semantics only (equivalent to `SET LOCAL` / `set_config(..., true)`); never use session-level settings on pooled connections.
-- Set the verified subject and request correlation ID; clear or overwrite context on every transaction path.
+- Set the signed, short-lived identity envelope defined in `RLS_CONTEXT_INTEGRITY_DESIGN.md` with transaction-local semantics only (equivalent to `SET LOCAL` / `set_config(..., true)`); never use session-level settings on pooled connections.
+- RLS predicates must consume only the subject returned by the database-side signature verifier. A raw subject GUC (including `app.user_id`) is untrusted and must never be used directly for authorization.
+- Bind the verified subject and request correlation ID inside the signed envelope; overwrite transaction-local context on every protected transaction path.
 - Commit/rollback before returning the connection to the pool.
 - Add a pool-reuse test: request A as user A, then request B as user B on the same physical connection; B must never inherit A's context.
-- Missing, empty, malformed, or unknown identity context must deny access.
+- Missing, empty, malformed, expired, invalidly signed, wrong-audience, or unknown-version context must deny access.
 
 ### Critical limitation — custom PostgreSQL settings are forgeable by the SQL role
-A custom GUC such as `app.user_id` is not, by itself, a cryptographic trust boundary. A database role that can issue arbitrary SQL can generally set a custom setting to another UUID. Therefore:
-- Do not claim that a GUC alone protects against arbitrary SQL execution or SQL injection.
+A custom GUC is only a transport for the signed envelope; it is not itself proof of identity. A database role that can issue arbitrary SQL can generally set a custom setting to another value. Therefore:
+- The database verifier must validate the envelope signature, expiry, audience, version, and subject before exposing identity to RLS predicates.
+- The signing key must remain server-side and unavailable to `smh_api_runtime`; verifier key material and internals must be protected by narrow ownership and grants.
 - Keep all SQL parameterized; never concatenate user-controlled SQL fragments.
 - Expose no generic SQL execution endpoint.
 - Restrict the Function runtime role to the minimum table/column/function privileges.
 - Audit every SECURITY DEFINER function and revoke PUBLIC execution unless explicitly required.
-- Treat the API's verified-JWT-to-transaction-context bridge as trusted application code, and separately test SQL-injection resistance.
-- Before production use, choose and document a stronger context-integrity design if the threat model includes a compromised query path (for example, a narrowly scoped database verifier for a signed, short-lived context token whose signing secret is unavailable to ordinary SQL callers). Do not improvise such cryptography inside a migration.
+- Test SQL-injection resistance separately; signed context does not make arbitrary SQL execution acceptable.
 
-RLS is valuable defense in depth, but cannot compensate for arbitrary SQL execution under a role that can forge its own authorization context.
+RLS is defense in depth, not a substitute for parameterized SQL, least privilege, or API action-level authorization.
 
 ## 3. Policy helper design constraints
 
