@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { demoSeedState, seedState } from "../seed";
 import { migrateState, saveStateIfUnchanged, STATE_STORAGE_KEY } from "../store";
 
-describe("production cutover migration", () => {
-  it("preserves edited legacy records even when their demo marker remains", () => {
+describe("production cutover migration", async () => {
+  it("preserves edited legacy records even when their demo marker remains", async () => {
     const legacy = structuredClone(demoSeedState());
     legacy.schemaVersion = 10;
     legacy.wards[0].name = "အသုံးပြုသူ ပြင်ဆင်ထားသော ရပ်ကွက်";
@@ -26,7 +26,7 @@ describe("production cutover migration", () => {
     expect(migrated.riders).toHaveLength(3);
   });
 
-  it("starts new production state without demo business or transaction records", () => {
+  it("starts new production state without demo business or transaction records", async () => {
     const state = seedState();
     expect(state.wards).toHaveLength(0);
     expect(state.shops).toHaveLength(0);
@@ -37,7 +37,9 @@ describe("production cutover migration", () => {
 });
 
  
-describe("multi-tab localStorage compare-and-set", () => {
+describe("multi-tab localStorage compare-and-set", async () => {
+  const testLocks = { request: async (_name: string, callback: (lock: Lock | null) => Promise<unknown>) => callback(null) } as unknown as Pick<LockManager, "request">;
+
   function memoryStorage(initial: string | null) {
     let value = initial;
     return {
@@ -47,43 +49,43 @@ describe("multi-tab localStorage compare-and-set", () => {
     };
   }
 
-  it("persists when the stored snapshot is still the one this tab observed", () => {
+  it("persists when the stored snapshot is still the one this tab observed", async () => {
     const original = seedState();
     const expected = JSON.stringify(original);
     const storage = memoryStorage(expected);
     const next = { ...original, cityName: "Taunggyi" };
 
-    const result = saveStateIfUnchanged(next, expected, storage);
+    const result = saveStateIfUnchanged(next, expected, storage, testLocks);
 
     expect(result.ok).toBe(true);
     expect(storage.current()).toBe(JSON.stringify(next));
     if (result.ok) expect(result.snapshot).toBe(storage.current());
   });
 
-  it("rejects a stale tab write and preserves the other tab's newer data", () => {
+  it("rejects a stale tab write and preserves the other tab's newer data", async () => {
     const original = seedState();
     const expected = JSON.stringify(original);
     const otherTabState = { ...original, cityName: "Other tab update" };
     const storage = memoryStorage(JSON.stringify(otherTabState));
     const staleTabState = { ...original, cityName: "Stale tab overwrite" };
 
-    const result = saveStateIfUnchanged(staleTabState, expected, storage);
+    const result = saveStateIfUnchanged(staleTabState, expected, storage, testLocks);
 
     expect(result).toEqual({ ok: false, reason: "conflict" });
     expect(storage.current()).toBe(JSON.stringify(otherTabState));
   });
 
-  it("allows the first tab to create an initially empty store", () => {
+  it("allows the first tab to create an initially empty store", async () => {
     const state = seedState();
     const storage = memoryStorage(null);
 
-    const result = saveStateIfUnchanged(state, null, storage);
+    const result = saveStateIfUnchanged(state, null, storage, testLocks);
 
     expect(result.ok).toBe(true);
     expect(storage.current()).toBe(JSON.stringify(state));
   });
 
-  it("reports unavailable storage instead of claiming a successful save", () => {
+  it("reports unavailable storage instead of claiming a successful save", async () => {
     const state = seedState();
     const storage = {
       getItem: () => null,
