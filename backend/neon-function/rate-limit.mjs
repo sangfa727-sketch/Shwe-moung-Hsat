@@ -1,0 +1,71 @@
+const RATE_LIMIT_SCRIPT = [
+  "local count = redis.call('INCR', KEYS[1])",
+  "if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end",
+  "local ttl = redis.call('PTTL', KEYS[1])",
+  "return { count, ttl }",
+].join("\n");
+
+export const RATE_LIMIT_POLICIES = Object.freeze({
+  profileRead: Object.freeze({ scope: "profile-read", limit: 60, windowMs: 60_000 }),
+  profileWrite: Object.freeze({ scope: "profile-write", limit: 10, windowMs: 60_000 }),
+  roleRequest: Object.freeze({ scope: "role-request", limit: 3, windowMs: 3_600_000 }),
+});
+
+export function createRateLimiter({
+  url = process.env.UPSTASH_REDIS_REST_URL,
+  token = process.env.UPSTASH_REDIS_REST_TOKEN,
+  fetchImpl = fetch,
+  timeoutMs = 3000,
+} = {}) {
+  const endpoint = typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
+  const secret = typeof token === "string" ? token.trim() : "";
+  const configured = Boolean(endpoint && secret);
+
+  return async function limit({ userId, scope, maxRequests, windowMs }) {
+    if (!configured) return { status: "unavailable" };
+    if (typeof userId !== "string" || !/^[0-9a-f-]{36}$/i.test(userId)
+      || typeof scope !== "string" || !/^[a-z0-9:_-]{1,64}$/.test(scope)
+      || !Number.isSafeInteger(maxRequests) || maxRequests < 1
+      || !Number.isSafeInteger(windowMs) || windowMs < 1) {
+      return { status: "invalid" };
+    }
+
+    const key = `smh:rl:v1:${scope}:${userId.toLowerCase()}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(["EVAL", RATE_LIMIT_SCRIPT, "1", key, String(windowMs)]),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("Rate limit service unavailable");
+      const payload = await response.json();
+      const values = payload?.result;
+      if (!Array.isArray(values) || values.length !== 2) {
+        throw new Error("Invalid rate limit response");
+      }
+      const count = Number(values[0]);
+      const ttlMs = Number(values[1]);
+      if (!Number.isSafeInteger(count) || count < 1
+        || !Number.isFinite(ttlMs) || ttlMs < 0) {
+        throw new Error("Invalid rate limit counters");
+      }
+      return {
+        status: "ok",
+        allowed: count <= maxRequests,
+        limit: maxRequests,
+        remaining: Math.max(0, maxRequests - count),
+        retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)),
+      };
+    } catch {
+      return { status: "unavailable" };
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+}
