@@ -67,6 +67,8 @@ export function createOrder(args: {
   // malformed-quantity, and unknown-option lines before calculating totals.
   if (cart.shopId !== shop.id) return { ok: false, reason: "invalid-cart" };
   const orderItems = [];
+  let itemCount = 0;
+  let subtotal = 0;
   for (const line of cart.lines) {
     const item = items.find((i) => i.id === line.itemId);
     if (!item || !item.isAvailable) return { ok: false, reason: "sold-out" };
@@ -74,18 +76,33 @@ export function createOrder(args: {
       || (line.option !== undefined && !(item.options ?? []).includes(line.option))) {
       return { ok: false, reason: "invalid-cart" };
     }
+    const unitPrice = unitPriceWithOption(item, line.option);
+    const lineTotal = unitPrice * line.qty;
+    if (!Number.isSafeInteger(unitPrice) || unitPrice < 0
+      || !Number.isSafeInteger(lineTotal) || !Number.isSafeInteger(subtotal + lineTotal)
+      || !Number.isSafeInteger(itemCount + line.qty)) {
+      return { ok: false, reason: "invalid-cart" };
+    }
+    itemCount += line.qty;
+    subtotal += lineTotal;
     orderItems.push({
       itemId: item.id,
       name: item.name,
       option: line.option,
-      unitPrice: unitPriceWithOption(item, line.option),
+      unitPrice,
       qty: line.qty,
       note: line.note?.trim() || undefined,
     });
   }
 
-  const totals = cartTotals(cart, items, shop, ward);
-  if (shop.minOrder && shop.minOrder > 0 && totals.subtotal < shop.minOrder) {
+  // Money is stored as whole MMK values; reject corrupted fee/total data.
+  if (!Number.isSafeInteger(ward.deliveryFee) || ward.deliveryFee < 0
+    || !Number.isSafeInteger(subtotal + ward.deliveryFee)) {
+    return { ok: false, reason: "invalid-cart" };
+  }
+  const deliveryFee = itemCount > 0 ? ward.deliveryFee : 0;
+  const total = subtotal + deliveryFee;
+  if (shop.minOrder && shop.minOrder > 0 && subtotal < shop.minOrder) {
     return { ok: false, reason: "below-minimum" };
   }
   const eta = etaMinutes(shop, ward);
@@ -105,9 +122,9 @@ export function createOrder(args: {
     note: input.note.trim(),
     paymentMethod: input.paymentMethod,
     items: orderItems,
-    subtotal: totals.subtotal,
-    deliveryFee: totals.deliveryFee,
-    total: totals.total,
+    subtotal,
+    deliveryFee,
+    total,
     etaMinutes: eta,
     placedAt: now,
     etaDeadline: now + eta * 60_000,
