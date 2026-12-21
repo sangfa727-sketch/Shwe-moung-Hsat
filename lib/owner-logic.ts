@@ -13,6 +13,11 @@ import { PAYMENT_LABELS, STATUS_LABELS, transitionOrder } from "./order-logic";
  * docs/UI_FUNCTION_SPEC.md for the later backend build.
  */
 
+/** A saved shop must reference a Ward that still exists in the current dataset. */
+export function isValidShopWard(wardId: string, wards: readonly { id: string }[]): boolean {
+  return !!wardId && wards.some((ward) => ward.id === wardId);
+}
+
 export const WEEKDAY_LABELS = [
   "တနင်္ဂနွေ", "တနင်္လာ", "အင်္ဂါ", "ဗုဒ္ဓဟူး", "ကြာသပတေး", "သောကြာ", "စနေ",
 ];
