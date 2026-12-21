@@ -42,4 +42,5 @@
 - Development application tables do not yet have RLS policies; no business data endpoints are exposed. Add tenant-aware RLS and API role/resource authorization guards before enabling business endpoints.
 - Add transactional checkout and order-state transition services only after authorization tests.
 - Configure production SMTP before production account verification; shared development mail is not a production mail plan.
-- Add explicit edge rate limiting and operational monitoring before public launch.
+- API profile reads/writes and role requests currently use endpoint-specific limits (60/minute, 10/minute, 3/hour). When shared rate-limit credentials are absent, a bounded isolate-local in-memory limiter is used so Development API flows remain available without an additional paid service. This is best-effort only: counters are not shared across Function instances and reset when an instance restarts. It is not a production abuse-control boundary; configure a shared limiter or edge-level rate limiting before public launch.
+- The Development deployment workflow does not require or inject Upstash credentials. The shared Redis adapter remains optional for a later rollout; a Redis/network error when explicitly configured still fails closed with 503.
