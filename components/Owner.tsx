@@ -2,7 +2,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import type { AppState, MenuItem, Order, Shop } from "@/lib/types";
 import {
-  deleteItem, formatMMK, shopOpenState, uid, upsertItem, upsertShop,
+  formatMMK, shopOpenState, uid, upsertItem, upsertShop,
 } from "@/lib/logic";
 import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/order-logic";
 import {
