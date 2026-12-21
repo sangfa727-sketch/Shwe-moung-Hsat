@@ -57,6 +57,17 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   profileRef.current = profile;
   const syncChain = useRef<Promise<void>>(Promise.resolve());
   const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string) => {
+    if (remote && remote.role !== appContext) {
+      // A route is not an authorization boundary: reject mismatched role sessions.
+      setNeonProfile(null);
+      setProfile(null);
+      setGuest(false);
+      setRemoteError("");
+      setAuthChecked(true);
+      showToast("ဤ App သို့ ဝင်ခွင့်မရှိပါ — သင့် Account Role နှင့် ကိုက်ညီသော App ကို အသုံးပြုပါ");
+      void neonAuth.signOut();
+      return;
+    }
     setNeonProfile(remote);
     setProfile(remote ? {
       id: remote.id, role: remote.role, name: remote.name, phone: remote.phone,
@@ -66,7 +77,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     setAuthChecked(true);
     if (!remote) setGuest(false);
     if (errorMessage) showToast(errorMessage);
-  }, []);
+  }, [appContext]);
 
   // Connected mode: state အပြောင်းအလဲတိုင်းကို Supabase ဆီ diff sync ပို့တယ်။
   // Demo mode မှာတော့ အရင်အတိုင်း စက်ထဲမှာပဲ သိမ်းတယ်။
@@ -192,12 +203,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
       <>
       <NeonSessionBridge onProfile={handleNeonProfile} />
       <AuthScreen appContext={appContext} showToast={showToast}
-        onDone={(remote: NeonAppProfile) => {
-          setNeonProfile(remote);
-          setProfile({ id: remote.id, role: remote.role, name: remote.name, phone: remote.phone, shopId: remote.shopId, riderId: remote.riderId });
-          setAuthChecked(true);
-          setGuest(false);
-        }}
+        onDone={(remote: NeonAppProfile) => handleNeonProfile(remote)}
         onGuest={() => setGuest(true)} />
       </>
     );
