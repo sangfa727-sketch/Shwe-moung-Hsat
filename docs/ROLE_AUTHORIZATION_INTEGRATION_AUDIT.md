@@ -2,7 +2,7 @@
 
 Date: 2026-12-21
 Branch reviewed: `feat/neon-backend-foundation`
-Reviewed head: `b58ce75ad7d42a580e512ed2fd7823c6e7366d61`
+Reviewed head: `614f32d6002f85c5cf8e2bb8ab949d2754c26d86`
 Scope: read-only review of Auth UI, Neon profile mapping, App routing, API routes, role schema, and tenant-security design. No database changes were made.
 
 ## Executive result
@@ -107,3 +107,11 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 ### Session lifecycle follow-up
 
 - Neon Auth session lifecycle is now observed through `BetterAuthReactAdapter`'s `useSession()` hook in a dedicated bridge mounted across loading, auth-screen, and app states. Session changes trigger a fresh server-owned `/v1/me` profile read; missing sessions clear the local profile. The bridge cancels stale async profile reads on cleanup. This improves client session freshness but does not replace server-side API authorization or prove cross-tab behavior in a real browser E2E.
+
+
+### Role-request API eligibility follow-up (2026-12-21)
+
+- Source review found that `POST /v1/role-requests` trusted the frontend's Customer-only onboarding restriction and did not independently verify the caller's persisted roles. An elevated or multi-role account could submit a redundant request (without receiving the requested role).
+- The API now reads the caller's persisted roles inside the same transaction before changing profile data or inserting/upserting a request. Only the exact role set `[customer]` is accepted; empty, elevated, and multi-role sets receive HTTP 403. The denial path performs no profile/request write.
+- Eligibility logic is isolated in `backend/neon-function/role-request-utils.mjs`; unit tests cover Customer-only acceptance and empty, elevated, multi-role, null, undefined, and malformed inputs.
+- This closes the identified API policy gap for the current role model. It does not implement Admin approval/provisioning, role lifecycle locking, or general backend authorization for operational endpoints. Full API integration tests and exact-head CI remain required.
