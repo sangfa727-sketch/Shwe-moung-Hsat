@@ -6,7 +6,7 @@ import { createOrder, reorderToCart } from "../order-logic";
 import {
   deleteAddress, emptyCustomer, etaMinutesLeft, groupCustomerOrders,
   minOrderProgress, recentlyOrderedShops, searchMenuItems, setDefaultAddress,
-  shopClosedLabel, sortShops, toggleFavourite, upsertAddress,
+  shopClosedLabel, sortShops, toggleFavourite, upsertAddress, isAddressWardValid,
 } from "../customer-logic";
 
 const seed = seedState();
