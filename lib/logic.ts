@@ -87,9 +87,11 @@ export function addToCart(cart: Cart, shop: Shop, item: MenuItem, qty = 1, optio
     return { ok: false, reason: "other-shop", cart };
   }
   const unitPrice = unitPriceWithOption(item, option);
-  if (!Number.isSafeInteger(unitPrice) || unitPrice < 0
-    || !Number.isSafeInteger(unitPrice * qty)) {
+  if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) {
     return { ok: false, reason: "invalid-item", cart };
+  }
+  if (!Number.isSafeInteger(unitPrice * qty)) {
+    return { ok: false, reason: "invalid-quantity", cart };
   }
   const cleanNote = note?.trim() || undefined;
   const key = lineKey({ itemId: item.id, option, note: cleanNote });
