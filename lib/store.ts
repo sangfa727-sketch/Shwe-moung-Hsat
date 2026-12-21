@@ -134,32 +134,13 @@ export function migrateState(parsed: AppState): AppState {
     }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
-  // Production cutover (v11): remove only explicitly tagged demo fixtures.
-  // Preserve all untagged/user-created records and shared wards still used
-  // by non-demo shops. Remove demo child records and orphaned demo menu rows.
+  // Production cutover (v11): new installs now start with an empty seedState().
+  // Do not purge legacy records based only on isDemo: edit forms intentionally
+  // preserve that marker, so a previously customized shop/item/order/rider can
+  // still be tagged as demo. Deleting by marker would silently destroy user data.
+  // Keep existing local data intact; Neon Auth mode separately avoids hydrating
+  // this device-local store until a user-scoped backend repository exists.
   if (version < 11) {
-    const demoShopIds = new Set(parsed.shops.filter((shop) => shop.isDemo).map((shop) => shop.id));
-    parsed.shops = parsed.shops.filter((shop) => !shop.isDemo);
-    parsed.items = parsed.items.filter((item) => !item.isDemo && !demoShopIds.has(item.shopId));
-    parsed.orders = parsed.orders.filter((order) => !order.isDemo);
-    parsed.riders = (Array.isArray(parsed.riders) ? parsed.riders : []).filter((rider) => !rider.isDemo);
-    const usedWardIds = new Set(parsed.shops.map((shop) => shop.wardId));
-    parsed.wards = parsed.wards.filter((ward) => !ward.isDemo || usedWardIds.has(ward.id));
-    if (!usedWardIds.has(parsed.selectedWardId)) parsed.selectedWardId = parsed.wards[0]?.id ?? "";
-    // Older schema versions assigned every pre-registration shop to the
-    // local demo-owner placeholder. If any non-demo shop still uses it,
-    // preserve that owner scope but relabel it as legacy local ownership.
-    const legacyOwnerShops = parsed.shops.filter((shop) => shop.ownerId === DEMO_OWNER_ID);
-    if (legacyOwnerShops.length > 0) {
-      for (const shop of legacyOwnerShops) shop.ownerName = "ယခင်စက်တွင်းပိုင်ရှင်";
-      if (!parsed.currentOwnerId || parsed.currentOwnerId === DEMO_OWNER_ID) {
-        parsed.currentOwnerId = DEMO_OWNER_ID;
-        parsed.currentOwnerName = "ယခင်စက်တွင်းပိုင်ရှင်";
-      }
-    } else if (parsed.currentOwnerId === DEMO_OWNER_ID) {
-      parsed.currentOwnerId = "";
-      parsed.currentOwnerName = "";
-    }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
   // Defensive defaults for partially-shaped stored data.
