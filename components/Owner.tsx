@@ -7,7 +7,7 @@ import {
 import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/order-logic";
 import {
   WEEKDAY_LABELS, buildOptions, bulkSetAvailable,
-  deleteShopMenuItem, duplicateItem, filterMenuItems, upsertOwnerShop, upsertShopMenuItem,
+  deleteShopMenuItem, duplicateItem, filterMenuItems, patchShopMenuItem, upsertOwnerShop, upsertShopMenuItem,
   ownerSettlement, ownerTodaySummary, parseTimeToMinutes,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
@@ -301,8 +301,12 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   const grouped = category === "အားလုံး" && !query.trim();
   const soldOutCount = shopItems.filter((i) => !i.isAvailable).length;
 
-  function applyItems(items: MenuItem[]) {
-    setState((st) => (st ? { ...st, items } : st));
+  function applyItems(update: (items: MenuItem[]) => MenuItem[]) {
+    setState((st) => {
+      if (!st) return st;
+      const items = update(st.items);
+      return items === st.items ? st : { ...st, items };
+    });
   }
 
   function itemRow(item: MenuItem) {
@@ -334,7 +338,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           </div>
           <Toggle label={`${item.name} ရောင်း/ကုန်`} testId={`owner-item-toggle-${item.id}`} on={item.isAvailable}
             onChange={(v) => {
-              applyItems(upsertShopMenuItem(state.items, shop.id, { ...item, isAvailable: v }));
+              applyItems((items) => patchShopMenuItem(items, shop.id, item.id, { isAvailable: v }));
               showToast(v ? `${item.name} ပြန်ရောင်းပါပြီ` : `${item.name} ကုန်ပြီလို့ မှတ်ပြီးပါပြီ`);
             }} />
         </div>
@@ -344,7 +348,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           <button type="button" data-testid={`owner-item-duplicate-${item.id}`}
             onClick={() => {
               const copy = duplicateItem(item);
-              applyItems(upsertShopMenuItem(state.items, shop.id, copy));
+              applyItems((items) => upsertShopMenuItem(items, shop.id, copy));
               showToast(`“${copy.name}” မိတ္တူ ဖန်တီးပြီးပါပြီ — ပြင်ပြီး သုံးလို့ရပါတယ်`);
             }}
             className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/60 active:scale-[0.98]">မိတ္တူ</button>
@@ -464,7 +468,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           confirmLabel="ဖျက်မယ်"
           onCancel={() => setDeleteItemId(null)}
           onConfirm={() => {
-            applyItems(deleteShopMenuItem(state.items, shop.id, deleteItemId));
+            applyItems((items) => deleteShopMenuItem(items, shop.id, deleteItemId));
             setDeleteItemId(null);
             showToast("Menu ဖျက်ပြီးပါပြီ");
           }} />
@@ -479,7 +483,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           confirmLabel={bulkConfirm ? "ပြန်ရောင်းမယ်" : "ကုန်ပြီ မှတ်မယ်"}
           onCancel={() => setBulkConfirm(null)}
           onConfirm={() => {
-            applyItems(bulkSetAvailable(state.items, shop.id, bulkConfirm));
+            applyItems((items) => bulkSetAvailable(items, shop.id, bulkConfirm));
             setBulkConfirm(null);
             showToast(bulkConfirm ? "Menu အားလုံး ပြန်ရောင်းပါပြီ" : "Menu အားလုံး ကုန်ပြီလို့ မှတ်ပြီးပါပြီ");
           }} />
