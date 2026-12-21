@@ -68,11 +68,20 @@ describe("rider queue groups", () => {
       order({ id: "done", status: "delivered", deliveredAt: NOW - 30 * min, codCollected: 11500 }),
       order({ id: "done-yesterday", status: "delivered", deliveredAt: NOW - 26 * 60 * min }),
       order({ id: "other-rider", riderId: riderB.id }),
-      order({ id: "failed", status: "delivery_failed" }),
+      order({ id: "failed-pre-pickup", status: "delivery_failed" }),
+      order({
+        id: "failed-post-pickup", status: "delivery_failed", pickedUpAt: NOW - 2 * min,
+        history: [
+          { status: "assigned", at: NOW - 6 * min },
+          { status: "picked_up", at: NOW - 2 * min },
+          { status: "delivery_failed", at: NOW - min },
+        ],
+      }),
     ];
     const q = riderQueue(orders, riderA.id, NOW);
     expect(q.pickup.map((o) => o.id)).toEqual(["early-pickup", "late-pickup"]);
     expect(q.delivering.map((o) => o.id)).toEqual(["delivering"]);
+    expect(q.custodyAttention.map((o) => o.id)).toEqual(["failed-post-pickup"]);
     expect(q.doneToday.map((o) => o.id)).toEqual(["done"]);
   });
 });
