@@ -279,8 +279,13 @@ export function reorderToCart(
       skipped.push(line.name);
       continue;
     }
-    const option = line.option && item.options?.includes(line.option) ? line.option : undefined;
-    const r = addToCart(next, shop, item, line.qty, option, line.note);
+    // Never silently downgrade a historical option to the base item: that can
+    // change what the customer receives. Skip the line and report it instead.
+    if (line.option && !item.options?.includes(line.option)) {
+      skipped.push(line.name);
+      continue;
+    }
+    const r = addToCart(next, shop, item, line.qty, line.option, line.note);
     if (r.ok) {
       next = r.cart;
       added += line.qty;
