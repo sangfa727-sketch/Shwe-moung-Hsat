@@ -1247,6 +1247,7 @@ function AdminOrderActions({ state, setState, showToast, order }: {
       });
       return result.ok ? { ...st, orders: result.orders } : st;
     });
+    setCancelOpen(false);
   }
 
   return (
