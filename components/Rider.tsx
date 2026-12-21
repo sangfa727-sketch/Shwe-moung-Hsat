@@ -4,7 +4,7 @@ import type { AppState, Order, Rider } from "@/lib/types";
 import { formatMMK, uid } from "@/lib/logic";
 import { PAYMENT_LABELS, STATUS_LABELS, isOverdue, isValidMyanmarPhone, normalizePhone, replaceOrder } from "@/lib/order-logic";
 import {
-  FAIL_REASONS, addRiderNote, allItemsPicked, amountToCollect, changeDue, dayLabel,
+  FAIL_REASONS, addRiderNote, allItemsPicked, amountToCollect, changeDue, dayLabel, hasPickupEvidence,
   deliverOrder, deliveredTiming, failDelivery, isRiderOnline, mapsSearchUrl,
   pickedCount, pickedItemKey, pickupOrder, riderActiveDeliveries, riderDailySummaryText,
   riderDaySummary, riderEarningsByDay, riderQueue, riderStats, settlementCsv,
@@ -133,7 +133,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
         <button
           type="button" data-testid="rider-online-toggle" aria-pressed={online}
           onClick={() => {
-            if (online && queue.pickup.length + queue.delivering.length > 0) { setOfflineConfirm(true); return; }
+            if (online && queue.pickup.length + queue.delivering.length + queue.custodyAttention.length > 0) { setOfflineConfirm(true); return; }
             setOnline(!online);
           }}
           className={`mt-3 min-h-[56px] w-full rounded-full text-[16px] font-extrabold transition active:scale-[0.98] ${online ? "bg-white/12 text-white ring-1 ring-white/35" : "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/50"}`}
@@ -199,7 +199,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
       {offlineConfirm && (
         <ConfirmDialog
           title="Offline လုပ်မလား?"
-          body={`ပို့ရန်ကျန် ${queue.pickup.length + queue.delivering.length} ခု ရှိနေပါတယ်။ Offline လုပ်ရင် order အသစ် မရတော့ပေမယ့် လက်ရှိ order တွေကို ဆက်ပို့ရပါမယ်။`}
+          body={`ပို့ရန်/ဖြေရှင်းရန် ${queue.pickup.length + queue.delivering.length + queue.custodyAttention.length} ခု ရှိနေပါတယ်။ Offline လုပ်ရင် order အသစ် မရတော့ပေမယ့် လက်ရှိ order တွေကို ဆက်ပို့ရပါမယ်။`}
           confirmLabel="Offline လုပ်မယ်"
           onCancel={() => setOfflineConfirm(false)}
           onConfirm={() => { setOfflineConfirm(false); setOnline(false); }}
@@ -274,6 +274,16 @@ function RiderQueueList({ queue, now, onOpen }: {
           {g.orders.map((o) => <QueueCard key={o.id} order={o} now={now} onOpen={onOpen} />)}
         </div>
       ))}
+
+      {queue.custodyAttention.length > 0 && (
+        <>
+          <h3 className="text-[17px] font-extrabold text-danger">Custody မဖြေရှင်းရသေး ({queue.custodyAttention.length})</h3>
+          <p className="rounded-[14px] bg-danger-soft px-4 py-3 text-sm font-semibold leading-relaxed text-danger" role="alert">
+            Pickup ပြီးနောက် ပို့မရခဲ့သော order ဖြစ်သည်။ Admin ၏ အတည်ပြုညွှန်ကြားချက်မရမချင်း အစားအစာကို အခြားသူထံ မလွှဲပါနှင့်၊ မပယ်ဖျက်ပါနှင့်။
+          </p>
+          {queue.custodyAttention.map((o) => <QueueCard key={o.id} order={o} now={now} onOpen={onOpen} />)}
+        </>
+      )}
 
       <h3 className="text-[17px] font-extrabold">ပို့နေဆဲ ({queue.delivering.length})</h3>
       {queue.delivering.length === 0 && (
@@ -551,7 +561,9 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
       )}
       {order.status === "delivery_failed" && (
         <p className="rounded-2xl bg-danger-soft px-4 py-3 font-semibold leading-relaxed text-danger ring-1 ring-danger/25" role="status">
-          ပို့လို့မရခဲ့ — {order.deliveryFailReason ?? ""}။ Admin ဆုံးဖြတ်ချက်ကို စောင့်ပါ။
+          ပို့လို့မရခဲ့ — {order.deliveryFailReason ?? ""}။ {hasPickupEvidence(order)
+            ? "Pickup ပြီးထားသဖြင့် အစားအစာကို မလွှဲမပြောင်းဘဲ ထိန်းထားပြီး Admin ၏ ညွှန်ကြားချက်ကို စောင့်ပါ။"
+            : "Admin ဆုံးဖြတ်ချက်ကို စောင့်ပါ။"}
         </p>
       )}
       {order.status === "delivered" && (
