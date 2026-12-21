@@ -49,7 +49,7 @@ The table below describes the future policy intent. It is not an instruction to 
 | order_status_events | Own order, customer-safe event projection | Own shop order | Own shop order + action permission | Assigned order, rider-safe events | Explicit audited platform policy |
 | order_rider_notes | No access unless customer-safe projection exists | Only if business policy permits | Only if business policy permits | Own assigned order notes | Explicit audited platform policy |
 | riders | Public/limited profile only if needed | No general rider PII | No general rider PII | Own rider record | Explicit audited platform policy |
-| settlement_marks | No | Own shop, settlement permission | No by default | No | Explicit audited platform policy |
+| settlement_marks | No | No direct table access | No | No | No direct table access; future financial operations only through a separately authorized, audited workflow after typed target validation |
 | app_settings | Public-safe subset only | No | No | No | Controlled admin policy |
 | wards | Public read if needed | Public read | Public read | Public read | Controlled maintenance |
 | shop_categories | Public read | Public read | Public read | Public read | Controlled maintenance |
@@ -67,7 +67,7 @@ RLS must cover the full relationship chain, not just the parent table:
 - `order_items`: `order_id` and `shop_id` must agree with the parent order; current composite FK helps maintain parent consistency.
 - `order_status_events`: derive access through `order_id` → `orders`; actor identity alone is not sufficient.
 - `order_rider_notes`: derive access through both assigned order and rider identity; do not rely only on note.rider_id.
-- `settlement_marks`: derive shop scope through its canonical settlement/order/shop relation. Current schema's `marked_by` alone is not a tenant boundary; inspect table shape before implementation.
+- `settlement_marks`: legacy-only and denied to all application runtime roles. Its `entity_kind/entity_id` is polymorphic and `entity_id` has no FK; `marked_by` alone is not a tenant boundary. Do not grant direct CRUD to Owner, Staff, Rider, Customer, or ordinary Admin. Any future financial operation must use a separate narrowly scoped, audited workflow after typed target validation/normalization; see `RLS_IMPLEMENTATION_BLUEPRINT.md` and the financial ledger proposal.
 - `customer_addresses` and `customer_favourite_shops`: enforce `user_id = verified subject` for all CRUD operations.
 - `riders`: enforce `riders.user_id = verified subject` for rider self-service and assignment-specific access for delivery data.
 
