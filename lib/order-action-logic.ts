@@ -4,6 +4,7 @@ import { replaceOrder, transitionOrder, type OrderAction } from "./order-logic";
 
 export interface OrderActionRequest {
   orderId: string;
+  shopId: string;
   action: OrderAction;
   reason?: string;
   prepExtraMinutes?: number;
@@ -23,7 +24,7 @@ export function applyOrderActionToOrders(
   request: OrderActionRequest,
   now: number,
 ): { orders: Order[]; result: OrderActionResult } {
-  const current = orders.find((order) => order.id === request.orderId);
+  const current = orders.find((order) => order.id === request.orderId && order.shopId === request.shopId);
   if (!current) return { orders, result: { ok: false, reason: "not-found" } };
 
   if (request.action === "accept" && current.status === "pending" && now > current.acceptDeadline) {
