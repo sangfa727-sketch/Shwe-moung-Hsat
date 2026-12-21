@@ -993,7 +993,7 @@ function AssignBoard({ state, setState, showToast, now }: {
               {activeRiders.map((r) => (
                 <Chip key={r.id} testId={`board-assign-${order.id}-${r.id}`}
                   onClick={() => {
-                    applyOrder(setState, order, (current) => {
+                    applyOrder(setState, order, (current, currentState) => {
                       const latestRider = currentState.riders.find((candidate) => candidate.id === r.id);
                       if (!latestRider) return null;
                       const result = assignRider(current, latestRider);
