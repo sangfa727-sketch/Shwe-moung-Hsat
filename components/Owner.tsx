@@ -316,6 +316,10 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   const [bulkConfirm, setBulkConfirm] = useState<boolean | null>(null);
   const [pendingMenuSave, setPendingMenuSave] = useState<{ expected: MenuItem; categoryMessage: string; successMessage: string; token: string } | null>(null);
   const handledMenuSaveRef = useRef<string | null>(null);
+  const [pendingMenuMutation, setPendingMenuMutation] = useState<{
+    token: string; message: string; verify: (items: MenuItem[]) => boolean;
+  } | null>(null);
+  const handledMenuMutationRef = useRef<string | null>(null);
 
   const shopItems = state.items.filter((i) => i.shopId === shop.id);
   // One shared category list with Admin + customer circles.
@@ -344,7 +348,26 @@ function OwnerMenu({ state, setState, shop, showToast }: {
     setPendingMenuSave(null);
   }, [state.items, pendingMenuSave, shop.id, showToast]);
 
-  function applyItems(update: (items: MenuItem[]) => MenuItem[]) {
+  useEffect(() => {
+    if (!pendingMenuMutation || handledMenuMutationRef.current === pendingMenuMutation.token) return;
+    handledMenuMutationRef.current = pendingMenuMutation.token;
+    const committed = pendingMenuMutation.verify(state.items);
+    showToast(committed
+      ? pendingMenuMutation.message
+      : "Menu ပြောင်းလဲမှု မအောင်မြင်ပါ — နောက်ဆုံးအချက်အလက်ကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+    setPendingMenuMutation(null);
+  }, [state.items, pendingMenuMutation, showToast]);
+
+  function applyItems(
+    update: (items: MenuItem[]) => MenuItem[],
+    message: string,
+    verify: (items: MenuItem[]) => boolean,
+  ) {
+    if (pendingMenuMutation || pendingMenuSave) {
+      showToast("Menu ပြောင်းလဲမှု လုပ်ဆောင်နေပါတယ် — ခဏစောင့်ပါ");
+      return;
+    }
+    setPendingMenuMutation({ token: uid("menumutation"), message, verify });
     setState((st) => {
       if (!st) return st;
       const items = update(st.items);
@@ -381,8 +404,12 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           </div>
           <Toggle label={`${item.name} ရောင်း/ကုန်`} testId={`owner-item-toggle-${item.id}`} on={item.isAvailable}
             onChange={(v) => {
-              applyItems((items) => patchShopMenuItem(items, shop.id, item.id, { isAvailable: v }));
-              showToast(v ? `${item.name} ပြန်ရောင်းပါပြီ` : `${item.name} ကုန်ပြီလို့ မှတ်ပြီးပါပြီ`);
+              applyItems(
+                (items) => patchShopMenuItem(items, shop.id, item.id, { isAvailable: v }),
+                v ? `${item.name} ပြန်ရောင်းပါပြီ` : `${item.name} ကုန်ပြီလို့ မှတ်ပြီးပါပြီ`,
+                (items) => items.some((candidate) =>
+                  candidate.id === item.id && candidate.shopId === shop.id && candidate.isAvailable === v),
+              );
             }} />
         </div>
         <div className="mt-1 flex items-center gap-1 pl-[60px]">
@@ -391,8 +418,14 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           <button type="button" data-testid={`owner-item-duplicate-${item.id}`}
             onClick={() => {
               const copy = duplicateItem(item);
-              applyItems((items) => upsertShopMenuItem(items, shop.id, copy));
-              showToast(`“${copy.name}” မိတ္တူ ဖန်တီးပြီးပါပြီ — ပြင်ပြီး သုံးလို့ရပါတယ်`);
+              applyItems(
+                (items) => upsertShopMenuItem(items, shop.id, copy),
+                `“${copy.name}” မိတ္တူ ဖန်တီးပြီးပါပြီ — ပြင်ပြီး သုံးလို့ရပါတယ်`,
+                (items) => {
+                  const committed = items.find((candidate) => candidate.id === copy.id && candidate.shopId === shop.id);
+                  return !!committed && JSON.stringify(committed) === JSON.stringify(copy);
+                },
+              );
             }}
             className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/60 active:scale-[0.98]">မိတ္တူ</button>
           <button type="button" data-testid={`owner-item-delete-${item.id}`} onClick={() => setDeleteItemId(item.id)}
@@ -541,9 +574,13 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           confirmLabel="ဖျက်မယ်"
           onCancel={() => setDeleteItemId(null)}
           onConfirm={() => {
-            applyItems((items) => deleteShopMenuItem(items, shop.id, deleteItemId));
+            const targetId = deleteItemId;
+            applyItems(
+              (items) => deleteShopMenuItem(items, shop.id, targetId),
+              "Menu ဖျက်ပြီးပါပြီ",
+              (items) => !items.some((candidate) => candidate.id === targetId && candidate.shopId === shop.id),
+            );
             setDeleteItemId(null);
-            showToast("Menu ဖျက်ပြီးပါပြီ");
           }} />
       )}
 
@@ -556,9 +593,18 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           confirmLabel={bulkConfirm ? "ပြန်ရောင်းမယ်" : "ကုန်ပြီ မှတ်မယ်"}
           onCancel={() => setBulkConfirm(null)}
           onConfirm={() => {
-            applyItems((items) => bulkSetAvailable(items, shop.id, bulkConfirm));
+            const targetAvailability = bulkConfirm;
+            const expectedCount = shopItems.length;
+            applyItems(
+              (items) => bulkSetAvailable(items, shop.id, targetAvailability),
+              targetAvailability ? "Menu အားလုံး ပြန်ရောင်းပါပြီ" : "Menu အားလုံး ကုန်ပြီလို့ မှတ်ပြီးပါပြီ",
+              (items) => {
+                const committed = items.filter((candidate) => candidate.shopId === shop.id);
+                return committed.length === expectedCount &&
+                  committed.every((candidate) => candidate.isAvailable === targetAvailability);
+              },
+            );
             setBulkConfirm(null);
-            showToast(bulkConfirm ? "Menu အားလုံး ပြန်ရောင်းပါပြီ" : "Menu အားလုံး ကုန်ပြီလို့ မှတ်ပြီးပါပြီ");
           }} />
       )}
     </section>
@@ -947,15 +993,15 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
     if (!name.trim()) { setError("ဆိုင်နာမည် ထည့်ပေးပါ"); return; }
     if (!wardId) { setError("ရပ်ကွက် ရွေးပေးပါ"); return; }
     const prepNum = Number(prep);
-    if (!Number.isFinite(prepNum) || prepNum < 0 || prepNum > 240) {
-      setError("ပြင်ဆင်ချိန်ကို ၀–၂၄၀ မိနစ်အတွင်း ထည့်ပေးပါ"); return;
+    if (!Number.isSafeInteger(prepNum) || prepNum < 0 || prepNum > 240) {
+      setError("ပြင်ဆင်ချိန်ကို ၀–၂၄၀ မိနစ်အတွင်း ကိန်းပြည့်ဖြင့် ထည့်ပေးပါ"); return;
     }
     if (phone.trim() && !isValidMyanmarPhone(phone)) {
       setError("ဆိုင်ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)"); return;
     }
     const minNum = minOrder.trim() === "" ? 0 : Number(minOrder);
-    if (!Number.isFinite(minNum) || minNum < 0) {
-      setError("အနည်းဆုံး မှာယူမှုကို မှန်အောင် ထည့်ပေးပါ"); return;
+    if (!Number.isSafeInteger(minNum) || minNum < 0) {
+      setError("အနည်းဆုံး မှာယူမှုကို ကျပ်ပြည့်ကိန်းဂဏန်းဖြင့် မှန်အောင် ထည့်ပေးပါ"); return;
     }
     const hasOpen = openTime.trim() !== "";
     const hasClose = closeTime.trim() !== "";
@@ -973,14 +1019,14 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
       ...(initial ?? { id: uid("shop") }),
       id: initial?.id ?? uid("shop"),
       name: name.trim(), wardId, category, description: description.trim(),
-      prepMinutes: Math.round(prepNum), isOpen, isDemo: initial?.isDemo,
+      prepMinutes: prepNum, isOpen, isDemo: initial?.isDemo,
       phone: phone.trim() ? normalizePhone(phone) : undefined,
       address: address.trim() || undefined,
       landmark: landmark.trim() || undefined,
       openTime: hasOpen ? openTime : undefined,
       closeTime: hasClose ? closeTime : undefined,
       closedDays: closedDays.length ? [...closedDays].sort((a, b) => a - b) : undefined,
-      minOrder: minNum > 0 ? Math.round(minNum) : undefined,
+      minOrder: minNum > 0 ? minNum : undefined,
       coverPhotoDataUrl: cover,
       menuCategories: initial?.menuCategories,
     });
