@@ -1,5 +1,5 @@
 import type { MenuItem, Order, Shop } from "./types";
-import { formatMMK, uid } from "./logic";
+import { deleteItem, formatMMK, uid } from "./logic";
 
 export {
   isShopOpenNow, optionDelta, parseTimeToMinutes, shopOpenState,
@@ -208,6 +208,12 @@ export function ownerOrderGroup(order: Order): OwnerOrderGroup {
     case "picked_up": case "delivery_failed": return "delivering";
     default: return "done";
   }
+}
+
+/** Delete a menu item only when it belongs to the active shop. */
+export function deleteShopMenuItem(items: MenuItem[], shopId: string, itemId: string): MenuItem[] {
+  if (!items.some((item) => item.id === itemId && item.shopId === shopId)) return items;
+  return deleteItem(items, itemId);
 }
 
 /** Resolve an order only inside the active shop's tenant scope. */
