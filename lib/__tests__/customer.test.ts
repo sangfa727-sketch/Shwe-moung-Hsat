@@ -33,6 +33,11 @@ describe("saved addresses", () => {
     expect(c.addresses).toHaveLength(1);
     expect(c.addresses[0].isDefault).toBe(true);
   });
+  it("detects saved addresses whose Ward no longer exists", () => {
+    expect(isAddressWardValid("ward-1", seed.wards)).toBe(true);
+    expect(isAddressWardValid("deleted-ward", seed.wards)).toBe(false);
+    expect(isAddressWardValid("", seed.wards)).toBe(false);
+  });
   it("editing keeps id and can move the default", () => {
     let c = upsertAddress(emptyCustomer(), { label: "အိမ်", wardId: "ward-1", address: "A", landmark: "" });
     const id = c.addresses[0].id;
