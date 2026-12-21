@@ -51,7 +51,7 @@ export function createRateLimiter({
   fetchImpl = fetch,
   timeoutMs = 3000,
 } = {}) {
-  const endpoint = typeof url === "string" ? url.trim().replace(/\\/+$/, "") : "";
+  const endpoint = typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
   const secret = typeof token === "string" ? token.trim() : "";
   const configured = Boolean(endpoint && secret);
   const localLimiter = createLocalRateLimiter();
