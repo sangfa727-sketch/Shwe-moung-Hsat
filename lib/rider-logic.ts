@@ -43,7 +43,7 @@ const ASSIGNABLE: Order["status"][] = [
 ];
 
 /** Pickup evidence is sticky: a timestamp OR an immutable history event is enough. */
-function hasPickupEvidence(order: Order): boolean {
+export function hasPickupEvidence(order: Order): boolean {
   return order.pickedUpAt !== undefined ||
     order.history.some((event) => event.status === "picked_up");
 }
@@ -437,6 +437,8 @@ export interface RiderQueue {
   pickup: Order[];
   /** Picked up, on the way to the customer. */
   delivering: Order[];
+  /** Failed after pickup; food custody may still remain with this rider. */
+  custodyAttention: Order[];
   /** Delivered today, latest first. */
   doneToday: Order[];
 }
@@ -450,6 +452,9 @@ export function riderQueue(orders: Order[], riderId: string, now = Date.now()): 
       .filter((o) => ["accepted", "preparing", "ready", "assigned"].includes(o.status))
       .sort(byEta),
     delivering: mine.filter((o) => o.status === "picked_up").sort(byEta),
+    custodyAttention: mine
+      .filter((o) => o.status === "delivery_failed" && hasPickupEvidence(o))
+      .sort(byEta),
     doneToday: mine
       .filter((o) => o.status === "delivered" && o.deliveredAt !== undefined && sameLocalDay(o.deliveredAt, now))
       .sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0)),
