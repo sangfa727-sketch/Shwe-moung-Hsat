@@ -346,7 +346,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
     const current = state.orders.find((candidate) => candidate.id === request.orderId);
     const committed = Boolean(current && (request.baselineHistoryLength ?? -1) >= 0
-      && current.history.slice(request.baselineHistoryLength)
+      && current.history.slice(request.baselineHistoryLength ?? -1)
         .some((event) => event.status === request.expectedHistoryStatus));
 
     if (!committed) {
