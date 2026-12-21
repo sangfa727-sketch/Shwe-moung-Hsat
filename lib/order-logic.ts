@@ -37,7 +37,7 @@ export interface CheckoutInput {
 
 export type CreateOrderResult =
   | { ok: true; order: Order }
-  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-cart" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" };
+  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-cart" | "invalid-ward" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" };
 
 export function orderCode(now: number, seq: number): string {
   const d = new Date(now);
@@ -58,6 +58,12 @@ export function createOrder(args: {
   const now = args.now ?? Date.now();
   const { cart, items, shop, ward, input } = args;
   if (!shop || cart.lines.length === 0 || !ward) return { ok: false, reason: "empty-cart" };
+  // A placeholder or corrupted ward must never produce a zero-fee or invalid-ETA order.
+  if (!ward.id?.trim() || !ward.name?.trim()
+    || !Number.isSafeInteger(ward.deliveryMinutes) || ward.deliveryMinutes < 0
+    || !Number.isSafeInteger(ward.deliveryFee) || ward.deliveryFee < 0) {
+    return { ok: false, reason: "invalid-ward" };
+  }
   if (!input.customerName.trim()) return { ok: false, reason: "missing-name" };
   if (!isValidMyanmarPhone(input.phone)) return { ok: false, reason: "invalid-phone" };
   if (!input.address.trim()) return { ok: false, reason: "missing-address" };
@@ -96,8 +102,7 @@ export function createOrder(args: {
   }
 
   // Money is stored as whole MMK values; reject corrupted fee/total data.
-  if (!Number.isSafeInteger(ward.deliveryFee) || ward.deliveryFee < 0
-    || !Number.isSafeInteger(subtotal + ward.deliveryFee)) {
+  if (!Number.isSafeInteger(subtotal + ward.deliveryFee)) {
     return { ok: false, reason: "invalid-cart" };
   }
   const deliveryFee = itemCount > 0 ? ward.deliveryFee : 0;
