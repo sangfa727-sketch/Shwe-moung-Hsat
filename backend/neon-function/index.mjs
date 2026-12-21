@@ -4,7 +4,7 @@ import pg from "pg";
 import { inTransaction, readJsonLimited } from "./http-utils.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
-import { isCustomerOnlyRoleSet } from "./role-request-utils.mjs";
+import { isCustomerOnlyRoleRequest } from "./role-request-utils.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -165,12 +165,7 @@ export default {
       }
       try {
         const result = await inTransaction(pool, async (client) => {
-          const roleResult = await client.query(
-            "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
-            [user.id],
-          );
-          const roles = roleResult.rows.map((row) => row.role);
-          if (!isCustomerOnlyRoleSet(roles)) {
+          if (!await isCustomerOnlyRoleRequest(client, user.id)) {
             return { denied: true };
           }
           await client.query(
