@@ -229,7 +229,6 @@ export function RoleRequestScreen({ appContext, profile, onDone, onSignOut, show
   const [busy, setBusy] = useState(false);
   const request = profile.roleRequest;
   const hasPendingRequest = request?.requested_role === appContext && request.status === "pending";
-  const hasApprovedRequest = request?.requested_role === appContext && request.status === "approved";
 
   async function submit() {
     setError("");
@@ -273,10 +272,6 @@ export function RoleRequestScreen({ appContext, profile, onDone, onSignOut, show
           <div className="space-y-2 rounded-xl bg-primary-soft p-4" role="status" data-testid="oauth-role-pending">
             <p className="font-extrabold">လျှောက်လွှာ စောင့်ဆိုင်းနေသည်</p>
             <p className="text-sm">Admin အတည်ပြုချက် မရမချင်း Customer Role သာ အသက်ဝင်နေပါမည်။</p>
-          </div>
-        ) : hasApprovedRequest ? (
-          <div className="rounded-xl bg-primary-soft p-4" role="status">
-            Admin အတည်ပြုပြီးပါပြီ။ Role ပြောင်းလဲမှု မရောက်သေးပါက Sign out လုပ်ပြီး ပြန်ဝင်ပါ။
           </div>
         ) : (
           <>
