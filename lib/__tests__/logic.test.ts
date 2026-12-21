@@ -106,6 +106,23 @@ describe("cart", () => {
     expect(result.cart).toEqual(clearCart());
   });
 
+  it("preserves omitted cart-line edit fields and allows explicitly clearing an option", () => {
+    const withOption = addToCart(clearCart(), shopA, itemA, 1, "အစပ်များ", "သီးသန့်မှတ်ချက်");
+    const key = lineKey({ itemId: itemA.id, option: "အစပ်များ", note: "သီးသန့်မှတ်ချက်" });
+
+    const noteOnly = updateCartLine(withOption.cart, key, { note: "မှတ်ချက်အသစ်" });
+    expect(noteOnly.lines[0].option).toBe("အစပ်များ");
+    expect(noteOnly.lines[0].note).toBe("မှတ်ချက်အသစ်");
+
+    const optionOnly = updateCartLine(withOption.cart, key, { option: "အစပ်နည်း" });
+    expect(optionOnly.lines[0].option).toBe("အစပ်နည်း");
+    expect(optionOnly.lines[0].note).toBe("သီးသန့်မှတ်ချက်");
+
+    const cleared = updateCartLine(withOption.cart, key, { option: undefined });
+    expect(cleared.lines[0].option).toBeUndefined();
+    expect(cleared.lines[0].note).toBe("သီးသန့်မှတ်ချက်");
+  });
+
   it("separate options are separate lines", () => {
     let cart = clearCart();
     cart = addToCart(cart, shopA, itemA, 1, "အစပ်နည်း").cart;
