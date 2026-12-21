@@ -126,7 +126,7 @@ describe("checkout cart integrity", () => {
     expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: Number.MAX_SAFE_INTEGER }] } }))
       .toMatchObject({ ok: false, reason: "invalid-cart" });
     expect(createOrder({ ...base, ward: { ...ward, deliveryFee: Number.NaN }, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: 1 }] } }))
-      .toMatchObject({ ok: false, reason: "invalid-cart" });
+      .toMatchObject({ ok: false, reason: "invalid-ward" });
   });
 });
 
