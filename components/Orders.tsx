@@ -420,7 +420,15 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
           <div className="flex flex-wrap gap-2">
             {state.wards.map((w) => (
               <Chip key={w.id} testId={`co-ward-${w.id}`} active={w.id === selectedWard.id}
-                onClick={() => { setSelectedAddressId(null); setState((s) => (s ? { ...s, selectedWardId: w.id } : s)); }}>
+                onClick={() => {
+                  if (shouldResetAddressForWardChange(selectedWard.id, w.id)) {
+                    // An address from another Ward must not be submitted with a new delivery fee/ETA.
+                    setSelectedAddressId(null);
+                    setAddress("");
+                    setLandmark("");
+                  }
+                  setState((s) => (s ? { ...s, selectedWardId: w.id } : s));
+                }}>
                 {w.name} · {formatMMK(w.deliveryFee)}
               </Chip>
             ))}
