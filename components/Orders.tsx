@@ -1265,7 +1265,6 @@ function AdminOrderActions({ state, setState, showToast, order }: {
       });
       return result.ok ? { ...st, orders: result.orders } : st;
     });
-    setCancelOpen(false);
   }
 
   return (
@@ -1290,7 +1289,7 @@ function AdminOrderActions({ state, setState, showToast, order }: {
           Admin အနေနဲ့ Order ပယ်မယ် (အကြောင်းရင်းနဲ့)
         </button>
       )}
-      {cancelOpen && (
+      {cancelOpen && canAdminCancel(order) && order.status !== "delivery_failed" && (
         <Sheet title="Order ပယ်ရန်" onClose={() => setCancelOpen(false)}>
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
