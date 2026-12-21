@@ -4,7 +4,7 @@ import type { AppState, Order, OrderStatus, PaymentMethod, Shop, Ward } from "@/
 import { cartTotals, formatMMK, unitPriceWithOption } from "@/lib/logic";
 import {
   PAYMENT_LABELS, STATUS_LABELS, createOrder, filterOrders, isActiveOrder,
-  isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, replaceOrder, type OrderAction,
+  isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, mutateOrder, type OrderAction,
 } from "@/lib/order-logic";
 import {
   adminCancelFailed, assignRider, canAssignRider, deliveredTiming, isRiderOnline, unassignRider,
@@ -922,36 +922,37 @@ export function AssignControls({ state, setState, showToast, order }: {
 
   if (!canAssignRider(order)) return null;
 
-  function apply(next: Order, msg: string) {
-    setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, next) } : st));
-    showToast(msg);
+  function apply(update: (current: Order, currentState: AppState) => Order | null) {
+    setState((st) => {
+      if (!st) return st;
+      const result = mutateOrder(st.orders, order.id, order.shopId, (current) => update(current, st));
+      return result.ok ? { ...st, orders: result.orders } : st;
+    });
   }
 
   function doAssign() {
     const rider = state.riders.find((r) => r.id === selectedRiderId);
     if (!rider) { showToast("Rider အရင် ရွေးပေးပါ"); return; }
-    const r = assignRider(order, rider);
-    if (!r.ok) {
-      showToast(r.reason === "rider-inactive" ? "နားထားတဲ့ rider ကို order ပေးလို့မရပါ" : r.reason === "rider-offline" ? "Offline ဖြစ်နေတဲ့ rider ကို order ပေးလို့မရပါ" : "ဒီအခြေအနေမှာ rider ပေးလို့မရပါ");
-      return;
-    }
-    apply(r.order, order.status === "delivery_failed"
-      ? `${rider.name} ကို ပြန်ပို့ခိုင်းပြီးပါပြီ`
-      : order.riderId ? `Rider ကို ${rider.name} သို့ ပြောင်းပေးပြီးပါပြီ` : `${rider.name} ကို order ပေးပြီးပါပြီ`);
+    apply((current, latestState) => {
+      const latestRider = latestState.riders.find((candidate) => candidate.id === rider.id);
+      if (!latestRider) return null;
+      const result = assignRider(current, latestRider);
+      return result.ok ? result.order : null;
+    });
   }
 
   function doUnassign() {
-    const r = unassignRider(order);
-    if (!r.ok) { showToast("Rider ဖြုတ်လို့မရပါ — ယူပြီးသားဖြစ်နိုင်ပါတယ်"); return; }
-    setSelectedRiderId("");
-    apply(r.order, "Rider ဖြုတ်ပြီးပါပြီ — တခြား rider ပေးလို့ရပါတယ်");
+    apply((current) => {
+      const result = unassignRider(current);
+      return result.ok ? result.order : null;
+    });
   }
 
   function doAdminCancel() {
-    const r = adminCancelFailed(order, cancelReason);
-    if (!r.ok) { showToast("ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ"); return; }
-    setCancelOpen(false);
-    apply(r.order, `Order ${order.code} ကို ပယ်ပြီးပါပြီ`);
+    apply((current) => {
+      const result = adminCancelFailed(current, cancelReason);
+      return result.ok ? result.order : null;
+    });
   }
 
   return (
@@ -1238,14 +1239,14 @@ function AdminOrderActions({ state, setState, showToast, order }: {
   }
 
   function doCancel() {
-    const r = adminCancelOrder(order, reason);
-    if (!r.ok) {
-      showToast(r.reason === "reason-required" ? "ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ" : "ဒီအခြေအနေမှာ ပယ်လို့မရပါ");
-      return;
-    }
-    setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, r.order) } : st));
-    setCancelOpen(false);
-    showToast(`Order ${order.code} ပယ်ပြီးပါပြီ`);
+    setState((st) => {
+      if (!st) return st;
+      const result = mutateOrder(st.orders, order.id, order.shopId, (current) => {
+        const latest = adminCancelOrder(current, reason);
+        return latest.ok ? latest.order : null;
+      });
+      return result.ok ? { ...st, orders: result.orders } : st;
+    });
   }
 
   return (
