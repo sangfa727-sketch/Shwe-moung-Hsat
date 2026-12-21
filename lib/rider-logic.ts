@@ -13,8 +13,9 @@ import { formatMMK } from "./logic";
  *   accepted/preparing --ready--> ready (no rider) | assigned (early rider)
  *   ready --assign--> assigned --pickup--> picked_up --deliver--> delivered
  *   assigned|picked_up --fail(reason)--> delivery_failed
- *   delivery_failed --reassign/retry--> assigned | --admin cancel--> cancelled
- *   reassign/unassign are allowed any time before pickup.
+ *   delivery_failed (proven pre-pickup only) --reassign/retry--> assigned
+ *   delivery_failed (post-pickup or ambiguous) remains blocked until custody is reconciled.
+ *   Admin cancellation is limited to proven pre-pickup failures in this interim local model.
  */
 
 export const FAIL_REASONS = [
