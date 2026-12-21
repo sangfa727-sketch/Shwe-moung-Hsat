@@ -150,6 +150,47 @@ describe("failed delivery + retry / admin cancel", () => {
     expect(retry.order.history.some((h) => h.status === "delivery_failed")).toBe(true);
   });
 
+  it("blocks reassignment, unassignment, and cancellation after pickup failure until custody is resolved", () => {
+    const assigned = assignRider(baseOrder(), riderA, NOW).order;
+    const picked = pickupOrder(assigned, NOW + 10_000).order;
+    const failed = failDelivery(picked, "Customer ဖုန်းမကိုင်ပါ", NOW + 20_000).order;
+
+    expect(failed.pickedUpAt).toBe(NOW + 10_000);
+    expect(assignRider(failed, riderB, NOW + 30_000))
+      .toMatchObject({ ok: false, reason: "invalid-transition" });
+    expect(unassignRider(failed, NOW + 30_000))
+      .toMatchObject({ ok: false, reason: "invalid-transition" });
+    expect(adminCancelFailed(failed, "ပယ်ဖျက်ရန်", NOW + 30_000))
+      .toMatchObject({ ok: false, reason: "invalid-transition" });
+  });
+
+  it("fails closed when pickup history exists even if the legacy timestamp is missing", () => {
+    const failed = baseOrder({
+      status: "delivery_failed",
+      riderId: riderA.id,
+      pickedUpAt: undefined,
+      history: [
+        { status: "assigned", at: NOW },
+        { status: "picked_up", at: NOW + 10_000 },
+        { status: "delivery_failed", at: NOW + 20_000 },
+      ],
+    });
+    expect(canAssignRider(failed)).toBe(false);
+    expect(assignRider(failed, riderB, NOW + 30_000).ok).toBe(false);
+    expect(unassignRider(failed, NOW + 30_000).ok).toBe(false);
+    expect(adminCancelFailed(failed, "ပယ်ဖျက်ရန်", NOW + 30_000).ok).toBe(false);
+  });
+
+  it("fails closed for ambiguous failed legacy records without assignment evidence", () => {
+    const ambiguous = baseOrder({
+      status: "delivery_failed",
+      riderId: riderA.id,
+      history: [{ status: "delivery_failed", at: NOW }],
+    });
+    expect(canAssignRider(ambiguous)).toBe(false);
+    expect(assignRider(ambiguous, riderB, NOW + 30_000).ok).toBe(false);
+  });
+
   it("admin cancels a failed order with reason; not other states", () => {
     const assigned = assignRider(baseOrder(), riderA, NOW).order;
     const failed = failDelivery(assigned, "Customer က ငြင်းလိုက်ပါတယ်", NOW).order;
