@@ -2,12 +2,12 @@
 import React, { useMemo, useRef, useState } from "react";
 import type { AppState, MenuItem, Order, Shop } from "@/lib/types";
 import {
-  formatMMK, shopOpenState, uid, upsertShop,
+  formatMMK, shopOpenState, uid,
 } from "@/lib/logic";
 import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/order-logic";
 import {
   WEEKDAY_LABELS, buildOptions, bulkSetAvailable,
-  deleteShopMenuItem, duplicateItem, filterMenuItems, upsertShopMenuItem,
+  deleteShopMenuItem, duplicateItem, filterMenuItems, upsertOwnerShop, upsertShopMenuItem,
   ownerSettlement, ownerTodaySummary, parseTimeToMinutes,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
@@ -81,7 +81,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
   const ward = shop ? state.wards.find((w) => w.id === shop.wardId) : undefined;
 
   function saveShop(next: Shop, msg: string) {
-    setState((st) => (st ? { ...st, shops: upsertShop(st.shops, next) } : st));
+    setState((st) => (st ? { ...st, shops: upsertOwnerShop(st.shops, next, myOwnerId, visibleShops.map((s) => s.id)) } : st));
     showToast(msg);
   }
 
