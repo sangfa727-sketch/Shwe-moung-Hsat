@@ -228,6 +228,23 @@ export function deleteShopMenuItem(items: MenuItem[], shopId: string, itemId: st
   return items.filter((item) => item.id !== itemId || item.shopId !== shopId);
 }
 
+/** Upsert a shop only when its owner identity and existing tenant ownership match. */
+export function upsertOwnerShop(
+  shops: Shop[],
+  nextShop: Shop,
+  ownerId: string,
+  allowedShopIds: string[] = [],
+): Shop[] {
+  if (!ownerId || nextShop.ownerId !== ownerId || !nextShop.id) return shops;
+  const existingIndex = shops.findIndex((shop) => shop.id === nextShop.id);
+  if (existingIndex === -1) return [...shops, nextShop];
+  const existing = shops[existingIndex];
+  if (existing.ownerId !== ownerId && !allowedShopIds.includes(existing.id)) return shops;
+  const next = shops.slice();
+  next[existingIndex] = nextShop;
+  return next;
+}
+
 /** Resolve an order only inside the active shop's tenant scope. */
 export function findOwnerOrder(orders: Order[], shopId: string, orderId: string): Order | undefined {
   return orders.find((order) => order.id === orderId && order.shopId === shopId);
