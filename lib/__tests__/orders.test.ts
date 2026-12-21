@@ -181,6 +181,17 @@ describe("reorder", () => {
     expect(res.cart.shopId).toBe(shop.id);
   });
 
+  it("skips an item when its historical option is no longer available instead of silently downgrading", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    const changed = { ...r.order, items: r.order.items.map((line, index) => index === 0 ? { ...line, option: "removed-option" } : line) };
+    const res = reorderToCart(changed, clearCart(), seed.shops, seed.items);
+    expect(res.ok).toBe(true);
+    expect(res.added).toBe(1);
+    expect(res.skipped).toContain(chicken.name);
+    expect(res.cart.lines.some((line) => line.itemId === chicken.id)).toBe(false);
+  });
+
   it("blocks reorder into another shop's cart and closed shops", () => {
     const r = makeOrder();
     if (!r.ok) throw new Error("order");
