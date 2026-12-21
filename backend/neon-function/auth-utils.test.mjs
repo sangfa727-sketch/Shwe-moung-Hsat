@@ -5,22 +5,24 @@ import { createAuthenticator } from "./auth-utils.mjs";
 const issuer = "https://auth.example.test";
 const subject = "123e4567-e89b-42d3-a456-426614174000";
 
-async function fixture(overrides = {}) {
-  const { publicKey, privateKey } = await generateKeyPair("RS256");
+async function fixture() {
+  const { publicKey, privateKey } = await generateKeyPair("EdDSA");
   const authenticate = createAuthenticator({
     issuer,
+    audience: issuer,
     jwks: async () => publicKey,
   });
-  const token = async (claims = {}, key = privateKey) => new SignJWT({
+  const token = async (claims = {}, key = privateKey, audience = issuer) => new SignJWT({
     name: "Test Customer",
     ...claims,
-  }).setProtectedHeader({ alg: "RS256" })
+  }).setProtectedHeader({ alg: "EdDSA" })
     .setIssuer(issuer)
+    .setAudience(audience)
     .setSubject(subject)
     .setIssuedAt()
     .setExpirationTime("5m")
     .sign(key);
-  return { authenticate, token, publicKey, privateKey, ...overrides };
+  return { authenticate, token, privateKey };
 }
 
 function request(jwt) {
@@ -30,7 +32,7 @@ function request(jwt) {
 }
 
 describe("createAuthenticator", () => {
-  it("accepts a correctly signed token with matching issuer and UUID subject", async () => {
+  it("accepts a correctly signed EdDSA token with matching issuer, audience, and UUID subject", async () => {
     const f = await fixture();
     const jwt = await f.token();
     await expect(f.authenticate(request(jwt))).resolves.toEqual({
@@ -44,25 +46,27 @@ describe("createAuthenticator", () => {
     await expect(f.authenticate(request(null))).resolves.toBeNull();
   });
 
-  it("accepts Neon Managed Auth EdDSA tokens", async () => {
-    const { publicKey, privateKey } = await generateKeyPair("EdDSA");
-    const authenticate = createAuthenticator({ issuer, jwks: async () => publicKey });
-    const jwt = await new SignJWT({ name: "Neon Customer" })
+  it("rejects a token with the wrong audience", async () => {
+    const f = await fixture();
+    const jwt = await f.token({}, f.privateKey, "https://other.example.test");
+    await expect(f.authenticate(request(jwt))).resolves.toBeNull();
+  });
+
+  it("rejects a token without an audience claim", async () => {
+    const f = await fixture();
+    const jwt = await new SignJWT({ name: "Test Customer" })
       .setProtectedHeader({ alg: "EdDSA" })
       .setIssuer(issuer)
       .setSubject(subject)
       .setIssuedAt()
       .setExpirationTime("5m")
-      .sign(privateKey);
-    await expect(authenticate(request(jwt))).resolves.toEqual({
-      id: subject,
-      name: "Neon Customer",
-    });
+      .sign(f.privateKey);
+    await expect(f.authenticate(request(jwt))).resolves.toBeNull();
   });
 
   it("rejects a token signed by an untrusted key", async () => {
     const f = await fixture();
-    const { privateKey: attackerKey } = await generateKeyPair("RS256");
+    const { privateKey: attackerKey } = await generateKeyPair("EdDSA");
     const jwt = await f.token({}, attackerKey);
     await expect(f.authenticate(request(jwt))).resolves.toBeNull();
   });
@@ -70,8 +74,9 @@ describe("createAuthenticator", () => {
   it("rejects a token with a different issuer", async () => {
     const f = await fixture();
     const jwt = await new SignJWT({ name: "Test Customer" })
-      .setProtectedHeader({ alg: "RS256" })
+      .setProtectedHeader({ alg: "EdDSA" })
       .setIssuer("https://auth.example.test/project/auth")
+      .setAudience(issuer)
       .setSubject(subject)
       .setIssuedAt()
       .setExpirationTime("5m")
@@ -81,21 +86,24 @@ describe("createAuthenticator", () => {
 
   it("rejects expired tokens", async () => {
     const f = await fixture();
+    const now = Math.floor(Date.now() / 1000);
     const jwt = await new SignJWT({ name: "Test Customer" })
-      .setProtectedHeader({ alg: "RS256" })
+      .setProtectedHeader({ alg: "EdDSA" })
       .setIssuer(issuer)
+      .setAudience(issuer)
       .setSubject(subject)
-      .setIssuedAt(Math.floor(Date.now() / 1000) - 120)
-      .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+      .setIssuedAt(now - 120)
+      .setExpirationTime(now - 60)
       .sign(f.privateKey);
     await expect(f.authenticate(request(jwt))).resolves.toBeNull();
   });
 
-  it("rejects a non-UUID subject even when the signature is valid", async () => {
+  it("rejects a non-UUID subject even when the signature and claims are valid", async () => {
     const f = await fixture();
     const jwt = await new SignJWT({ name: "Test Customer" })
-      .setProtectedHeader({ alg: "RS256" })
+      .setProtectedHeader({ alg: "EdDSA" })
       .setIssuer(issuer)
+      .setAudience(issuer)
       .setSubject("not-a-uuid")
       .setIssuedAt()
       .setExpirationTime("5m")
@@ -103,15 +111,17 @@ describe("createAuthenticator", () => {
     await expect(f.authenticate(request(jwt))).resolves.toBeNull();
   });
 
-  it("does not accept unsupported signing algorithms", async () => {
+  it("rejects algorithms other than EdDSA", async () => {
     const f = await fixture();
+    const { privateKey: rsaKey } = await generateKeyPair("RS256");
     const jwt = await new SignJWT({ name: "Test Customer" })
-      .setProtectedHeader({ alg: "HS256" })
+      .setProtectedHeader({ alg: "RS256" })
       .setIssuer(issuer)
+      .setAudience(issuer)
       .setSubject(subject)
       .setIssuedAt()
       .setExpirationTime("5m")
-      .sign(new TextEncoder().encode("attacker-secret"));
+      .sign(rsaKey);
     await expect(f.authenticate(request(jwt))).resolves.toBeNull();
   });
 });
