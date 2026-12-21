@@ -19,5 +19,7 @@ export function googleOAuthCallbackUrl(
   const normalizedOrigin = origin.replace(/\/+$/, "");
   const trimmedBasePath = basePath.replace(/^\/+|\/+$/g, "");
   const normalizedBasePath = trimmedBasePath ? `/${trimmedBasePath}` : "";
-  return `${normalizedOrigin}${normalizedBasePath}/${OAUTH_ROUTE[appContext]}/`;
+  const callback = `${normalizedOrigin}${normalizedBasePath}/${OAUTH_ROUTE[appContext]}/`;
+  // Preserve the requested onboarding context after Google's full-page redirect.
+  return appContext === "customer" ? callback : `${callback}?roleRequest=${appContext}`;
 }

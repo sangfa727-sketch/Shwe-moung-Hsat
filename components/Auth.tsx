@@ -213,6 +213,103 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
   );
 }
 
+/** OAuth Customer callback on a Shop/Rider route: submit an approval request without elevating access. */
+export function RoleRequestScreen({ appContext, profile, onDone, onSignOut, showToast }: {
+  appContext: "shop_owner" | "rider";
+  profile: NeonAppProfile;
+  onDone: (profile: NeonAppProfile | null) => void;
+  onSignOut: () => void;
+  showToast: (message: string) => void;
+}) {
+  const [name, setName] = useState(profile.name);
+  const [phone, setPhone] = useState(profile.phone);
+  const [shopName, setShopName] = useState("");
+  const [vehicleNote, setVehicleNote] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const request = profile.roleRequest;
+  const hasPendingRequest = request?.requested_role === appContext && request.status === "pending";
+  const hasApprovedRequest = request?.requested_role === appContext && request.status === "approved";
+
+  async function submit() {
+    setError("");
+    if (!name.trim() || !isValidMyanmarPhone(phone)) {
+      setError("နာမည်နှင့် မှန်ကန်သော မြန်မာဖုန်းနံပါတ် ဖြည့်ပေးပါ");
+      return;
+    }
+    if (appContext === "shop_owner" && !shopName.trim()) {
+      setError("ဆိုင်အမည် ထည့်ပေးပါ");
+      return;
+    }
+    setBusy(true);
+    try {
+      await saveNeonProfile({ name: name.trim(), phone: normalizePhone(phone) });
+      await submitRoleRequest({
+        role: appContext,
+        name: name.trim(),
+        phone: normalizePhone(phone),
+        ...(appContext === "shop_owner" ? { shopName: shopName.trim() } : { vehicleNote: vehicleNote.trim() }),
+      });
+      const updated = await loadNeonProfile();
+      showToast("Role လျှောက်လွှာ တင်ပြီးပါပြီ — Admin အတည်ပြုချက် စောင့်ဆိုင်းပါ");
+      onDone(updated);
+    } catch (err) {
+      setError(neonAuthErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] flex-col justify-center px-4 py-8">
+      <div className="card-premium space-y-4 rounded-[18px] p-5" data-testid="oauth-role-request">
+        <div>
+          <h1 className="text-xl font-black">Role လျှောက်ထားရန်</h1>
+          <p className="mt-1 text-sm text-ink/65">
+            Google Account ကို Customer အဖြစ် ဖန်တီးထားပါသည်။ {appContext === "shop_owner" ? "Shop Owner" : "Rider"} အဖြစ် အသုံးပြုရန် Admin အတည်ပြုချက် လိုအပ်ပါသည်။
+          </p>
+        </div>
+        {hasPendingRequest ? (
+          <div className="space-y-2 rounded-xl bg-primary-soft p-4" role="status" data-testid="oauth-role-pending">
+            <p className="font-extrabold">လျှောက်လွှာ စောင့်ဆိုင်းနေသည်</p>
+            <p className="text-sm">Admin အတည်ပြုချက် မရမချင်း Customer Role သာ အသက်ဝင်နေပါမည်။</p>
+          </div>
+        ) : hasApprovedRequest ? (
+          <div className="rounded-xl bg-primary-soft p-4" role="status">
+            Admin အတည်ပြုပြီးပါပြီ။ Role ပြောင်းလဲမှု မရောက်သေးပါက Sign out လုပ်ပြီး ပြန်ဝင်ပါ။
+          </div>
+        ) : (
+          <>
+            <Field label="နာမည်">
+              <input data-testid="oauth-role-name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} className={inputCls} />
+            </Field>
+            <Field label="ဖုန်းနံပါတ်">
+              <input data-testid="oauth-role-phone" value={phone} maxLength={32} inputMode="tel" onChange={(e) => setPhone(e.target.value)} className={inputCls} placeholder="09xxxxxxxxx" />
+            </Field>
+            {appContext === "shop_owner" ? (
+              <Field label="ဆိုင်အမည်">
+                <input data-testid="oauth-role-shop-name" value={shopName} maxLength={160} onChange={(e) => setShopName(e.target.value)} className={inputCls} />
+              </Field>
+            ) : (
+              <Field label="ယာဉ်အမျိုးအစား / မှတ်ချက် (မဖြစ်မနေ မဟုတ်ပါ)">
+                <input data-testid="oauth-role-vehicle-note" value={vehicleNote} maxLength={160} onChange={(e) => setVehicleNote(e.target.value)} className={inputCls} />
+              </Field>
+            )}
+            {error && <p role="alert" data-testid="oauth-role-error" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger">{error}</p>}
+            <PrimaryBtn testId="oauth-role-submit" disabled={busy} onClick={() => void submit()}>
+              {busy ? "ခဏစောင့်ပါ…" : "Role လျှောက်ထားမည်"}
+            </PrimaryBtn>
+          </>
+        )}
+        <button type="button" data-testid="oauth-role-signout" onClick={onSignOut}
+          className="min-h-[46px] w-full rounded-full bg-teal-soft px-5 text-sm font-extrabold text-teal ring-1 ring-primary/30">
+          အကောင့်ထွက်ရန်
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const ROLE_LABEL: Record<Profile["role"], string> = {
   customer: "Customer",
   shop_owner: "ဆိုင်ရှင်",

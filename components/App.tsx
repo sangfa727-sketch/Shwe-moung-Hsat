@@ -23,7 +23,7 @@ import { customerVisibleShops, isShopApproved } from "@/lib/shop-registration";
 import { Checkout, CustomerOrders } from "./Orders";
 import { Admin } from "./Admin";
 import { Owner } from "./Owner";
-import { AuthScreen } from "./Auth";
+import { AuthScreen, RoleRequestScreen } from "./Auth";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, submitRoleRequest, type NeonAppProfile } from "@/lib/neon-auth";
 import {
@@ -50,6 +50,12 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const [state, setRawState] = useState<AppState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [neonProfile, setNeonProfile] = useState<NeonAppProfile | null>(null);
+  // OAuth callback carries a public role-request intent; this never grants a role.
+  const [roleRequestIntent] = useState<AppContext | null>(() => {
+    if (typeof window === "undefined") return null;
+    const requestedRole = new URLSearchParams(window.location.search).get("roleRequest");
+    return requestedRole === "shop_owner" || requestedRole === "rider" ? requestedRole : null;
+  });
   const [authChecked, setAuthChecked] = useState<boolean>(!connected && !authEnabled);
   const [guest, setGuest] = useState(false);
   const [remoteError, setRemoteError] = useState("");
@@ -59,7 +65,14 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const rejectedRoleSessionRef = useRef<string | null>(null);
   const syncChain = useRef<Promise<void>>(Promise.resolve());
   const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string) => {
-    if (remote && remote.role !== appContext) {
+    const canSubmitRoleRequest = Boolean(
+      remote
+      && remote.role === "customer"
+      && roleRequestIntent === appContext
+      && (!remote.roleRequest
+        || (remote.roleRequest.requested_role === appContext && remote.roleRequest.status !== "approved")),
+    );
+    if (remote && remote.role !== appContext && !canSubmitRoleRequest) {
       // A route is not an authorization boundary: reject mismatched role sessions.
       // The auth callback and session observer can report the same session concurrently.
       setNeonProfile(null);
@@ -90,7 +103,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     setAuthChecked(true);
     if (!remote) setGuest(false);
     if (errorMessage) showToast(errorMessage);
-  }, [appContext]);
+  }, [appContext, roleRequestIntent]);
 
   // Connected mode: state အပြောင်းအလဲတိုင်းကို Supabase ဆီ diff sync ပို့တယ်။
   // Demo mode မှာတော့ အရင်အတိုင်း စက်ထဲမှာပဲ သိမ်းတယ်။
@@ -224,6 +237,28 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
   if (!state || (connected && !authChecked) || (authEnabled && !authChecked)) {
     return <><NeonSessionBridge onProfile={handleNeonProfile} /><SplashScreen /></>;
+  }
+
+  // A Customer identity may submit an explicitly requested Shop/Rider application,
+  // but remains a Customer until the server-side Admin approval changes its role.
+  if (authEnabled && neonProfile?.role === "customer" && roleRequestIntent === appContext) {
+    return (
+      <>
+        <NeonSessionBridge onProfile={handleNeonProfile} />
+        <RoleRequestScreen
+          appContext={appContext}
+          profile={neonProfile}
+          showToast={showToast}
+          onDone={handleNeonProfile}
+          onSignOut={() => {
+            void neonAuth.signOut().then((result) => {
+              if (result.error) showToast("အကောင့်ထွက်မရပါ — ပြန်ကြိုးစားပါ");
+              else handleNeonProfile(null);
+            }).catch(() => showToast("အကောင့်ထွက်မရပါ — ပြန်ကြိုးစားပါ"));
+          }}
+        />
+      </>
+    );
   }
 
   const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0] ?? {
