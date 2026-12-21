@@ -8,13 +8,14 @@ function response(result, ok = true) {
   return { ok, json: async () => ({ result }) };
 }
 
+function request(userId, policy) {
+  return { userId, maxRequests: policy.limit, windowMs: policy.windowMs, scope: policy.scope };
+}
+
 describe("createRateLimiter", () => {
   it("fails closed when runtime credentials are missing", async () => {
     const limiter = createRateLimiter({ url: "", token: "", fetchImpl: vi.fn() });
-    await expect(limiter({
-      userId: userA,
-      ...RATE_LIMIT_POLICIES.profileRead,
-    })).resolves.toEqual({ status: "unavailable" });
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileRead))).resolves.toEqual({ status: "unavailable" });
   });
 
   it("uses one atomic EVAL request and scopes the key to endpoint and authenticated user", async () => {
@@ -25,10 +26,7 @@ describe("createRateLimiter", () => {
       fetchImpl,
     });
 
-    await expect(limiter({
-      userId: userA,
-      ...RATE_LIMIT_POLICIES.profileRead,
-    })).resolves.toEqual({
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileRead))).resolves.toEqual({
       status: "ok",
       allowed: true,
       limit: 60,
@@ -55,10 +53,7 @@ describe("createRateLimiter", () => {
       fetchImpl: vi.fn().mockResolvedValue(response([4, 1_200])),
     });
 
-    await expect(limiter({
-      userId: userA,
-      ...RATE_LIMIT_POLICIES.roleRequest,
-    })).resolves.toMatchObject({
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
       status: "ok",
       allowed: false,
       limit: 3,
@@ -80,9 +75,9 @@ describe("createRateLimiter", () => {
     });
 
     await Promise.all([
-      limiter({ userId: userA, ...RATE_LIMIT_POLICIES.profileRead }),
-      limiter({ userId: userB, ...RATE_LIMIT_POLICIES.profileRead }),
-      limiter({ userId: userA, ...RATE_LIMIT_POLICIES.profileWrite }),
+      limiter(request(userA, RATE_LIMIT_POLICIES.profileRead)),
+      limiter(request(userB, RATE_LIMIT_POLICIES.profileRead)),
+      limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite)),
     ]);
 
     expect(new Set(keys).size).toBe(3);
@@ -106,10 +101,7 @@ describe("createRateLimiter", () => {
     });
 
     for (const limiter of [httpFailure, malformed, networkFailure]) {
-      await expect(limiter({
-        userId: userA,
-        ...RATE_LIMIT_POLICIES.profileWrite,
-      })).resolves.toEqual({ status: "unavailable" });
+      await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite))).resolves.toEqual({ status: "unavailable" });
     }
   });
 
@@ -121,10 +113,7 @@ describe("createRateLimiter", () => {
       fetchImpl,
     });
 
-    await expect(limiter({
-      userId: "not-a-uuid",
-      ...RATE_LIMIT_POLICIES.profileRead,
-    })).resolves.toEqual({ status: "invalid" });
+    await expect(limiter(request("not-a-uuid", RATE_LIMIT_POLICIES.profileRead))).resolves.toEqual({ status: "invalid" });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
