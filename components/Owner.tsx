@@ -2,12 +2,12 @@
 import React, { useMemo, useRef, useState } from "react";
 import type { AppState, MenuItem, Order, Shop } from "@/lib/types";
 import {
-  formatMMK, shopOpenState, uid, upsertItem, upsertShop,
+  formatMMK, shopOpenState, uid, upsertShop,
 } from "@/lib/logic";
 import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/order-logic";
 import {
   WEEKDAY_LABELS, buildOptions, bulkSetAvailable,
-  deleteShopMenuItem, duplicateItem, filterMenuItems,
+  deleteShopMenuItem, duplicateItem, filterMenuItems, upsertShopMenuItem,
   ownerSettlement, ownerTodaySummary, parseTimeToMinutes,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
@@ -324,7 +324,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           </div>
           <Toggle label={`${item.name} ရောင်း/ကုန်`} testId={`owner-item-toggle-${item.id}`} on={item.isAvailable}
             onChange={(v) => {
-              applyItems(upsertItem(state.items, { ...item, isAvailable: v }));
+              applyItems(upsertShopMenuItem(state.items, shop.id, { ...item, isAvailable: v }));
               showToast(v ? `${item.name} ပြန်ရောင်းပါပြီ` : `${item.name} ကုန်ပြီလို့ မှတ်ပြီးပါပြီ`);
             }} />
         </div>
@@ -334,7 +334,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           <button type="button" data-testid={`owner-item-duplicate-${item.id}`}
             onClick={() => {
               const copy = duplicateItem(item);
-              applyItems(upsertItem(state.items, copy));
+              applyItems(upsertShopMenuItem(state.items, shop.id, copy));
               showToast(`“${copy.name}” မိတ္တူ ဖန်တီးပြီးပါပြီ — ပြင်ပြီး သုံးလို့ရပါတယ်`);
             }}
             className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/60 active:scale-[0.98]">မိတ္တူ</button>
@@ -438,7 +438,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
             const r = ensureSharedCategory(sharedCategories, item.category, uid("cat"));
             setState((st) => (st ? {
               ...st,
-              items: upsertItem(st.items, item),
+              items: upsertShopMenuItem(st.items, shop.id, item),
               shopCategories: r.categories,
             } : st));
             setEditingItem(null);
