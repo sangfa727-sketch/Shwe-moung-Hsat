@@ -37,7 +37,7 @@ export interface CheckoutInput {
 
 export type CreateOrderResult =
   | { ok: true; order: Order }
-  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" };
+  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-cart" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" };
 
 export function orderCode(now: number, seq: number): string {
   const d = new Date(now);
@@ -63,10 +63,17 @@ export function createOrder(args: {
   if (!input.address.trim()) return { ok: false, reason: "missing-address" };
   if (!isShopOpenNow(shop, now)) return { ok: false, reason: "shop-closed" };
 
+  // Treat persisted cart contents as untrusted input: reject cross-shop,
+  // malformed-quantity, and unknown-option lines before calculating totals.
+  if (cart.shopId !== shop.id) return { ok: false, reason: "invalid-cart" };
   const orderItems = [];
   for (const line of cart.lines) {
     const item = items.find((i) => i.id === line.itemId);
     if (!item || !item.isAvailable) return { ok: false, reason: "sold-out" };
+    if (item.shopId !== shop.id || !Number.isSafeInteger(line.qty) || line.qty < 1
+      || (line.option !== undefined && !(item.options ?? []).includes(line.option))) {
+      return { ok: false, reason: "invalid-cart" };
+    }
     orderItems.push({
       itemId: item.id,
       name: item.name,
