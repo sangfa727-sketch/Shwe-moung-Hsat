@@ -8,7 +8,7 @@ import {
   bulkSetAvailable, deleteCategory, duplicateItem, filterMenuItems,
   deleteShopMenuItem, findOwnerOrder, formatCountdown, groupOwnerOrders, listCategories, moveCategory,
   orderSummaryText, ownerSettlement, ownerTodaySummary, renameCategory,
-  salesByDay, topItems, patchShopMenuItem, replaceShopMenuItemIfUnchanged, upsertOwnerShop, upsertShopMenuItem,
+  salesByDay, topItems, patchShopMenuItem, replaceShopMenuItemIfUnchanged, upsertOwnerShop, upsertShopMenuItem, isValidShopWard,
 } from "../owner-logic";
 import { migrateState } from "../store";
 import { demoSeedState as seedState } from "../seed";
@@ -37,6 +37,17 @@ function order(patch: Partial<Order>): Order {
     ...patch,
   };
 }
+
+
+describe("shop Ward reference validation", () => {
+  const wards = [{ id: "w1" }, { id: "w2" }];
+  it("accepts only a non-empty ID that still exists", () => {
+    expect(isValidShopWard("w1", wards)).toBe(true);
+    expect(isValidShopWard("deleted-ward", wards)).toBe(false);
+    expect(isValidShopWard("", wards)).toBe(false);
+    expect(isValidShopWard("w1", [])).toBe(false);
+  });
+});
 
 /* ------------------------------ opening hours ------------------------------ */
 
