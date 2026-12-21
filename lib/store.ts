@@ -213,19 +213,24 @@ export type SaveStateResult =
  * by another tab's JavaScript task. Never overwrite a value this tab did not
  * last observe; callers must stop persisting and surface a reload warning.
  */
-export function saveStateIfUnchanged(
+export async function saveStateIfUnchanged(
   state: AppState,
   expectedSnapshot: string | null,
   storage: Pick<Storage, "getItem" | "setItem"> = window.localStorage,
-): SaveStateResult {
+  locks: Pick<LockManager, "request"> | undefined = navigator.locks,
+): Promise<SaveStateResult> {
+  // Without cross-tab locking, a read/compare/write sequence is not atomic
+  // across separate browser agents. Fail closed instead of risking data loss.
+  if (!locks) return { ok: false, reason: "unavailable" };
   try {
-    if (storage.getItem(KEY) !== expectedSnapshot) return { ok: false, reason: "conflict" };
-    const snapshot = JSON.stringify(state);
-    storage.setItem(KEY, snapshot);
-    return { ok: true, snapshot };
+    return await locks.request("shwe-moung-hsat-local-state-write", async () => {
+      if (storage.getItem(KEY) !== expectedSnapshot) return { ok: false, reason: "conflict" };
+      const snapshot = JSON.stringify(state);
+      storage.setItem(KEY, snapshot);
+      return { ok: true, snapshot };
+    });
   } catch {
-    // Storage full/unavailable — keep the app usable in-memory, but report
-    // that persistence failed rather than pretending the save succeeded.
+    // Storage full/unavailable or lock request failed — never claim success.
     return { ok: false, reason: "unavailable" };
   }
 }
