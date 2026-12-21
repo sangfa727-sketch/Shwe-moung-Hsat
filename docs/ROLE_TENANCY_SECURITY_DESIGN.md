@@ -70,12 +70,13 @@ All reads and writes must be checked per resource. A role label alone is insuffi
 ## 6. RLS and request identity
 
 - The API must verify the Neon Auth JWT signature, issuer, expiry, and UUID subject before starting an authenticated database operation.
-- Use a transaction for each protected operation. Set the verified user identity as a transaction-local database context (for example, a validated `app.user_id` setting) before protected queries; never use session-level state on pooled connections.
-- RLS policies must use that transaction-local identity and query active membership/ownership. Policies must fail closed when identity is absent or malformed.
+- Use a transaction for each protected operation. Propagate the verified user identity only through the signed, short-lived context envelope defined in `RLS_CONTEXT_INTEGRITY_DESIGN.md`; the Function sets that envelope transaction-locally, never as a session-level setting on a pooled connection.
+- RLS helpers must verify the envelope's signature, expiry, audience, version, and subject before exposing an identity to policy predicates. A raw `app.user_id` or other custom GUC is untrusted input and must never be consumed directly as authorization identity.
+- The signing key must remain server-side and unavailable to `smh_api_runtime`; database verification must use a narrowly scoped protected verifier. Missing, malformed, expired, or invalid context fails closed.
 - The API must use parameterized SQL and must not accept user identity, role, membership status, or permission grants from request bodies.
-- RLS is defense in depth, not a replacement for API authorization. A custom PostgreSQL setting is not an independent cryptographic identity proof: only the trusted server runtime may hold DB credentials, and SQL injection prevention remains mandatory.
-- Enable and FORCE RLS where appropriate; audit table owners, SECURITY DEFINER functions, grants, and BYPASSRLS status. Ensure the runtime role is not the table owner and cannot bypass RLS.
-- Do not enable business endpoints until policies are tested with the actual restricted runtime role and separate user contexts.
+- RLS is defense in depth, not a replacement for API authorization. Signed context integrity does not make SQL injection acceptable; parameterization and SQL-injection testing remain mandatory.
+- Enable and FORCE RLS where appropriate; audit table owners, SECURITY DEFINER functions, grants, verifier key custody, and BYPASSRLS status. Ensure the runtime role is not the table owner and cannot bypass RLS or read signing/verification key material.
+- Do not enable business endpoints until the verifier, policies, and pool-isolation behavior are tested with the actual restricted runtime role and separate user contexts.
 
 ## 7. Resource-specific policy requirements
 
