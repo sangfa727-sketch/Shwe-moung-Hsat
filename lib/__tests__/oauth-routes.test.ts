@@ -22,4 +22,9 @@ describe("Google OAuth callback routes", () => {
     expect(googleOAuthCallbackUrl("https://example.com/", "//Shwe-moung-Hsat///", "customer"))
       .toBe("https://example.com/Shwe-moung-Hsat/customer/");
   });
+  it("treats a slash-only base path as the root", () => {
+    expect(googleOAuthCallbackUrl("https://example.com", "/", "shop_owner"))
+      .toBe("https://example.com/shop/");
+  });
+
 });
