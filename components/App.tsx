@@ -89,6 +89,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     if (remote && !hasCurrentAppRole && !canSubmitRoleRequest) {
       // A route is not an authorization boundary: reject mismatched role sessions.
       // The auth callback and session observer can report the same session concurrently.
+      setNeonSessionActive(false);
       setNeonProfile(null);
       setProfile(null);
       setGuest(false);
@@ -350,7 +351,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     && canContinueRoleRequest("customer", appContext, roleRequestIntent, neonProfile.roleRequest)) {
     return (
       <>
-        <NeonSessionBridge onProfile={handleNeonProfile} />
+        <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />
         <RoleRequestScreen
           appContext={appContext}
           profile={neonProfile}
@@ -600,6 +601,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
                 try {
                   const result = await neonAuth.signOut();
                   if (result.error) throw result.error;
+                  setNeonSessionActive(false);
                   setProfile(null);
                   setNeonProfile(null);
                   setGuest(false);
@@ -628,7 +630,20 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
             connected={connected} profile={profile}
-            onSignOut={authEnabled ? () => { void neonAuth.signOut(); setProfile(null); setNeonProfile(null); setGuest(false); setView("home"); } : undefined} />
+            onSignOut={authEnabled ? async () => {
+              try {
+                const result = await neonAuth.signOut();
+                if (result.error) throw result.error;
+                setNeonSessionActive(false);
+                setProfile(null);
+                setNeonProfile(null);
+                setGuest(false);
+                setView("home");
+                setAuthChecked(true);
+              } catch {
+                showToast("အကောင့်ထွက်မရပါ — အင်တာနက်ချိတ်ဆက်မှုကို စစ်ပြီး ပြန်ကြိုးစားပါ");
+              }
+            } : undefined} />
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
