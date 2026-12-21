@@ -1,9 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { isCustomerOnlyRoleSet } from "./role-request-utils.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { isCustomerOnlyRoleRequest } from "./role-request-utils.mjs";
 
-describe("isCustomerOnlyRoleSet", () => {
-  it("allows exactly one Customer role", () => {
-    expect(isCustomerOnlyRoleSet(["customer"])).toBe(true);
+function clientWithRoles(roles) {
+  return {
+    query: vi.fn().mockResolvedValue({ rows: roles.map((role) => ({ role })) }),
+  };
+}
+
+describe("isCustomerOnlyRoleRequest", () => {
+  it("accepts exactly one persisted Customer role for the authenticated subject", async () => {
+    const client = clientWithRoles(["customer"]);
+    await expect(isCustomerOnlyRoleRequest(client, "user-123")).resolves.toBe(true);
+    expect(client.query).toHaveBeenCalledWith(
+      "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+      ["user-123"],
+    );
   });
 
   it.each([
@@ -14,10 +25,8 @@ describe("isCustomerOnlyRoleSet", () => {
     ["customer", "shop_owner"],
     ["customer", "rider"],
     ["customer", "admin"],
-    null,
-    undefined,
-    "customer",
-  ])("rejects non-Customer-only role sets: %j", (roles) => {
-    expect(isCustomerOnlyRoleSet(roles)).toBe(false);
+  ])("rejects persisted role sets: %j", async (roles) => {
+    await expect(isCustomerOnlyRoleRequest(clientWithRoles(roles), "user-123"))
+      .resolves.toBe(false);
   });
 });
