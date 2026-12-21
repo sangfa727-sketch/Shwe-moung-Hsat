@@ -8,7 +8,7 @@ import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/ord
 import {
   WEEKDAY_LABELS, buildOptions, bulkSetAvailable,
   deleteShopMenuItem, duplicateItem, filterMenuItems, patchShopMenuItem, replaceShopMenuItemIfUnchanged, upsertOwnerShop, upsertShopMenuItem,
-  ownerSettlement, ownerTodaySummary, parseTimeToMinutes,
+  ownerSettlement, ownerTodaySummary, parseTimeToMinutes, isValidShopWard,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
 import {
@@ -990,10 +990,9 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
   const [cover, setCover] = useState<string | undefined>(initial?.coverPhotoDataUrl);
   const [isOpen, setIsOpen] = useState(initial?.isOpen ?? true);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  function touch() { setSaved(false); }
+  function touch() { setError(""); }
 
   async function onCover(file: File) {
     try {
@@ -1006,7 +1005,7 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
 
   function submit() {
     if (!name.trim()) { setError("ဆိုင်နာမည် ထည့်ပေးပါ"); return; }
-    if (!wardId) { setError("ရပ်ကွက် ရွေးပေးပါ"); return; }
+    if (!isValidShopWard(wardId, state.wards)) { setError("လက်ရှိရှိနေတဲ့ ရပ်ကွက်ကို ရွေးပေးပါ"); return; }
     const prepNum = Number(prep);
     if (!Number.isSafeInteger(prepNum) || prepNum < 0 || prepNum > 240) {
       setError("ပြင်ဆင်ချိန်ကို ၀–၂၄၀ မိနစ်အတွင်း ကိန်းပြည့်ဖြင့် ထည့်ပေးပါ"); return;
@@ -1190,11 +1189,6 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
       </section>
 
       {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
-      {saved && !error && (
-        <p role="status" data-testid="shop-saved" className="rounded-2xl bg-success-soft px-4 py-3 text-center font-bold text-success ring-1 ring-success/25">
-          ✓ သိမ်းပြီးပါပြီ
-        </p>
-      )}
       <PrimaryBtn testId="shop-save" onClick={submit}>{submitLabel}</PrimaryBtn>
     </div>
   );
