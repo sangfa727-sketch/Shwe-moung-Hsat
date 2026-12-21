@@ -87,6 +87,37 @@ describe("recently ordered / progress / countdown / groups", () => {
   });
 });
 
+describe("checkout cart integrity", () => {
+  const shop = seed.shops[0];
+  const ward = seed.wards[0];
+  const item = seed.items.find((i) => i.shopId === shop.id)!;
+  const base = {
+    items: seed.items, shop, ward,
+    input: { customerName: "A", phone: "09123456789", address: "လမ်း ၁", landmark: "", note: "", paymentMethod: "cod" as const },
+    acceptTimeoutMinutes: 10, existingOrderCount: 0, now: Date.now(),
+  };
+
+  it("rejects a cart whose shop does not match the checkout shop", () => {
+    expect(createOrder({ ...base, cart: { shopId: "another-shop", lines: [{ itemId: item.id, qty: 1 }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+  });
+
+  it("rejects an item belonging to another shop", () => {
+    const other = seed.items.find((i) => i.shopId !== shop.id)!;
+    expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: other.id, qty: 1 }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+  });
+
+  it("rejects non-positive, fractional, and unknown-option quantities", () => {
+    for (const qty of [0, -1, 1.5, Number.NaN]) {
+      expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty }] } }))
+        .toMatchObject({ ok: false, reason: "invalid-cart" });
+    }
+    expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: 1, option: "not-a-real-option" }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+  });
+});
+
 describe("per-item note flows cart → order → reorder", () => {
   it("different notes stay separate lines; edit merges duplicates", () => {
     const shop = seed.shops[0];
