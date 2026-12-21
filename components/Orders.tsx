@@ -949,6 +949,15 @@ export function AssignControls({ state, setState, showToast, order }: {
   }
 
   function doAdminCancel() {
+    if (!cancelReason.trim()) {
+      showToast("ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ");
+      return;
+    }
+    const validation = adminCancelFailed(order, cancelReason);
+    if (!validation.ok) {
+      showToast("ဒီ order ကို ပယ်လို့မရပါ — Pickup/Custody အခြေအနေကို စစ်ပါ");
+      return;
+    }
     apply((current) => {
       const result = adminCancelFailed(current, cancelReason);
       return result.ok ? result.order : null;
