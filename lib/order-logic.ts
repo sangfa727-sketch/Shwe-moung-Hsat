@@ -185,6 +185,35 @@ export function transitionOrder(
   return { ok: true, order: next };
 }
 
+export type OrderMutationResult =
+  | { ok: true; orders: Order[] }
+  | { ok: false; reason: "not-found" | "ambiguous" | "rejected"; orders: Order[] };
+
+/**
+ * Apply an action to the latest tenant-scoped order in the current state.
+ * Returning null rejects the action. Missing/duplicate identities fail closed.
+ */
+export function mutateOrder(
+  orders: Order[],
+  orderId: string,
+  shopId: string,
+  update: (current: Order) => Order | null,
+): OrderMutationResult {
+  const matches = orders.filter((order) => order.id === orderId && order.shopId === shopId);
+  if (matches.length === 0) return { ok: false, reason: "not-found", orders };
+  if (matches.length !== 1) return { ok: false, reason: "ambiguous", orders };
+
+  const current = matches[0];
+  const next = update(current);
+  if (!next || next.id !== orderId || next.shopId !== shopId) {
+    return { ok: false, reason: "rejected", orders };
+  }
+  return {
+    ok: true,
+    orders: orders.map((order) => order === current ? next : order),
+  };
+}
+
 export function replaceOrder(orders: Order[], next: Order): Order[] {
   const matches = orders.filter((order) => order.id === next.id && order.shopId === next.shopId);
   // A missing or duplicate tenant-scoped identity is ambiguous; preserve state.
