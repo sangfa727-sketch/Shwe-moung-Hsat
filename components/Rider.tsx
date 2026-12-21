@@ -200,7 +200,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
         <RiderProfile
           state={state} setState={setState} rider={rider} showToast={showToast}
           locked={Boolean(lockedRiderId)} online={online}
-          onToggleOnline={() => (online && queue.pickup.length + queue.delivering.length > 0 ? setOfflineConfirm(true) : setOnline(!online))}
+          onToggleOnline={() => (online && queue.pickup.length + queue.delivering.length + queue.custodyAttention.length > 0 ? setOfflineConfirm(true) : setOnline(!online))}
         />
       )}
 
