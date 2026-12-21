@@ -86,12 +86,25 @@ export function addToCart(cart: Cart, shop: Shop, item: MenuItem, qty = 1, optio
   if (cart.shopId && cart.shopId !== shop.id && cart.lines.length > 0) {
     return { ok: false, reason: "other-shop", cart };
   }
+  const unitPrice = unitPriceWithOption(item, option);
+  if (!Number.isSafeInteger(unitPrice) || unitPrice < 0
+    || !Number.isSafeInteger(unitPrice * qty)) {
+    return { ok: false, reason: "invalid-item", cart };
+  }
   const cleanNote = note?.trim() || undefined;
   const key = lineKey({ itemId: item.id, option, note: cleanNote });
   const lines = cart.lines.map((l) => ({ ...l }));
   const existing = lines.find((l) => lineKey(l) === key);
-  if (existing) existing.qty += qty;
-  else lines.push({ itemId: item.id, option, qty, note: cleanNote });
+  if (existing) {
+    const combinedQty = existing.qty + qty;
+    if (!Number.isSafeInteger(existing.qty) || existing.qty < 1
+      || !Number.isSafeInteger(combinedQty) || !Number.isSafeInteger(unitPrice * combinedQty)) {
+      return { ok: false, reason: "invalid-quantity", cart };
+    }
+    existing.qty = combinedQty;
+  } else {
+    lines.push({ itemId: item.id, option, qty, note: cleanNote });
+  }
   return { ok: true, cart: { shopId: shop.id, lines } };
 }
 
@@ -117,8 +130,16 @@ export function updateCartLine(
       ? { ...l, option: patch.option, note: patch.note?.trim() || undefined }
       : { ...l };
     const dup = lines.find((x) => lineKey(x) === lineKey(next));
-    if (dup) dup.qty += next.qty;
-    else lines.push(next);
+    if (dup) {
+      const combinedQty = dup.qty + next.qty;
+      if (!Number.isSafeInteger(dup.qty) || dup.qty < 1
+        || !Number.isSafeInteger(next.qty) || next.qty < 1
+        || !Number.isSafeInteger(combinedQty)) return cart;
+      dup.qty = combinedQty;
+    } else {
+      if (!Number.isSafeInteger(next.qty) || next.qty < 1) return cart;
+      lines.push(next);
+    }
   }
   return { shopId: lines.length ? cart.shopId : null, lines };
 }
