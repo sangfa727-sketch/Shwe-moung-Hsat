@@ -7,7 +7,7 @@ import {
   bulkSetAvailable, deleteCategory, duplicateItem, filterMenuItems,
   deleteShopMenuItem, findOwnerOrder, formatCountdown, groupOwnerOrders, listCategories, moveCategory,
   orderSummaryText, ownerSettlement, ownerTodaySummary, renameCategory,
-  salesByDay, topItems, upsertShopMenuItem,
+  salesByDay, topItems, upsertOwnerShop, upsertShopMenuItem,
 } from "../owner-logic";
 import { migrateState } from "../store";
 import { demoSeedState as seedState } from "../seed";
@@ -271,6 +271,16 @@ describe("owner order groups + today summary", () => {
       .toEqual([otherItem, updatedOwn]);
     expect(upsertShopMenuItem([otherItem], "s1", ownItem)).toEqual([otherItem]);
     expect(upsertShopMenuItem([ownItem], "s2", ownItem)).toEqual([ownItem]);
+  });
+  it("updates only shops owned by the active owner and rejects ID collisions", () => {
+    const own = { ...shop, ownerId: "owner-a" };
+    const other = { ...shop, id: "s2", ownerId: "owner-b" };
+    const changed = { ...own, name: "ပြင်ပြီး" };
+    expect(upsertOwnerShop([own, other], changed, "owner-a")).toEqual([changed, other]);
+    const collision = { ...other, id: "new-id", ownerId: "owner-a" };
+    expect(upsertOwnerShop([other], collision, "owner-a")).toEqual([other, collision]);
+    expect(upsertOwnerShop([own, other], { ...other, name: "မမှန်" }, "owner-a")).toEqual([own, other]);
+    expect(upsertOwnerShop([own], { ...own, ownerId: "owner-b" }, "owner-a")).toEqual([own]);
   });
   it("resolves reject targets only from the active shop", () => {
     const own = order({ id: "same-id", shopId: "s1" });
