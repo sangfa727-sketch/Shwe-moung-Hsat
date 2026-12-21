@@ -128,6 +128,9 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     });
   };
   const [view, setView] = useState<View>("home");
+  const [pendingOrderAction, setPendingOrderAction] = useState<{
+    orderId: string; action: OrderAction; reason?: string; prepExtraMinutes?: number;
+  } | null>(null);
   const [shopDetailId, setShopDetailId] = useState<string | null>(null);
   const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
@@ -287,19 +290,38 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
 
   function handleOrderAction(order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) {
-    const result = action === "accept"
-      ? acceptWithPrep(order, prepExtraMinutes ?? 0)
-      : transitionOrder(order, action, Date.now(), reason);
-    if (!result.ok) { showToast("ဒီအခြေအနေမှာ ဒီလုပ်ဆောင်ချက် လုပ်လို့မရပါ"); return; }
-    setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, result.order) } : st));
-    showToast(
-      action === "accept" ? `Order ${order.code} ကို လက်ခံပြီးပါပြီ${prepExtraMinutes ? ` (ပြင်ဆင် +${prepExtraMinutes} မိနစ်)` : ""}`
-      : action === "reject" ? `Order ${order.code} ကို ငြင်းပြီးပါပြီ`
-      : action === "preparing" ? "ပြင်ဆင်နေပြီလို့ မှတ်ပြီးပါပြီ"
-      : action === "ready" ? "အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ"
-      : `Order ${order.code} ကို ပယ်ပြီးပါပြီ`,
-    );
+    // Resolve by ID after React commits the latest state; the passed order is only
+    // a UI identity, never the transition source of truth.
+    setPendingOrderAction({ orderId: order.id, action, reason, prepExtraMinutes });
   }
+
+  useEffect(() => {
+    if (!pendingOrderAction || !state) return;
+    const request = pendingOrderAction;
+    const current = state.orders.find((candidate) => candidate.id === request.orderId);
+    if (!current) {
+      showToast("Order ကို နောက်ဆုံးစာရင်းထဲမှာ မတွေ့တော့ပါ — ပြန်လည်စစ်ဆေးပါ");
+      setPendingOrderAction(null);
+      return;
+    }
+    const result = request.action === "accept"
+      ? acceptWithPrep(current, request.prepExtraMinutes ?? 0)
+      : transitionOrder(current, request.action, Date.now(), request.reason);
+    if (!result.ok) {
+      showToast("Order အခြေအနေ ပြောင်းလဲသွားပါပြီ — နောက်ဆုံးအခြေအနေကို ပြန်စစ်ပြီးမှ လုပ်ဆောင်ပါ");
+      setPendingOrderAction(null);
+      return;
+    }
+    setState({ ...state, orders: replaceOrder(state.orders, result.order) });
+    showToast(
+      request.action === "accept" ? `Order ${current.code} ကို လက်ခံပြီးပါပြီ${request.prepExtraMinutes ? ` (ပြင်ဆင် +${request.prepExtraMinutes} မိနစ်)` : ""}`
+      : request.action === "reject" ? `Order ${current.code} ကို ငြင်းပြီးပါပြီ`
+      : request.action === "preparing" ? "ပြင်ဆင်နေပြီလို့ မှတ်ပြီးပါပြီ"
+      : request.action === "ready" ? "အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ"
+      : `Order ${current.code} ကို ပယ်ပြီးပါပြီ`,
+    );
+    setPendingOrderAction(null);
+  }, [pendingOrderAction, state]);
 
   function handleReorder(order: Order) {
     const result = reorderToCart(order, state!.cart, state!.shops, state!.items);
