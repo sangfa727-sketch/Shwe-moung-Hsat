@@ -116,6 +116,18 @@ describe("checkout cart integrity", () => {
     expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: 1, option: "not-a-real-option" }] } }))
       .toMatchObject({ ok: false, reason: "invalid-cart" });
   });
+
+  it("rejects invalid unit prices, unsafe totals, and corrupted delivery fees", () => {
+    for (const price of [-1, 1.25, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const corruptedItems = seed.items.map((entry) => entry.id === item.id ? { ...entry, price } : entry);
+      expect(createOrder({ ...base, items: corruptedItems, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: 1 }] } }))
+        .toMatchObject({ ok: false, reason: "invalid-cart" });
+    }
+    expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: Number.MAX_SAFE_INTEGER }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+    expect(createOrder({ ...base, ward: { ...ward, deliveryFee: Number.NaN }, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: 1 }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+  });
 });
 
 describe("per-item note flows cart → order → reorder", () => {
