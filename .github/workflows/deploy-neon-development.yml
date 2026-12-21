@@ -37,10 +37,14 @@ jobs:
       - name: Deploy to Neon Development branch
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$NEON_API_KEY"
-          npx --yes neon@9.22.2 function deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --project-id steep-hill-42532956 --branch br-cool-grass-bid0kcxw --wait
+          test -n "$UPSTASH_REDIS_REST_URL"
+          test -n "$UPSTASH_REDIS_REST_TOKEN"
+          npx --yes neon@9.22.2 functions deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --project-id steep-hill-42532956 --branch br-cool-grass-bid0kcxw --env "UPSTASH_REDIS_REST_URL=$UPSTASH_REDIS_REST_URL" --env "UPSTASH_REDIS_REST_TOKEN=$UPSTASH_REDIS_REST_TOKEN" --wait
       - name: Verify deployed API
         env:
           NEON_API_URL: https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech
