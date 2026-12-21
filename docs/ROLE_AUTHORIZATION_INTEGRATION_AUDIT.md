@@ -2,7 +2,7 @@
 
 Date: 2026-12-21
 Branch reviewed: `feat/neon-backend-foundation`
-Reviewed head: `6ae22adb2b38f859bbc8783289816d66f8c1cc4f` (latest audited PR head before this documentation-only update)
+Reviewed head: `6126e10d6f0bf9e9f430b67b282e55780b5f4d1c`
 Scope: read-only review of Auth UI, Neon profile mapping, App routing, API routes, role schema, and tenant-security design. No database changes were made.
 
 ## Executive result
@@ -18,11 +18,17 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 - In Neon mode, the current tab policy explicitly leaves only `home` and `cart` enabled for every authenticated role; `orders`, `owner`, `admin`, and `rider` are disabled.
 - Therefore Customer, Shop Owner, Rider, and any future Staff/Admin account all land in the same customer-facing home/cart experience. The four shells do not yet exist as routed application experiences.
 
+### P1 — Neon client session lifecycle is not continuously observed
+
+- `components/App.tsx` calls `neonAuth.getSession()` once during the Neon-mode effect and hydrates `/v1/me`.
+- The Neon path does not register an auth-state listener, unlike the legacy Supabase path. A session change after initial hydration (for example, sign-out in another tab or session invalidation) may leave stale client profile/shell state until a reload or another explicit flow updates it.
+- This is a client lifecycle correctness issue, not evidence of a server authorization bypass: API routes still require a verified bearer token. Add a supported Neon Auth session-change subscription and clear profile state on sign-out before enabling role-specific protected navigation.
+
 ### P0 — Six logical roles are not supported by the persisted/API role model
 
 - `db/migrations/0001_core_schema.sql` constrains `user_roles.role` to `customer`, `shop_owner`, `rider`, and `admin`.
 - `lib/neon-auth.ts` defines `AppRole` with those same four values and filters API role data to those values only.
-- `shop_staff` and `super_admin` are silently discarded by the frontend type guard if returned by an API.
+- `lib/app-shells.ts` now has `parsePersistedRoles()`, which rejects unknown/malformed roles and missing Customer base role rather than silently downgrading them. The current API/schema still supports only four persisted roles; `shop_staff` and `super_admin` cannot be activated yet.
 - The profile role selection prioritizes Admin, then Shop Owner, then Rider, and otherwise defaults to Customer. There is no explicit unsupported-role/error state.
 - Do not widen the SQL constraint alone: role provisioning, membership scope, permissions, RLS, and API enforcement must be introduced together in a reviewed migration.
 
