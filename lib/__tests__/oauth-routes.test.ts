@@ -4,7 +4,7 @@ import { googleOAuthCallbackUrl } from "../oauth-routes";
 describe("Google OAuth callback routes", () => {
   it.each([
     ["customer", "https://example.com/customer/"],
-    ["shop_owner", "https://example.com/shop/?roleRequest=shop_owner?roleRequest=shop_owner"],
+    ["shop_owner", "https://example.com/shop/?roleRequest=shop_owner"],
     ["rider", "https://example.com/rider/?roleRequest=rider"],
   ] as const)("maps %s to its actual static app route", (context, expected) => {
     expect(googleOAuthCallbackUrl("https://example.com", "", context)).toBe(expected);
