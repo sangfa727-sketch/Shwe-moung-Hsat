@@ -55,19 +55,32 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const [remoteError, setRemoteError] = useState("");
   const profileRef = useRef<Profile | null>(null);
   profileRef.current = profile;
+  // Prevent duplicate mismatch handling when the auth callback and session observer race.
+  const rejectedRoleSessionRef = useRef<string | null>(null);
   const syncChain = useRef<Promise<void>>(Promise.resolve());
   const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string) => {
     if (remote && remote.role !== appContext) {
       // A route is not an authorization boundary: reject mismatched role sessions.
+      // The auth callback and session observer can report the same session concurrently.
       setNeonProfile(null);
       setProfile(null);
       setGuest(false);
       setRemoteError("");
       setAuthChecked(true);
-      showToast("ဤ App သို့ ဝင်ခွင့်မရှိပါ — သင့် Account Role နှင့် ကိုက်ညီသော App ကို အသုံးပြုပါ");
-      void neonAuth.signOut();
+      const rejectionKey = remote.id + ":" + appContext;
+      if (rejectedRoleSessionRef.current !== rejectionKey) {
+        rejectedRoleSessionRef.current = rejectionKey;
+        showToast("ဤ App သို့ ဝင်ခွင့်မရှိပါ — သင့် Account Role နှင့် ကိုက်ညီသော App ကို အသုံးပြုပါ");
+        void neonAuth.signOut().then((result) => {
+          if (result.error) showToast("Role မကိုက်ညီသည့် Session ကို အလိုအလျောက်ထွက်မရပါ — Sign out ကို ပြန်လုပ်ပါ");
+        }).catch(() => {
+          showToast("Role မကိုက်ညီသည့် Session ကို အလိုအလျောက်ထွက်မရပါ — Sign out ကို ပြန်လုပ်ပါ");
+        });
+      }
       return;
     }
+    if (remote) rejectedRoleSessionRef.current = null;
+    else if (!errorMessage) rejectedRoleSessionRef.current = null;
     setNeonProfile(remote);
     setProfile(remote ? {
       id: remote.id, role: remote.role, name: remote.name, phone: remote.phone,
