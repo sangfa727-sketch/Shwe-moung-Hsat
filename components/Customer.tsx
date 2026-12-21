@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import type { AppState, SavedAddress, Shop } from "@/lib/types";
 import { formatMMK, isShopOpenNow } from "@/lib/logic";
 import {
-  defaultAddress, deleteAddress, ensureCustomer, isFavourite,
+  defaultAddress, deleteAddress, ensureCustomer, isAddressWardValid, isFavourite,
   recentlyOrderedShops, setDefaultAddress, shopClosedLabel,
   toggleFavourite, upsertAddress,
 } from "@/lib/customer-logic";
@@ -75,6 +75,7 @@ export function AddressManager({ state, setState, showToast, authEnabled }: {
 
   function save() {
     if (!address.trim()) { setError("လိပ်စာ ထည့်ပေးပါ"); return; }
+    if (!isAddressWardValid(wardId, state.wards)) { setError("မှန်ကန်သော ရပ်ကွက်တစ်ခု ရွေးပေးပါ"); return; }
     setState((s) => (s ? {
       ...s,
       customer: upsertAddress(ensureCustomer(s.customer), {
@@ -115,7 +116,7 @@ export function AddressManager({ state, setState, showToast, authEnabled }: {
                   )}
                 </p>
                 <p className="mt-0.5 text-sm leading-relaxed text-ink/65">
-                  {a.address}{a.landmark ? ` (${a.landmark})` : ""} · {ward?.name ?? ""}
+                  {a.address}{a.landmark ? ` (${a.landmark})` : ""} · {ward?.name ?? "ရပ်ကွက် မရှိတော့ပါ — ပြင်ရန်လိုအပ်"}
                   {ward ? ` · ပို့ခ ${formatMMK(ward.deliveryFee)}` : ""}
                 </p>
               </div>
