@@ -728,7 +728,8 @@ function NeonSessionBridge({ onProfile, retryKey }: {
     if (isPending) return;
     let alive = true;
     if (error) {
-      onProfile(null, "Neon Auth session ကို အတည်မပြုနိုင်ပါ — ပြန်ဝင်ပေးပါ", Boolean(session?.user), session?.user?.id);
+      // A session lookup error is not proof that the user signed out; preserve the session flow and retry.
+      onProfile(null, "Neon Auth session ကို အတည်မပြုနိုင်ပါ — ပြန်ကြိုးစားပေးပါ", true, session?.user?.id);
       return () => { alive = false; };
     }
     if (!session?.user) {
