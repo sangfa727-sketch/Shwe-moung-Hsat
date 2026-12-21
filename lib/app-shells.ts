@@ -94,3 +94,16 @@ export function parsePersistedRoles(value: unknown): PersistedAppRole[] {
   }
   return roles;
 }
+
+
+/** Resolve app-route access from every persisted role, not a single display role. */
+export function hasAppContextRole(
+  roles: readonly string[],
+  appContext: "customer" | "shop_owner" | "rider",
+): boolean {
+  if (appContext === "customer") return roles.includes("customer");
+  if (appContext === "shop_owner") {
+    return roles.includes("shop_owner") || roles.includes("shop_staff");
+  }
+  return roles.includes("rider");
+}
