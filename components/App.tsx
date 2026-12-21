@@ -50,7 +50,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   // Until Neon operational APIs are ready, Neon mode stays read-only/demo for business workflows.
   const connected = !authEnabled && isSupabaseConfigured() && sb !== null;
   const [state, setRawState] = useState<AppState | null>(null);
-  const [storageIssue, setStorageIssue] = useState<"conflict" | "unavailable" | null>(null);
+  const [storageIssue, setStorageIssue] = useState<"conflict" | "unavailable" | "invalid" | null>(null);
   const storageSnapshotRef = useRef<string | null>(null);
   const storageConflictRef = useRef(false);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -144,9 +144,13 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     // Neon Auth mode must never hydrate another account's legacy device-local data.
     // Keep existing localStorage untouched until a user-scoped backend store exists.
     const loaded = authEnabled
-      ? { state: seedState(), snapshot: null }
+      ? { state: seedState(), snapshot: null, canPersist: true }
       : loadStateWithSnapshot();
     storageSnapshotRef.current = loaded.snapshot;
+    if (!loaded.canPersist) {
+      storageConflictRef.current = true;
+      setStorageIssue("invalid");
+    }
     // Connected mode: remote data မရောက်ခင် demo data ကို အစစ်လို မပြပါ။
     setRawState(connected
       ? { ...loaded.state, shops: [], items: [], orders: [], riders: [], cart: clearCart() }
@@ -480,6 +484,11 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
         {storageIssue === "unavailable" && (
           <p role="alert" data-testid="storage-unavailable" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
             စက်ထဲတွင် Data သိမ်းဆည်းမရပါ။ Storage နေရာလွတ်နှင့် Browser Permission ကို စစ်ဆေးပါ။ လက်ရှိပြောင်းလဲမှုများကို သိမ်းပြီးပြီဟု မယူဆပါနှင့်။
+          </p>
+        )}
+        {storageIssue === "invalid" && (
+          <p role="alert" data-testid="storage-invalid" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
+            စက်ထဲရှိ ယခင် Data ကို မှန်ကန်စွာဖတ်မရပါ။ မူရင်း Data ကို မဖျက်မိစေရန် သိမ်းဆည်းမှုကို ယာယီပိတ်ထားပါတယ်။ ဆက်မပြင်မီ Data Recovery စစ်ဆေးရန်လိုအပ်ပါတယ်။
           </p>
         )}
         {remoteError && (
