@@ -7,6 +7,7 @@ import {
   deleteAddress, emptyCustomer, etaMinutesLeft, groupCustomerOrders,
   minOrderProgress, recentlyOrderedShops, searchMenuItems, setDefaultAddress,
   shopClosedLabel, sortShops, toggleFavourite, upsertAddress, isAddressWardValid,
+  shouldResetAddressForWardChange,
 } from "../customer-logic";
 
 const seed = seedState();
@@ -37,6 +38,10 @@ describe("saved addresses", () => {
     expect(isAddressWardValid("ward-1", seed.wards)).toBe(true);
     expect(isAddressWardValid("deleted-ward", seed.wards)).toBe(false);
     expect(isAddressWardValid("", seed.wards)).toBe(false);
+  });
+  it("requires re-entering an address when the selected Ward changes", () => {
+    expect(shouldResetAddressForWardChange("ward-1", "ward-2")).toBe(true);
+    expect(shouldResetAddressForWardChange("ward-1", "ward-1")).toBe(false);
   });
   it("editing keeps id and can move the default", () => {
     let c = upsertAddress(emptyCustomer(), { label: "အိမ်", wardId: "ward-1", address: "A", landmark: "" });
