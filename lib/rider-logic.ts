@@ -61,6 +61,7 @@ function isSafePrePickupFailure(order: Order): boolean {
 
 /** Admin may assign/reassign only before pickup or after a proven pre-pickup failure. */
 export function canAssignRider(order: Order): boolean {
+  if (hasPickupEvidence(order)) return false;
   return ASSIGNABLE.includes(order.status) || isSafePrePickupFailure(order);
 }
 
@@ -108,7 +109,7 @@ export function unassignRider(order: Order, now = Date.now()): RiderResult {
 
 /** Rider picked the food up from the shop — only from "assigned". */
 export function pickupOrder(order: Order, now = Date.now()): RiderResult {
-  if (order.status !== "assigned" || !order.riderId) {
+  if (order.status !== "assigned" || !order.riderId || hasPickupEvidence(order)) {
     return { ok: false, reason: "invalid-transition", order };
   }
   return {
