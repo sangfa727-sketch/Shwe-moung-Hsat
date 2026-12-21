@@ -3,6 +3,7 @@ import { createAuthenticator } from "./auth-utils.mjs";
 import pg from "pg";
 import { inTransaction, readJsonLimited } from "./http-utils.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
+import { assertRuntimeIdentity } from "./runtime-utils.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -11,6 +12,16 @@ const allowedOrigins = new Set([
   "http://localhost:5173",
 ]);
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10000 });
+let runtimeIdentityCheck;
+async function ensureRuntimeIdentity() {
+  if (!runtimeIdentityCheck) {
+    runtimeIdentityCheck = assertRuntimeIdentity(pool).catch((error) => {
+      runtimeIdentityCheck = null;
+      throw error;
+    });
+  }
+  await runtimeIdentityCheck;
+}
 const authBase = process.env.NEON_AUTH_BASE_URL;
 const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
 if (!process.env.DATABASE_URL || !authBase || !jwksUrl) {
@@ -54,6 +65,12 @@ export default {
     }
     const origin = request.headers.get("origin");
     if (origin && !allowedOrigins.has(origin)) return json(request, { error: "Origin not allowed", requestId: id }, 403, id);
+    // Fail closed if the Function is ever configured with an elevated DB identity.
+    try {
+      await ensureRuntimeIdentity();
+    } catch {
+      return json(request, { error: "Service unavailable", requestId: id }, 503, id);
+    }
     if (url.pathname === "/health" && request.method === "GET") {
       try {
         await pool.query("SELECT 1");
