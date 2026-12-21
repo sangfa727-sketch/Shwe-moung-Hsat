@@ -164,6 +164,14 @@ export default {
       }
       try {
         const result = await inTransaction(pool, async (client) => {
+          const roleResult = await client.query(
+            "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+            [user.id],
+          );
+          const roles = roleResult.rows.map((row) => row.role);
+          if (roles.length !== 1 || roles[0] !== "customer") {
+            return { denied: true };
+          }
           await client.query(
             `INSERT INTO public.profiles(user_id, display_name, phone)
              VALUES ($1::uuid, $2, $3)
@@ -189,6 +197,9 @@ export default {
             [user.id, role, name, phone, role === "shop_owner" ? shopName : null, role === "rider" ? vehicleNote : null],
           );
         });
+        if (result.denied) {
+          return json(request, { error: "Only Customer accounts may request an elevated role", requestId: id }, 403, id);
+        }
         return json(request, { roleRequest: result.rows[0], message: "Registration request submitted", requestId: id }, 201, id);
       } catch {
         return json(request, { error: "Unable to submit registration request", requestId: id }, 500, id);
