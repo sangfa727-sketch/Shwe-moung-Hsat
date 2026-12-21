@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { demoSeedState, seedState } from "../seed";
 import { migrateState, saveStateIfUnchanged, STATE_STORAGE_KEY } from "../store";
 
-describe("production cutover migration", async () => {
+describe("production cutover migration", () => {
   it("preserves edited legacy records even when their demo marker remains", async () => {
     const legacy = structuredClone(demoSeedState());
     legacy.schemaVersion = 10;
@@ -37,7 +37,7 @@ describe("production cutover migration", async () => {
 });
 
  
-describe("multi-tab localStorage compare-and-set", async () => {
+describe("multi-tab localStorage compare-and-set", () => {
   const testLocks = { request: async (_name: string, callback: (lock: Lock | null) => Promise<unknown>) => callback(null) } as unknown as Pick<LockManager, "request">;
 
   function memoryStorage(initial: string | null) {
