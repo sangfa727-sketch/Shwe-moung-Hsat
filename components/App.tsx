@@ -133,7 +133,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   };
   const [view, setView] = useState<View>("home");
   const [pendingOrderAction, setPendingOrderAction] = useState<{
-    orderId: string; action: OrderAction; reason?: string; prepExtraMinutes?: number;
+    orderId: string; shopId: string; action: OrderAction; reason?: string; prepExtraMinutes?: number;
     phase: "queued" | "committing"; baselineHistoryLength?: number; expectedHistoryStatus?: string;
   } | null>(null);
   const [shopDetailId, setShopDetailId] = useState<string | null>(null);
@@ -360,7 +360,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
   function handleOrderAction(order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) {
     // The order object supplies identity only. Apply transitions to latest state.
-    setPendingOrderAction({ orderId: order.id, action, reason, prepExtraMinutes, phase: "queued" });
+    setPendingOrderAction({ orderId: order.id, shopId: order.shopId, action, reason, prepExtraMinutes, phase: "queued" });
   }
 
   useEffect(() => {
@@ -368,7 +368,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     const request = pendingOrderAction;
 
     if (request.phase === "queued") {
-      const current = state.orders.find((candidate) => candidate.id === request.orderId);
+      const current = state.orders.find((candidate) => candidate.id === request.orderId && candidate.shopId === request.shopId);
       const baselineHistoryLength = current?.history.length ?? -1;
       const expectedHistoryStatus = request.action === "accept" ? "accepted"
         : request.action === "reject" ? "rejected"
