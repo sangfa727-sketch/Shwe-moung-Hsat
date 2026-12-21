@@ -87,6 +87,11 @@ export function defaultAddress(c: CustomerProfile): SavedAddress | undefined {
   return c.addresses.find((a) => a.isDefault) ?? c.addresses[0];
 }
 
+/** A saved address is selectable only while its Ward still exists. */
+export function isAddressWardValid(wardId: string, wards: Ward[]): boolean {
+  return typeof wardId === "string" && !!wardId.trim() && wards.some((ward) => ward.id === wardId);
+}
+
 /* --------------------------- Search & sort --------------------------- */
 
 export type ShopSort = "open" | "fastest" | "min-order";
