@@ -55,7 +55,7 @@ describe("multi-tab localStorage compare-and-set", () => {
     const storage = memoryStorage(expected);
     const next = { ...original, cityName: "Taunggyi" };
 
-    const result = saveStateIfUnchanged(next, expected, storage, testLocks);
+    const result = await saveStateIfUnchanged(next, expected, storage, testLocks);
 
     expect(result.ok).toBe(true);
     expect(storage.current()).toBe(JSON.stringify(next));
@@ -69,7 +69,7 @@ describe("multi-tab localStorage compare-and-set", () => {
     const storage = memoryStorage(JSON.stringify(otherTabState));
     const staleTabState = { ...original, cityName: "Stale tab overwrite" };
 
-    const result = saveStateIfUnchanged(staleTabState, expected, storage, testLocks);
+    const result = await saveStateIfUnchanged(staleTabState, expected, storage, testLocks);
 
     expect(result).toEqual({ ok: false, reason: "conflict" });
     expect(storage.current()).toBe(JSON.stringify(otherTabState));
@@ -79,7 +79,7 @@ describe("multi-tab localStorage compare-and-set", () => {
     const state = seedState();
     const storage = memoryStorage(null);
 
-    const result = saveStateIfUnchanged(state, null, storage, testLocks);
+    const result = await saveStateIfUnchanged(state, null, storage, testLocks);
 
     expect(result.ok).toBe(true);
     expect(storage.current()).toBe(JSON.stringify(state));
@@ -92,7 +92,7 @@ describe("multi-tab localStorage compare-and-set", () => {
       setItem: () => { throw new Error("quota exceeded"); },
     };
 
-    expect(saveStateIfUnchanged(state, null, storage)).toEqual({
+    expect(await saveStateIfUnchanged(state, null, storage, testLocks)).toEqual({
       ok: false, reason: "unavailable",
     });
   });
