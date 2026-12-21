@@ -238,7 +238,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 
   // A Customer identity may submit an explicitly requested Shop/Rider application,
   // but remains a Customer until the server-side Admin approval changes its role.
-  if (authEnabled && neonProfile && canContinueRoleRequest(neonProfile.role, appContext, roleRequestIntent, neonProfile.roleRequest)) {
+  if (authEnabled && neonProfile && (appContext === "shop_owner" || appContext === "rider")
+    && canContinueRoleRequest(neonProfile.role, appContext, roleRequestIntent, neonProfile.roleRequest)) {
     return (
       <>
         <NeonSessionBridge onProfile={handleNeonProfile} />
