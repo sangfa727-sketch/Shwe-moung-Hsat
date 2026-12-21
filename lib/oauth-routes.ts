@@ -17,6 +17,7 @@ export function googleOAuthCallbackUrl(
   appContext: OAuthAppContext,
 ): string {
   const normalizedOrigin = origin.replace(/\/+$/, "");
-  const normalizedBasePath = basePath ? `/${basePath.replace(/^\/+|\/+$/g, "")}` : "";
+  const trimmedBasePath = basePath.replace(/^\\/+|\\/+$/g, "");
+  const normalizedBasePath = trimmedBasePath ? `/${trimmedBasePath}` : "";
   return `${normalizedOrigin}${normalizedBasePath}/${OAUTH_ROUTE[appContext]}/`;
 }
