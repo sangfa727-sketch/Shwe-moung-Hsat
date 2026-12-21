@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addToCart, cartTotals, clearCart, deleteItem, deleteWard, etaMinutes,
-  formatMMK, lineKey, setLineQty, upsertItem, upsertWard,
+  formatMMK, lineKey, setLineQty, updateCartLine, upsertItem, upsertWard,
 } from "../logic";
 import { demoSeedState as seedState } from "../seed";
 
@@ -74,6 +74,36 @@ describe("cart", () => {
       .toMatchObject({ ok: false, reason: "invalid-option" });
     expect(setLineQty(original.cart, lineKey({ itemId: itemA.id }), 1.25))
       .toEqual(original.cart);
+  });
+
+  it("rejects quantity and line-merge overflow without mutating the cart", () => {
+    const key = lineKey({ itemId: itemA.id });
+    const oversizedExisting = {
+      shopId: shopA.id,
+      lines: [{ itemId: itemA.id, qty: Number.MAX_SAFE_INTEGER }],
+    };
+    const added = addToCart(oversizedExisting, shopA, itemA, 1);
+    expect(added).toMatchObject({ ok: false, reason: "invalid-quantity" });
+    expect(added.cart).toEqual(oversizedExisting);
+
+    const duplicateLines = {
+      shopId: shopA.id,
+      lines: [
+        { itemId: itemA.id, qty: Number.MAX_SAFE_INTEGER },
+        { itemId: itemA.id, qty: 1 },
+      ],
+    };
+    expect(updateCartLine(duplicateLines, key, {})).toEqual(duplicateLines);
+  });
+
+  it("rejects unsafe option-adjusted unit prices", () => {
+    const expensive = {
+      ...itemA,
+      optionPrices: { "အစပ်များ": Number.MAX_SAFE_INTEGER },
+    };
+    const result = addToCart(clearCart(), shopA, expensive, 1, "အစပ်များ");
+    expect(result).toMatchObject({ ok: false, reason: "invalid-item" });
+    expect(result.cart).toEqual(clearCart());
   });
 
   it("separate options are separate lines", () => {
