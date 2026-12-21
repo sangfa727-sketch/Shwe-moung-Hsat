@@ -149,6 +149,10 @@ describe("auto-cancel and overdue", () => {
     expect(after.timedOut).toHaveLength(1);
     expect(after.orders[0].status).toBe("cancelled");
     expect(after.orders[0].endReason).toContain("အလိုအလျောက်");
+    // Re-running the timeout pass must not emit the same cancellation again.
+    const repeated = applyAutoCancel(after.orders, NOW + 12 * 60_000);
+    expect(repeated.timedOut).toHaveLength(0);
+    expect(repeated.orders).toEqual(after.orders);
     const accepted = transitionOrder(r.order, "accept", NOW).order;
     expect(applyAutoCancel([accepted], NOW + 60 * 60_000).timedOut).toHaveLength(0);
   });
