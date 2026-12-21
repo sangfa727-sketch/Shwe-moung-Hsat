@@ -264,8 +264,8 @@ describe("M3 migration", () => {
     expect(migrated.settings.commissionPercent).toBeNull();
     expect(migrated.riders).toHaveLength(seed.riders.length);
     expect(migrated.riders.some((r) => r.isDemo)).toBe(true);
-    expect(migrated.orders.some((o) => o.isDemo)).toBe(false);
-    expect(migrated.orders.some((o) => o.status === "pending")).toBe(true); // old order kept
+    expect(migrated.orders.some((o) => o.isDemo)).toBe(true); // M3 adds its labelled demo examples once.
+    expect(migrated.orders.some((o) => !o.isDemo && o.status === "pending")).toBe(true); // legacy order retained.
 
     // Re-running migration is idempotent and does not recreate records removed by the user.
     const afterDelete = { ...migrated, riders: [], orders: [] };
