@@ -145,9 +145,9 @@ export function OrderTimeline({ order }: { order: Order }) {
 }
 
 export function OrderCard({
-  order, now, children, defaultOpen, showCustomer,
+  order, now, children, defaultOpen, showCustomer, testIdSuffix,
 }: {
-  order: Order; now: number; children?: React.ReactNode; defaultOpen?: boolean; showCustomer?: boolean;
+  order: Order; now: number; children?: React.ReactNode; defaultOpen?: boolean; showCustomer?: boolean; testIdSuffix?: string;
 }) {
   const [open, setOpen] = useState(!!defaultOpen);
   const overdue = isOverdue(order, now);
@@ -155,7 +155,7 @@ export function OrderCard({
   return (
     <article
       className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-danger/60" : ""}`}
-      data-testid={`order-${order.id}`}
+      data-testid={`order-${order.id}${testIdSuffix ? `-${testIdSuffix}` : ""}`}
     >
       <button
         type="button"
@@ -585,7 +585,7 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
                     : `သတ်မှတ်ချိန်ထက် ${-left} မိနစ် ကျော်နေပါတယ်`}
                 </p>
               )}
-              <OrderCard order={order} now={now} defaultOpen={order.id === focusOrderId || prominent}>
+              <OrderCard order={order} now={now} defaultOpen={order.id === focusOrderId || prominent} testIdSuffix={String(idx)}>
                 {actions(order)}
               </OrderCard>
             </div>
