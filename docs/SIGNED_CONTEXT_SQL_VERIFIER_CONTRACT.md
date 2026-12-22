@@ -87,3 +87,26 @@ Regardless of comparison strategy: keep the endpoint authenticated, rate-limited
 ## 8. Explicit non-actions and approval gate
 
 No verifier SQL, secret table, key provisioning, extension change, grant, RLS policy, Function environment variable, migration application, deployment, or Production operation is authorized by this design. Prepare and review source artifacts first. Obtain explicit approval for the exact Development DDL, secret provisioning, grants, and runtime configuration before applying any of them.
+
+
+## 5.1 Evaluated alternative — Neon `pg_session_jwt` (2026-12-22)
+
+The Neon-native `pg_session_jwt` extension is a candidate worth evaluating, but it is **not approved as a drop-in replacement** for the signed-context verifier in this project.
+
+Documented constraints from the Neon extension guide and upstream README:
+
+- In JWK-validation mode, the JWK is supplied at PostgreSQL connection startup; the JWT is then initialized with `auth.jwt_session_init(jwt)`.
+- The extension validates the JWT signature and `exp`, and requires an integer `jti`.
+- Within one database backend session, each initialized token must have a strictly higher `jti` than the previous token. A normal pooled/serverless connection lifecycle must therefore be tested for monotonicity, reconnects, and backend reuse.
+- The no-JWK `request.jwt.claims` fallback is a forgeable PostgreSQL setting and is explicitly unsuitable as an identity trust boundary for this Function architecture.
+- Neon documentation says the extension is automatically installed when Neon Data API is enabled; it must not be manually installed. Enabling Data API is a separate platform/configuration change and is not authorized by this document.
+
+Project-specific gate:
+
+1. Capture only sanitized claim names and JSON types from a real Development Neon Managed Auth session; never log, commit, or display token bytes or secret values.
+2. Verify whether the actual Managed Auth access token contains an integer `jti` and whether its values satisfy the extension's strictly increasing per-backend requirement. Do not infer this from another Neon Auth product or a third-party OAuth token.
+3. Verify the supported way to supply the JWK at connection startup through the actual Neon Function database driver/pool. Do not assume a session-level SQL setting can safely substitute for startup configuration.
+4. Test two distinct users, repeated token initialization, pool reuse, reconnects, expiry, wrong issuer/audience, and fail-closed behavior using a disposable Development child branch and non-production test identities.
+5. Confirm extension version/provenance and Neon-supported setup before any enablement or configuration change.
+
+**Decision:** Until every gate above is demonstrated, do not adopt `pg_session_jwt` for RLS identity, do not enable Neon Data API to obtain it, and do not relax the HMAC constant-time requirement. The existing signed-context envelope remains design-only and must not be treated as database-authenticated identity. No extension, Data API, Auth, DDL, grant, Function, or Production change was made by this assessment.
