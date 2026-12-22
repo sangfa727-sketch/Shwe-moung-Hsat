@@ -70,20 +70,21 @@ Platform-admin actions use a separate explicit policy; shop membership never imp
 
 ## 5. Permission design
 
-Permissions are action/resource-oriented, not UI-tab-oriented. Candidate vocabulary (final list requires workflow review):
+Permissions are stable API/domain actions, not UI-tab labels. The canonical shop permission catalogue is maintained in `SHOP_MEMBERSHIP_PERMISSION_MODEL.md` and must match `SHOP_MEMBERSHIP_SCHEMA_PROPOSAL.md` exactly:
 
-| Resource | Example permissions |
-|---|---|
-| Shop profile | shop.read, shop.update |
-| Menu | menu.read, menu.create, menu.update, menu.archive |
-| Orders | orders.read, orders.accept, orders.reject, orders.update_status, orders.cancel |
-| Staff | staff.read, staff.invite, staff.permissions.manage, staff.revoke |
-| Settlements | settlements.read, settlements.manage |
+- Shop profile/settings: `shop.profile.read`, `shop.profile.update`, `shop.hours.update`, `shop.status.update`.
+- Menu: `menu.read`, `menu.create`, `menu.update`, `menu.archive`.
+- Orders: `orders.read`, `orders.accept`, `orders.reject`, `orders.prepare`, `orders.mark_ready`.
+- Staff administration: `staff.read`, `staff.invite`, `staff.permissions.manage`, `staff.suspend`, `staff.revoke`.
+- Reports: `reports.read`.
+
+`staff.permissions.manage` is the sole canonical grant-management key; `staff.permissions.update` is deprecated and must not be accepted as an alias. Settlement, payout, payment capture/refunds, platform billing, tax configuration, platform settings, and unrestricted customer PII export are not staff-grantable permissions.
 
 Rules:
 - Default staff grant is deny-all; explicitly grant only what the owner selects.
+- Owners receive a fixed server-side policy for their own active shop membership; owner capabilities are not editable staff grants.
 - Owners cannot grant platform-admin or super-admin permissions.
-- Staff cannot manage their own permissions, membership state, or owner identity.
+- Staff cannot manage their own permissions, membership state, or owner identity, and cannot delegate grants to other staff.
 - Permission changes must be checked against a server-side allowlist and owner authority.
 - UI visibility is convenience only; API enforcement is mandatory.
 - Avoid wildcard permissions for staff.
