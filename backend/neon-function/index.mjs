@@ -119,13 +119,13 @@ export default {
         return json(request, { error: "Invalid profile details", requestId: id }, 400, id);
       }
       try {
-        const result = await pool.query(
+        const result = await inTransaction(pool, (client) => client.query(
           `UPDATE public.profiles
            SET display_name = $2, phone = $3, updated_at = now()
            WHERE user_id = $1::uuid
            RETURNING user_id, display_name, phone`,
           [user.id, name, phone],
-        );
+        ));
         if (!result.rowCount) return json(request, { error: "Profile not found", requestId: id }, 404, id);
         return json(request, { user: result.rows[0], requestId: id });
       } catch {
@@ -138,8 +138,8 @@ export default {
       const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.profileRead, id);
       if (limited) return limited;
       try {
-        const profile = await inTransaction(pool, async (client) => {
-          const result = await client.query(
+        const profileData = await inTransaction(pool, async (client) => {
+          const profileResult = await client.query(
             `INSERT INTO public.profiles(user_id, display_name)
              VALUES ($1::uuid, $2)
              ON CONFLICT (user_id) DO UPDATE SET
@@ -149,24 +149,26 @@ export default {
             [user.id, user.name],
           );
           await client.query("SELECT public.ensure_customer_role($1::uuid)", [user.id]);
-          return result.rows[0];
-        });
-        const [roles, requestResult] = await Promise.all([
-          pool.query(
+          const rolesResult = await client.query(
             "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
             [user.id],
-          ),
-          pool.query(
+          );
+          const roleRequestResult = await client.query(
             `SELECT requested_role, status, requested_at
              FROM public.role_requests WHERE user_id = $1::uuid
              ORDER BY requested_at DESC LIMIT 1`,
             [user.id],
-          ),
-        ]);
+          );
+          return {
+            profile: profileResult.rows[0],
+            roles: rolesResult.rows.map((row) => row.role),
+            roleRequest: roleRequestResult.rows[0] ?? null,
+          };
+        });
         return json(request, {
-          user: profile,
-          roles: roles.rows.map((row) => row.role),
-          roleRequest: requestResult.rows[0] ?? null,
+          user: profileData.profile,
+          roles: profileData.roles,
+          roleRequest: profileData.roleRequest,
           requestId: id,
         });
       } catch {
