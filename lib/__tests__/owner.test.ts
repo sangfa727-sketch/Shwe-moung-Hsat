@@ -175,6 +175,16 @@ describe("menu categories", () => {
     expect(renameCategory(shop, items, "အသုပ်", "ထမင်းဟင်း"))
       .toMatchObject({ ok: false, reason: "duplicate" });
   });
+  it("rename/delete match legacy category values with surrounding whitespace", () => {
+    const legacyItems = [
+      { ...item, id: "legacy", category: " အသုပ် " },
+    ];
+    const renamed = renameCategory(shop, legacyItems, "အသုပ်", "အသုပ်စုံ");
+    expect(renamed.ok).toBe(true);
+    if (renamed.ok) expect(renamed.items[0].category).toBe("အသုပ်စုံ");
+    expect(deleteCategory(shop, legacyItems, "အသုပ်"))
+      .toMatchObject({ ok: false, reason: "in-use" });
+  });
   it("deleteCategory is guarded while items use it", () => {
     expect(deleteCategory(shop, items, "အသုပ်")).toMatchObject({ ok: false, reason: "in-use" });
     const withEmpty = { ...shop, menuCategories: ["ထမင်းဟင်း", "အသုပ်", "အချိုပွဲ"] };
