@@ -303,7 +303,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
           </p>
         )}
       </div>
-      {authView === "login" && <button type="button" data-testid="auth-guest" onClick={onGuest>
+      {authView === "login" && <button type="button" data-testid="auth-guest" onClick={onGuest}
         className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-teal ring-1 ring-primary/40 transition active:scale-[0.98]">
         ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်
       </button>}
