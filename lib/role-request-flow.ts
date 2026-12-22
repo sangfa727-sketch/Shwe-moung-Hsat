@@ -6,20 +6,19 @@ export interface RoleRequestState {
 }
 
 /**
- * A Customer may continue a role application only when the callback intent
- * explicitly matches, or a server-persisted pending/rejected request matches.
- * Approval must be reflected in the persisted role before entering the shell.
+ * A user with the Customer baseline may apply for an additional elevated role.
+ * Existing unrelated roles do not block the application; an already-assigned
+ * target role does. The server independently enforces this policy.
  */
 export function canContinueRoleRequest(
-  currentRole: string,
+  currentRoles: string | readonly string[],
   appContext: OAuthAppContext,
   intent: string | null,
   request: RoleRequestState | null,
 ): boolean {
-  if (currentRole !== "customer") return false;
-  if (request) {
-    return request.requested_role === appContext
-      && (request.status === "pending" || request.status === "rejected");
-  }
-  return intent === appContext;
+  const roles = typeof currentRoles === "string" ? [currentRoles] : currentRoles;
+  if (!roles.includes("customer") || roles.includes(appContext)) return false;
+  if (request?.status === "pending") return request.requested_role === appContext;
+  if (request?.requested_role === appContext && request.status === "approved") return false;
+  return intent === appContext || (request?.requested_role === appContext && request.status === "rejected");
 }

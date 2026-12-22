@@ -90,9 +90,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
       return;
     }
     const hasCurrentAppRole = Boolean(remote && hasAppContextRole(remote.roles, appContext));
-    const isCustomerOnly = Boolean(remote && remote.roles.length === 1 && remote.roles[0] === "customer");
-    const canSubmitRoleRequest = Boolean(remote && isCustomerOnly && canContinueRoleRequest(
-      "customer", appContext, roleRequestIntent, remote.roleRequest,
+    const canSubmitRoleRequest = Boolean(remote && canContinueRoleRequest(
+      remote.roles, appContext, roleRequestIntent, remote.roleRequest,
     ));
     if (remote && !hasCurrentAppRole && !canSubmitRoleRequest) {
       // A route is not an authorization boundary: reject mismatched role sessions.
@@ -362,12 +361,11 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     return <><NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} /><SplashScreen /></>;
   }
 
-  // A Customer identity may submit an explicitly requested Shop/Rider application,
-  // but remains a Customer until the server-side Admin approval changes its role.
+  // A multi-role Customer identity may apply for an additional Shop/Rider role,
+  // but remains in its existing shell until Admin approval and provisioning.
   if (authEnabled && neonProfile && !hasAppContextRole(neonProfile.roles, appContext)
-    && neonProfile.roles.length === 1 && neonProfile.roles[0] === "customer"
     && (appContext === "shop_owner" || appContext === "rider")
-    && canContinueRoleRequest("customer", appContext, roleRequestIntent, neonProfile.roleRequest)) {
+    && canContinueRoleRequest(neonProfile.roles, appContext, roleRequestIntent, neonProfile.roleRequest)) {
     return (
       <>
         <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />

@@ -195,7 +195,7 @@ export function CustomerProfileView({ state, setState, showToast, connected, aut
   state: AppState; setState: SetState; showToast: (m: string) => void;
   connected: boolean; authEnabled: boolean;
   serverProfile?: {
-    name: string; phone: string;
+    name: string; phone: string; roles?: readonly string[];
     roleRequest?: { requested_role: "shop_owner" | "rider"; status: "pending" | "approved" | "rejected" } | null;
   } | null;
   onSaveProfile?: (input: { name: string; phone: string }) => Promise<void>;
@@ -218,8 +218,15 @@ export function CustomerProfileView({ state, setState, showToast, connected, aut
   const [requestVehicleNote, setRequestVehicleNote] = useState("");
   const [requestError, setRequestError] = useState("");
   const [requestSaving, setRequestSaving] = useState(false);
+  const assignedRoles = serverProfile?.roles ?? ["customer"];
   const canRetryRoleRequest = authEnabled && !!onSubmitRoleRequest
-    && (!serverProfile?.roleRequest || serverProfile.roleRequest.status === "rejected");
+    && serverProfile?.roleRequest?.status !== "pending"
+    && !assignedRoles.includes(requestRole);
+  useEffect(() => {
+    if (assignedRoles.includes(requestRole)) {
+      setRequestRole(assignedRoles.includes("shop_owner") ? "rider" : "shop_owner");
+    }
+  }, [serverProfile?.roles, requestRole]);
   const favourites = customer.favouriteShopIds
     .map((id) => state.shops.find((s) => s.id === id))
     .filter((s): s is Shop => !!s && isShopApproved(s));
@@ -319,8 +326,8 @@ export function CustomerProfileView({ state, setState, showToast, connected, aut
           </div>
           <Field label="လျှောက်ထားလိုသော အမျိုးအစား">
             <select data-testid="role-recovery-type" value={requestRole} onChange={(e) => setRequestRole(e.target.value as typeof requestRole)} className={inputCls}>
-              <option value="shop_owner">Shop Owner — ဆိုင်ရှင်</option>
-              <option value="rider">Rider — ပို့ဆောင်သူ</option>
+              <option value="shop_owner" disabled={assignedRoles.includes("shop_owner")}>Shop Owner — ဆိုင်ရှင်</option>
+              <option value="rider" disabled={assignedRoles.includes("rider")}>Rider — ပို့ဆောင်သူ</option>
             </select>
           </Field>
           {requestRole === "shop_owner" ? (

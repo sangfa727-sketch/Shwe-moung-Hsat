@@ -4,7 +4,7 @@ import pg from "pg";
 import { inTransaction, readJsonLimited } from "./http-utils.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
-import { isCustomerOnlyRoleRequest } from "./role-request-utils.mjs";
+import { getRoleRequestEligibility } from "./role-request-utils.mjs";
 import { createRateLimiter, RATE_LIMIT_POLICIES } from "./rate-limit.mjs";
 
 const { Pool } = pg;
@@ -198,9 +198,14 @@ export default {
       }
       try {
         const result = await inTransaction(pool, async (client) => {
-          if (!await isCustomerOnlyRoleRequest(client, user.id)) {
-            return { denied: true };
-          }
+          // Serialize submissions for this user so concurrent requests cannot
+          // bypass the one-pending-request invariant or overwrite intent.
+          await client.query(
+            "SELECT pg_advisory_xact_lock(hashtext($1), hashtext('role-request'))",
+            [user.id],
+          );
+          const eligibility = await getRoleRequestEligibility(client, user.id, role);
+          if (!eligibility.allowed) return { denied: eligibility.reason };
           await client.query(
             `INSERT INTO public.profiles(user_id, display_name, phone)
              VALUES ($1::uuid, $2, $3)
@@ -215,19 +220,19 @@ export default {
             `INSERT INTO public.role_requests
                (user_id, requested_role, applicant_name, phone, shop_name, vehicle_note)
              VALUES ($1::uuid, $2, $3, $4, $5, $6)
-             ON CONFLICT (user_id) WHERE status = 'pending'
-             DO UPDATE SET requested_role = EXCLUDED.requested_role,
-                           applicant_name = EXCLUDED.applicant_name,
-                           phone = EXCLUDED.phone,
-                           shop_name = EXCLUDED.shop_name,
-                           vehicle_note = EXCLUDED.vehicle_note,
-                           requested_at = now()
              RETURNING id, requested_role, status, requested_at`,
             [user.id, role, name, phone, role === "shop_owner" ? shopName : null, role === "rider" ? vehicleNote : null],
           );
         });
         if (result.denied) {
-          return json(request, { error: "Only Customer accounts may request an elevated role", requestId: id }, 403, id);
+          const status = result.denied === "customer_role_required" ? 403 : 409;
+          const messages = {
+            customer_role_required: "A Customer base role is required to request an elevated role",
+            role_already_assigned: "This role is already assigned to the account",
+            request_already_pending: "A request for this role is already pending",
+            different_request_pending: "Another role request is already pending",
+          };
+          return json(request, { error: messages[result.denied] ?? "Role request is not eligible", code: result.denied, requestId: id }, status, id);
         }
         return json(request, { roleRequest: result.rows[0], message: "Registration request submitted", requestId: id }, 201, id);
       } catch {
