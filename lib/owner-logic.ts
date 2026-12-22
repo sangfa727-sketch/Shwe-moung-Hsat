@@ -288,7 +288,8 @@ export function upsertOwnerShop(
 
 /** Resolve an order only inside the active shop's tenant scope. */
 export function findOwnerOrder(orders: Order[], shopId: string, orderId: string): Order | undefined {
-  return orders.find((order) => order.id === orderId && order.shopId === shopId);
+  const matches = orders.filter((order) => order.id === orderId && order.shopId === shopId);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** Grouped, newest first inside each group; groups in work order. */
