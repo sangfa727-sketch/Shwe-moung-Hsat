@@ -112,3 +112,16 @@ The authenticated profile routes now use these transaction boundaries:
 This removes the previously identified split-connection behavior for these two routes and gives a single consistent database unit of work. Existing `inTransaction` unit tests cover successful commit, rollback on failure, preservation of the original error, and client release.
 
 **Remaining limitations:** this change does not establish a verified transaction-local identity context, does not harden `ensure_customer_role(uuid)`, and does not enable RLS. `POST /v1/role-requests` remains transactional but still lacks the future signed identity context. No database, grant, Auth, deployment, or Production changes were made. Full CI for the new commit must pass before treating this source change as verified.
+
+
+## 7. Signed-context source prototype follow-up (2026-12-22)
+
+Commits `d832888`, `5608320`, and `f693020` add a Function-side signer prototype and transaction-local transport helper, with focused Vitest coverage.
+
+- The signer uses Node built-in HMAC-SHA-256, a base64url key with at least 256 bits, constrained key ID, explicit audience, fixed-order versioned payload, UUID subject/nonce, and a maximum 60-second lifetime.
+- The transport helper sets only `app.signed_context` with parameterized `pg_catalog.set_config(..., true)` on the same transaction client used by its callback.
+- Tests cover deterministic MAC bytes, invalid configuration/claims, same-client sequencing, rollback/release on context setup failure, and envelope size rejection.
+
+**This does not close the RLS identity blocker.** No database verifier, protected key store, verifier ACL, RLS policy, key rotation implementation, nonce replay store, or PostgreSQL integration test exists. The helper is not wired into API routes and must not be treated as an authorization boundary. A raw custom GUC remains forgeable by a SQL-capable role. Do not configure secrets or enable RLS based on this prototype alone.
+
+The next safe implementation work is to specify and independently test the PostgreSQL verifier contract (including exact byte parsing and HMAC comparison), then prepare—but not apply—the Development migration and key-provisioning plan for explicit approval.
