@@ -151,3 +151,24 @@ A database verifier has deliberately **not** been implemented yet. Two issues re
 The next safe deliverable is a source-only verifier feasibility spike with known-answer vectors and parser edge-case tests, not a live migration. Any verifier SQL must be reviewed for timing behavior, key custody, function ACLs, extension namespace/privileges, and fail-closed error handling before it can be proposed for Development.
 
 No database, secret, grant, RLS, Function configuration, deployment, or Production changes were performed.
+
+
+## 12. Development catalog feasibility check (read-only, 2026-12-22)
+
+A read-only catalog inspection was performed on Neon Development branch `br-cool-grass-bid0kcxw`, database `shwe_mong_hsat` (PostgreSQL 17). No SQL writes or privilege changes were performed.
+
+Observed facts:
+
+1. `pgcrypto` is installed in the `public` schema. The extension owner is `shwe_mong_hsat_app`; the extension member functions are owned by `cloud_admin`.
+2. The `public` schema grants `USAGE` to `smh_api_runtime`, but not `CREATE`.
+3. The two `pgcrypto.hmac` overloads are executable by `smh_api_runtime`. Their catalog ACL is NULL, which means PostgreSQL default function privileges apply; this is not evidence that the runtime can read any separately protected key store.
+4. The targeted catalog search found no public function with a name indicating a constant-time/secure/timing comparison primitive. This limited name-based search is not proof that no such primitive exists in every installed extension or in the server binary.
+5. The installed HMAC primitive is therefore available, but the target branch has not demonstrated an independently vetted constant-time MAC comparison function. Ordinary `bytea = bytea` remains an unverified timing boundary.
+
+### Feasibility decision
+
+**Do not implement or apply the PostgreSQL verifier yet.** The current catalog evidence does not identify an approved constant-time comparison primitive. Do not substitute a hand-written PL/pgSQL byte loop, digest trick, or other custom SQL cryptography. A source-side Node `timingSafeEqual` check would not solve the database trust boundary because RLS must independently validate the context inside PostgreSQL.
+
+Before proposing verifier SQL, perform a deeper read-only review of Neon-supported extensions/server capabilities and obtain an explicit threat-model decision on any residual timing exposure. If no vetted in-database primitive is available, the architecture must be redesigned so the database authorization boundary does not depend on a timing-sensitive MAC comparison; do not silently accept that risk.
+
+This feasibility check is read-only evidence only. No verifier, key store, secret, grant, RLS policy, Function configuration, migration, deployment, or Production change was made.
