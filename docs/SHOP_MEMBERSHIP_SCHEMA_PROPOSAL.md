@@ -154,7 +154,7 @@ Every read path must be covered: direct get, list, search, count, export, nested
 - Enable one operational resource family at a time only after API and RLS tests pass.
 
 ### Phase D — Provisioning and frontend
-- Implement owner approval + shop creation + owner membership in one transaction.
+- Implement separate shop-application submission and an atomic shop-approval + owner-membership activation transaction; do not conflate role eligibility approval with shop approval.
 - Implement invitation, authenticated acceptance, per-shop grant management, and immediate revocation.
 - Implement audited rider provisioning and admin review.
 - Wire app-shell selection to verified roles/memberships; shell visibility is not an authorization control.
