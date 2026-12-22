@@ -304,6 +304,63 @@ describe("settlement", () => {
     expect(zero.shops[0].commission).toBe(0);
   });
 
+  it("fails closed on incomplete or unsafe settlement source records", () => {
+    const missingCod = delivered({ id: "missing-cod", codCollected: undefined });
+    const invalidPayment = delivered({ id: "invalid-payment", paymentMethod: "cash" as Order["paymentMethod"] });
+    const unsafeAmount = delivered({ id: "unsafe-amount", subtotal: Number.MAX_SAFE_INTEGER + 1 });
+    const badRate = settlementForDay(orders, NOW, 101);
+
+    for (const report of [
+      settlementForDay([missingCod], NOW, null),
+      settlementForDay([invalidPayment], NOW, null),
+      settlementForDay([unsafeAmount], NOW, null),
+      badRate,
+    ]) {
+      expect(report.isComplete).toBe(false);
+      expect(report.issues.length).toBeGreaterThan(0);
+      expect(report.shops).toHaveLength(0);
+      expect(report.totals.ordersDelivered).toBe(0);
+      expect(settlementText(report)).toContain("စာရင်းမပြည့်စုံပါ");
+      expect(settlementCsv(report)).toContain("settlement_status,incomplete");
+    }
+  });
+
+  it("fails closed on malformed rows, duplicate order IDs, and conflicting shop snapshots", () => {
+    const duplicate = delivered({ id: "duplicate" });
+    const duplicateReport = settlementForDay([duplicate, { ...duplicate }], NOW, null);
+    const conflictReport = settlementForDay([
+      delivered({ id: "shop-a", shopId: "same-shop", shopName: "Shop A" }),
+      delivered({ id: "shop-b", shopId: "same-shop", shopName: "Shop B" }),
+    ], NOW, null);
+    const malformedRows = settlementForDay([null as unknown as Order], NOW, null);
+    for (const report of [duplicateReport, conflictReport, malformedRows]) {
+      expect(report.isComplete).toBe(false);
+      expect(report.shops).toHaveLength(0);
+      expect(report.issues.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("calculates a high-value 100% commission without intermediate floating-point overflow", () => {
+    const amount = Number.MAX_SAFE_INTEGER;
+    const report = settlementForDay([
+      delivered({ id: "max-safe", subtotal: amount, deliveryFee: 0, total: amount, paymentMethod: "kbzpay", codCollected: 0 }),
+    ], NOW, 100);
+    expect(report.isComplete).toBe(true);
+    expect(report.shops[0].commission).toBe(amount);
+    expect(report.shops[0].subtotalAfterCommission).toBe(0);
+  });
+
+  it("fails closed when aggregated amounts exceed safe integer precision", () => {
+    const large = Number.MAX_SAFE_INTEGER - 10;
+    const report = settlementForDay([
+      delivered({ id: "large-a", subtotal: large, deliveryFee: 0, total: large, paymentMethod: "kbzpay", codCollected: 0 }),
+      delivered({ id: "large-b", subtotal: large, deliveryFee: 0, total: large, paymentMethod: "kbzpay", codCollected: 0 }),
+    ], NOW, null);
+    expect(report.isComplete).toBe(false);
+    expect(report.issues.some((issue) => issue.reason.includes("safe integer"))).toBe(true);
+    expect(report.shops).toHaveLength(0);
+  });
+
   it("text and CSV exports carry the same figures", () => {
     const s = settlementForDay(orders, NOW, null);
     const text = settlementText(s);
