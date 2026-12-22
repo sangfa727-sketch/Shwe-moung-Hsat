@@ -54,7 +54,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
 
   async function sendPasswordResetCode() {
     setError("");
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError("Password ပြန်လည်သတ်မှတ်ရန် မှန်ကန်သော Email ထည့်ပေးပါ");
       return;
     }
@@ -75,7 +75,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
 
   async function completePasswordReset() {
     setError("");
-    if (!/^\\d{6}$/.test(resetOtp)) {
+    if (!/^\d{6}$/.test(resetOtp)) {
       setError("Email မှရရှိသော ဂဏန်း ၆ လုံး Code ကို ထည့်ပေးပါ");
       return;
     }
@@ -239,7 +239,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
           </>
         )}
         <Field label="Email">
-          <input data-testid="auth-email" value={email} disabled={mode === "signup" && accountCreated} onChange={(e) => setEmail(e.target.value)}
+          <input data-testid="auth-email" value={email} disabled={authView !== "login" || (mode === "signup" && accountCreated)} onChange={(e) => setEmail(e.target.value)}
             className={inputCls} placeholder="name@example.com" type="email" autoComplete="email" />
         </Field>
         {authView === "login" && <Field label="Password">
@@ -267,9 +267,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
         {authView === "reset-password" && (
           <div className="space-y-3" data-testid="auth-reset-password-panel">
             <p className="text-sm leading-relaxed text-ink/65">Email ထဲသို့ ပို့ထားသော ဂဏန်း ၆ လုံး Code နှင့် Password အသစ်ကို ထည့်ပါ။</p>
-            <Field label="Email">
-              <input value={email} disabled className={inputCls} type="email" autoComplete="email" />
-            </Field>
+            <p className="rounded-xl bg-teal-soft px-3 py-2 text-sm font-semibold text-teal">{email}</p>
             <Field label="Email မှရရှိသော Code">
               <input data-testid="auth-reset-otp" value={resetOtp} onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className={inputCls} placeholder="ဂဏန်း ၆ လုံး" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
