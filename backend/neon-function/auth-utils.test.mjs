@@ -52,6 +52,18 @@ describe("createAuthenticator", () => {
     await expect(f.authenticate(request(jwt))).resolves.toBeNull();
   });
 
+  it("rejects a correctly signed token without an expiration claim", async () => {
+    const f = await fixture();
+    const jwt = await new SignJWT({ name: "Test Customer" })
+      .setProtectedHeader({ alg: "EdDSA" })
+      .setIssuer(issuer)
+      .setAudience(issuer)
+      .setSubject(subject)
+      .setIssuedAt()
+      .sign(f.privateKey);
+    await expect(f.authenticate(request(jwt))).resolves.toBeNull();
+  });
+
   it("rejects a token without an audience claim", async () => {
     const f = await fixture();
     const jwt = await new SignJWT({ name: "Test Customer" })
