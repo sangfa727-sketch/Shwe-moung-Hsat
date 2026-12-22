@@ -58,7 +58,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId, neonReadO
   const [tab, setTab] = useState<RiderTab>("queue");
   const [offlineConfirm, setOfflineConfirm] = useState(false);
   const rider = state.riders.find((r) => r.id === state.currentRiderId) ?? null;
-  const detail = detailId ? state.orders.find((o) => o.id === detailId) ?? null : null;
+  const detail = detailId && rider ? findRiderOrder(state.orders, rider.id, detailId) ?? null : null;
 
   // Do not expose local demo riders or local-only delivery/settlement mutations to Neon users.
   if (neonReadOnly) {
