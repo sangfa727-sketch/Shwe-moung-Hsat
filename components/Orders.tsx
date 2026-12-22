@@ -937,6 +937,14 @@ export function AssignControls({ state, setState, showToast, order }: {
   const [cancelReason, setCancelReason] = useState("");
   const activeRiders = state.riders.filter((rider) => isRiderOnline(rider) && findUniqueRider(state.riders, rider.id) === rider);
 
+  if (!findUniqueOrder(state.orders, order.id, order.shopId)) {
+    return (
+      <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger" role="alert"
+        data-testid={`assign-ambiguous-${order.shopId}-${order.id}`}>
+        Order အမှတ်အသား မရှင်းလင်းပါ။ လုံခြုံရေးအတွက် Rider ခန့်အပ်မှုကို ပိတ်ထားပါတယ်။
+      </p>
+    );
+  }
   if (!canAssignRider(order)) return null;
 
   function apply(update: (current: Order, currentState: AppState) => Order | null) {
