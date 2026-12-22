@@ -1224,6 +1224,20 @@ export function Settlement({ state, setState, showToast }: {
         <p className="text-sm text-ink/55">အလွတ်ထားပြီး သိမ်းရင် “မသတ်မှတ်ရသေး” ပြန်ဖြစ်ပါမယ်။ 0 ထည့်ရင် 0% အဖြစ် ပြပါမယ်။</p>
       </section>
 
+      {!report.isComplete && (
+        <section role="alert" aria-live="assertive" data-testid="settlement-incomplete"
+          className="space-y-2 rounded-[18px] border border-danger/40 bg-danger-soft p-4 text-danger">
+          <h3 className="font-extrabold">ငွေရှင်းတမ်း စာရင်းမပြည့်စုံပါ</h3>
+          <p className="text-sm leading-relaxed">မှားယွင်းသော သို့မဟုတ် မပြည့်စုံသော Order မှတ်တမ်းရှိနေသောကြောင့် ငွေကြေးပမာဏများကို မတွက်ပြထားပါ။ မူရင်း Order မှတ်တမ်းကို စစ်ဆေးပြင်ဆင်ပြီးမှ ငွေရှင်းပါ။</p>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {report.issues.slice(0, 20).map((issue, index) => (
+              <li key={`${issue.orderId}-${index}`}>{issue.orderId ? `${issue.orderId}: ` : "Report: "}{issue.reason}</li>
+            ))}
+          </ul>
+          {report.issues.length > 20 && <p className="text-sm font-semibold">အခြား {report.issues.length - 20} ခု ထပ်မံတွေ့ရှိထားပါသည်။</p>}
+        </section>
+      )}
+      {report.isComplete && (<>
       <section className="hero-dark rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(7,46,44,0.6)]" aria-label="စုစုပေါင်း">
         <h3 className="font-extrabold">{dayLabel(dayTs)} · စုစုပေါင်း</h3>
         <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-3">
@@ -1295,6 +1309,7 @@ export function Settlement({ state, setState, showToast }: {
           CSV ဒေါင်းလုဒ်
         </button>
       </div>
+      </>)}
     </div>
   );
 }
