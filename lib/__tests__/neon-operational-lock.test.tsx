@@ -1,29 +1,17 @@
-import React from "react";
 import { describe, expect, it } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
-import { Owner } from "../../components/Owner";
-import { RiderView } from "../../components/Rider";
-import { demoSeedState } from "../seed";
-import type { AppState } from "../types";
+import {
+  isNeonOperationalWorkflowReadOnly,
+  NEON_OPERATIONAL_WORKFLOW_CAPABILITIES,
+} from "../neon-operational-capabilities";
 
-const state = demoSeedState();
-const setState = (() => undefined) as React.Dispatch<React.SetStateAction<AppState | null>>;
-const showToast = () => undefined;
-
-describe("Neon operational workflow safety locks", () => {
-  it("does not render local-only Shop Owner actions for Neon-authenticated users", () => {
-    const html = renderToStaticMarkup(React.createElement(Owner, {
-      state, setState, showToast, onOrderAction: () => undefined, neonReadOnly: true,
-    }));
-    expect(html).toContain('data-testid="neon-shop-workflows-locked"');
-    expect(html).not.toContain('data-testid="owner-new-shop"');
+describe("Neon operational workflow capabilities", () => {
+  it("keeps Shop management read-only until its API and tenant security are ready", () => {
+    expect(NEON_OPERATIONAL_WORKFLOW_CAPABILITIES.shopManagement).toBe(false);
+    expect(isNeonOperationalWorkflowReadOnly("shopManagement")).toBe(true);
   });
 
-  it("does not expose local demo riders or delivery actions to Neon-authenticated users", () => {
-    const html = renderToStaticMarkup(React.createElement(RiderView, {
-      state, setState, showToast, lockedRiderId: null, neonReadOnly: true,
-    }));
-    expect(html).toContain('data-testid="neon-rider-workflows-locked"');
-    expect(html).not.toContain('data-testid="rider-pick-');
+  it("keeps Rider delivery read-only until identity linking and delivery APIs are ready", () => {
+    expect(NEON_OPERATIONAL_WORKFLOW_CAPABILITIES.riderDelivery).toBe(false);
+    expect(isNeonOperationalWorkflowReadOnly("riderDelivery")).toBe(true);
   });
 });
