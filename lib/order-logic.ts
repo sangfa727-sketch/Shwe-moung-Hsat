@@ -344,7 +344,11 @@ export function applyAutoCancel(
  * delivery-failed, since the customer is still waiting in all of them.
  */
 export function isOverdue(order: Order, now = Date.now()): boolean {
-  return isActiveOrder(order) && now > order.etaDeadline;
+  return Number.isSafeInteger(now) && now >= 0
+    && Number.isFinite(new Date(now).getTime())
+    && Number.isSafeInteger(order.etaDeadline) && order.etaDeadline >= 0
+    && Number.isFinite(new Date(order.etaDeadline).getTime())
+    && isActiveOrder(order) && now > order.etaDeadline;
 }
 
 export function isActiveOrder(order: Order): boolean {
