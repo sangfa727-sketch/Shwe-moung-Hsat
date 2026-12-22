@@ -27,14 +27,14 @@ Neon Function `smhapi` has active deployment 43, Node.js 24. Its environment inc
 
 Read-only/live probes:
 - `GET /health`: HTTP 200; database connected.
-- Function source runs `assertRuntimeIdentity(pool)` before routing; it requires `current_user = smh_api_runtime`.
-- Direct read-only connection as `smh_api_runtime` returned `current_user = smh_api_runtime`, `session_user = smh_api_runtime`, no `neon_superuser` membership, and `BYPASSRLS = false`.
+- The PR source contains `assertRuntimeIdentity(pool)`, which requires `current_user = smh_api_runtime` before routing. However, active Live Function deployment #43 predates this source hardening; the PR's current deployment notes explicitly state that the runtime identity guard is not yet deployed.
+- A direct read-only database connection explicitly requested as `smh_api_runtime` returned `current_user = smh_api_runtime`, `session_user = smh_api_runtime`, no `neon_superuser` membership, and `BYPASSRLS = false`. This verifies the role itself, not the role used by Live Function #43.
 - `GET /v1/me` without a token: HTTP 401.
 - Unknown route: HTTP 404.
 - Allowed GitHub Pages CORS preflight: HTTP 204 with the expected origin.
 - Unlisted origin preflight: HTTP 403.
 
-These checks confirm the Function's current runtime identity guard passes and basic unauthenticated routing/CORS behavior works. They do not prove authenticated Neon Auth browser flows or business authorization.
+The live HTTP 200 proves only that deployment #43 can reach a database. It does not prove which DB role that deployment uses. The unauthenticated route/CORS probes verify only basic HTTP behavior. Live runtime identity remains unverified until the guarded source is deployed through the trusted release path and the deployed instance is checked. Authenticated Neon Auth browser flows and business authorization are also unverified.
 
 ## 3. Runtime table and column privileges — corrected interpretation
 
