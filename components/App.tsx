@@ -287,11 +287,11 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     if (!state) return;
     const previous = previousOrderStatuses.current;
     const current = new Map(state.orders.map((order) => [
-      order.id, { status: order.status, endReason: order.endReason },
+      `${order.shopId}:${order.id}`, { status: order.status, endReason: order.endReason },
     ]));
     if (previous) {
       const newlyTimedOut = state.orders.filter((order) =>
-        previous.get(order.id)?.status === "pending"
+        previous.get(`${order.shopId}:${order.id}`)?.status === "pending"
         && order.status === "cancelled"
         && order.endReason === AUTO_CANCEL_REASON
       );
