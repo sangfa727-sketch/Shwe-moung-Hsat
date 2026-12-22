@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   query: vi.fn(),
   clientQuery: vi.fn(),
   release: vi.fn(),
+  failProfileUpdate: false,
 }));
 
 vi.mock("pg", () => ({
@@ -44,6 +45,7 @@ describe("Neon Function fetch integration", () => {
     state.role = "smh_api_runtime";
     state.authUser = null;
     state.rateResult = { status: "ok", allowed: true, limit: 60, remaining: 59, retryAfterSeconds: 1 };
+    state.failProfileUpdate = false;
     state.query.mockImplementation(async (sql) => {
       if (sql.includes("current_user")) return { rows: [{ role: state.role }] };
       if (sql === "SELECT 1") return { rows: [{ "?column?": 1 }] };
@@ -52,6 +54,11 @@ describe("Neon Function fetch integration", () => {
     state.clientQuery.mockImplementation(async (sql) => {
       if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
       if (sql.includes("INSERT INTO public.profiles")) return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Test", phone: null }], rowCount: 1 };
+      if (sql.includes("UPDATE public.profiles")) {
+        if (state.failProfileUpdate) throw new Error("simulated database failure");
+        return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Updated", phone: "09123456789" }], rowCount: 1 };
+      }
+      if (sql.includes("INSERT INTO public.role_requests")) return { rows: [{ id: "request-1", requested_role: "shop_owner", status: "pending" }], rowCount: 1 };
       if (sql.includes("ensure_customer_role")) return { rows: [] };
       if (sql.includes("SELECT role FROM public.user_roles")) return { rows: [{ role: "customer" }] };
       if (sql.includes("FROM public.role_requests")) return { rows: [] };
@@ -140,4 +147,97 @@ describe("Neon Function fetch integration", () => {
     expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
     expect(state.release).toHaveBeenCalledOnce();
   });
+
+  it("returns 429 with Retry-After when the authenticated user exceeds the limit", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.rateResult = { status: "ok", allowed: false, limit: 60, remaining: 0, retryAfterSeconds: 17 };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("17");
+    expect(response.headers.get("x-ratelimit-limit")).toBe("60");
+    expect(await response.json()).toMatchObject({ error: "Too many requests", retryAfterSeconds: 17 });
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("validates and persists profile PATCH within a committed transaction", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Updated", phone: "09123456789" }),
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ user: { display_name: "Updated" } });
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("rejects invalid profile PATCH payloads without opening a transaction", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "", phone: "123" }),
+    }));
+    expect(response.status).toBe(400);
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("rolls back and releases the client when a profile update fails", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.failProfileUpdate = true;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Updated", phone: "09123456789" }),
+    }));
+    expect(response.status).toBe(500);
+    expect(state.clientQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("COMMIT");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("rejects unsupported role requests before opening a transaction", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/role-requests", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role: "admin", name: "Test", phone: "09123456789" }),
+    }));
+    expect(response.status).toBe(400);
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("submits a valid Shop Owner role request for a Customer-only account", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/role-requests", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role: "shop_owner", name: "Test", phone: "09123456789", shopName: "Test Shop" }),
+    }));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ roleRequest: { requested_role: "shop_owner", status: "pending" } });
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("rejects elevated or multi-role accounts from role-request onboarding", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.clientQuery.mockImplementation(async (sql) => {
+      if (sql === "BEGIN" || sql === "ROLLBACK" || sql === "COMMIT") return { rows: [] };
+      if (sql.includes("SELECT role FROM public.user_roles")) return { rows: [{ role: "customer" }, { role: "rider" }] };
+      throw new Error("Unexpected client query: " + sql);
+    });
+    const response = await fetchHandler(new Request("https://api.example.test/v1/role-requests", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role: "shop_owner", name: "Test", phone: "09123456789", shopName: "Test Shop" }),
+    }));
+    expect(response.status).toBe(403);
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("INSERT INTO public.profiles");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("INSERT INTO public.role_requests");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
 });
