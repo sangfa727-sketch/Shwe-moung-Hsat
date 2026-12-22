@@ -575,7 +575,7 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
           const left = etaMinutesLeft(order, now);
           const prominent = prominentFirst && idx === 0;
           return (
-            <div key={`${order.shopId}:${order.id}`} className={prominent ? "rounded-[18px] ring-2 ring-primary/70" : ""}>
+            <div key={`${order.shopId}:${order.id}:${idx}`} className={prominent ? "rounded-[18px] ring-2 ring-primary/70" : ""}>
               {prominent && (
                 <p className={`rounded-t-[18px] px-4 py-2.5 text-sm font-extrabold ${left < 0 ? "bg-danger text-white" : "bg-teal text-primary-pale"}`}
                   data-testid="active-order-banner" role="status">
