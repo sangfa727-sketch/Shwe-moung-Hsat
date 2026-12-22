@@ -385,6 +385,15 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
       showToast("Menu ပြောင်းလဲမှု လုပ်ဆောင်နေပါတယ် — ခဏစောင့်ပါ");
       return;
     }
+    // Resolve no-op updates before creating a pending persistence operation.
+    // React will not run App's persistence effect when the state object is unchanged,
+    // so waiting for an acknowledgement here could leave the UI pending forever or
+    // consume an acknowledgement from an earlier save.
+    const previewItems = update(state.items);
+    if (previewItems === state.items) {
+      showToast("ပြောင်းလဲမှုမရှိပါ — Menu အချက်အလက်သည် လက်ရှိအတိုင်းဖြစ်နေပါသည်");
+      return;
+    }
     setPendingMenuMutation({ token: uid("menumutation"), message, verify });
     setState((st) => {
       if (!st) return st;
@@ -537,6 +546,11 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
               return;
             }
             const categoryId = uid("cat");
+            const preview = ensureSharedCategory(currentCategories, name, categoryId);
+            if (!preview.created) {
+              showToast(`“${name}” အမျိုးအစား ရှိပြီးသားဖြစ်ပါတယ်`);
+              return;
+            }
             setPendingCategoryAdd({ name, token: uid("categoryadd") });
             setState((st) => {
               if (!st) return st;
