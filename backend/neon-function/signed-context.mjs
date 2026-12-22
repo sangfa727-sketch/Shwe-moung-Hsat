@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { inTransaction } from "./http-utils.mjs";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const KEY_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
@@ -77,7 +78,6 @@ export async function inSignedContextTransaction(pool, {
   if (typeof envelope !== "string" || envelope.length > 2048) {
     throw new Error("Invalid signed context envelope");
   }
-  const { inTransaction } = await import("./http-utils.mjs");
   return inTransaction(pool, async (client) => {
     await client.query(
       "SELECT pg_catalog.set_config('app.signed_context', $1, true)",
