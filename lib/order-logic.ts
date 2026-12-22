@@ -112,8 +112,10 @@ export function createOrder(args: {
       return { ok: false, reason: "invalid-cart" };
     }
     const item = items.find((candidate) => candidate && typeof candidate === "object"
-      && candidate.id === line.itemId && candidate.shopId === shop.id);
-    if (!item || !item.isAvailable) return { ok: false, reason: "sold-out" };
+      && candidate.id === line.itemId);
+    if (!item) return { ok: false, reason: "sold-out" };
+    if (item.shopId !== shop.id) return { ok: false, reason: "invalid-cart" };
+    if (!item.isAvailable) return { ok: false, reason: "sold-out" };
     if (typeof item.name !== "string" || !item.name.trim()
       || !Number.isSafeInteger(item.price) || item.price < 0
       || (item.options !== undefined && (!Array.isArray(item.options)
