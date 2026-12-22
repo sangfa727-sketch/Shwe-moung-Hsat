@@ -670,7 +670,8 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
 
   function primaryAction(order: Order) {
     if (order.status === "pending") {
-      const extra = prepExtra[order.id] ?? 0;
+      const orderKey = `${order.shopId}:${order.id}`;
+      const extra = prepExtra[orderKey] ?? 0;
       return (
         <div className="space-y-2">
           <div className="flex items-center gap-1.5" aria-label="ပြင်ဆင်ချိန် ထပ်တိုးရန်">
@@ -678,7 +679,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
             {PREP_EXTRA_CHOICES.map((m) => (
               <button key={m} type="button" data-testid={`prep-extra-${order.id}-${m}`}
                 aria-pressed={extra === m}
-                onClick={() => setPrepExtra((p) => ({ ...p, [order.id]: m }))}
+                onClick={() => setPrepExtra((p) => ({ ...p, [orderKey]: m }))}
                 className={`min-h-[44px] rounded-full px-3 text-[13px] font-extrabold transition active:scale-[0.97] ${extra === m ? "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/60" : "bg-white/85 text-ink/65 ring-1 ring-primary/25"}`}>
                 {m === 0 ? "ပုံမှန်" : `+${m} မိနစ်`}
               </button>
@@ -906,7 +907,11 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
                   const order = findOwnerOrder(state.orders, shop.id, rejectId);
                   setRejectId(null);
                   setDetailId(null);
-                  if (order) onAction(order, "reject", rejectReason);
+                  if (!order) {
+                    showToast("Order ကို တစ်ခုတည်းအဖြစ် မသတ်မှတ်နိုင်ပါ — လုပ်ဆောင်ချက်ကို ရပ်ထားပါတယ်");
+                    return;
+                  }
+                  onAction(order, "reject", rejectReason);
                 }}
                 className="min-h-[48px] rounded-2xl bg-danger font-extrabold text-white shadow active:scale-[0.98]">
                 ငြင်းမယ်
