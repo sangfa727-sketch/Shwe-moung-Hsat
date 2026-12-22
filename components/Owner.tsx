@@ -310,7 +310,7 @@ export function Owner({ state, setState, showToast, persistenceResult, onOrderAc
       </div>
 
       {tab === "orders" && (shop && !creatingShop
-        ? <OwnerOrders state={state} shop={shop} onAction={onOrderAction} showToast={showToast} />
+        ? <OwnerOrders key={shop.id} state={state} shop={shop} onAction={onOrderAction} showToast={showToast} />
         : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်ဖွင့်ရန် အရင် လျှောက်ထားပေးပါ။" />)}
 
       {tab === "menu" && (shop && !creatingShop
