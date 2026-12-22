@@ -103,16 +103,19 @@ export function Owner({ state, setState, showToast, persistenceResult, onOrderAc
     setState((st) => {
       if (!st) return st;
       const shops = upsertOwnerShop(st.shops, next, myOwnerId, allowedShopIds);
-      return shops === st.shops ? st : { ...st, shops };
+      // Always publish a fresh operation snapshot, even if a concurrent update
+      // already applied the requested value. This prevents an old acknowledgement
+      // from being mistaken for this save and guarantees the pending operation resolves.
+      return { ...st, shops };
     });
   }
 
   useEffect(() => {
     if (!pendingShopSave || !persistenceResult || persistenceResult.state !== state || handledShopSaveRef.current === pendingShopSave.token) return;
     const persistedShop = persistenceResult.state.shops.find((candidate) => candidate.id === pendingShopSave.expected.id);
-    if (!persistedShop || JSON.stringify(persistedShop) !== JSON.stringify(pendingShopSave.expected)) return;
+    const matchesExpected = !!persistedShop && JSON.stringify(persistedShop) === JSON.stringify(pendingShopSave.expected);
     handledShopSaveRef.current = pendingShopSave.token;
-    if (persistenceResult.ok) {
+    if (persistenceResult.ok && matchesExpected) {
       showToast(pendingShopSave.message);
     } else {
       showToast("ဆိုင်အချက်အလက် မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
@@ -339,9 +342,9 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
     if (!pendingMenuSave || !persistenceResult || persistenceResult.state !== state || handledMenuSaveRef.current === pendingMenuSave.token) return;
     const persistedItem = persistenceResult.state.items.find((candidate) =>
       candidate.id === pendingMenuSave.expected.id && candidate.shopId === pendingMenuSave.expected.shopId);
-    if (!persistedItem || JSON.stringify(persistedItem) !== JSON.stringify(pendingMenuSave.expected)) return;
+    const matchesExpected = !!persistedItem && JSON.stringify(persistedItem) === JSON.stringify(pendingMenuSave.expected);
     handledMenuSaveRef.current = pendingMenuSave.token;
-    if (persistenceResult.ok) {
+    if (persistenceResult.ok && matchesExpected) {
       setEditingItem(null);
       showToast(pendingMenuSave.categoryMessage
         ? `${pendingMenuSave.successMessage} — ${pendingMenuSave.categoryMessage}`
@@ -354,11 +357,11 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
 
   useEffect(() => {
     if (!pendingMenuMutation || !persistenceResult || persistenceResult.state !== state || handledMenuMutationRef.current === pendingMenuMutation.token) return;
-    if (!pendingMenuMutation.verify(persistenceResult.state.items)) return;
+    const matchesExpected = pendingMenuMutation.verify(persistenceResult.state.items);
     handledMenuMutationRef.current = pendingMenuMutation.token;
-    showToast(persistenceResult.ok
+    showToast(persistenceResult.ok && matchesExpected
       ? pendingMenuMutation.message
-      : "Menu ပြောင်းလဲမှု မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+      : "Menu ပြောင်းလဲမှု မသိမ်းနိုင်ပါ — နောက်ဆုံးအချက်အလက်ကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
     setPendingMenuMutation(null);
   }, [persistenceResult, pendingMenuMutation, showToast, state]);
 
@@ -368,9 +371,8 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
       persistenceResult.state.shopCategories, persistenceResult.state.shops, persistenceResult.state.items,
     );
     const exists = latestCategories.some((category) => category.name === pendingCategoryAdd.name);
-    if (!exists) return;
     handledCategoryAddRef.current = pendingCategoryAdd.token;
-    showToast(persistenceResult.ok
+    showToast(persistenceResult.ok && exists
       ? `“${pendingCategoryAdd.name}” ကို Admin shared အမျိုးအစားစာရင်းတွင် သိမ်းဆည်းပြီးပါပြီ`
       : `“${pendingCategoryAdd.name}” အမျိုးအစား မသိမ်းနိုင်ပါ — ထပ်ကြိုးစားပါ`);
     setPendingCategoryAdd(null);
@@ -398,7 +400,7 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
     setState((st) => {
       if (!st) return st;
       const items = update(st.items);
-      return items === st.items ? st : { ...st, items };
+      return { ...st, items };
     });
   }
 
@@ -556,7 +558,9 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
               if (!st) return st;
               const latestCategories = ensureShopCategories(st.shopCategories, st.shops, st.items);
               const result = ensureSharedCategory(latestCategories, name, categoryId);
-              return result.created ? { ...st, shopCategories: result.categories } : st;
+              // Publish a fresh snapshot even if a concurrent operation added the same
+      // category first; the acknowledgement effect will verify actual persisted state.
+      return { ...st, shopCategories: result.categories };
             });
           }} />
       )}
@@ -597,7 +601,6 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
               const committedItems = originalItem
                 ? replaceShopMenuItemIfUnchanged(st.items, shop.id, originalItem, item)
                 : upsertShopMenuItem(st.items, shop.id, item);
-              if (committedItems === st.items) return st;
               const latestCategories = ensureShopCategories(st.shopCategories, st.shops, st.items);
               const categoryResult = ensureSharedCategory(latestCategories, item.category, categoryId);
               return {
