@@ -134,7 +134,7 @@ This section supersedes earlier findings in this document where they describe th
 - Shop Owner local-only shop application/menu/order/settlement controls are not rendered in Neon mode because the operational Neon APIs and tenant-scoped persistence are not implemented.
 - Rider local demo selection, delivery-state mutations, and settlement controls are not rendered in Neon mode because Rider identity linking, order assignment, delivery APIs, and settlement authorization are not implemented.
 - These guards do not change the unconnected Demo experience. They are UX safety controls only; future API authorization and RLS remain mandatory.
-- Server-render regression tests assert that the Shop and Rider local-only actions are absent when the Neon read-only guards are enabled.
+- Unit tests assert the Shop and Rider Neon operational capability flags remain disabled until their server-side APIs and authorization gates are implemented; the UI components consume these capability flags.
 
 ### Remaining authorization blockers (unchanged)
 
