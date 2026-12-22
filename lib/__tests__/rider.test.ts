@@ -4,7 +4,7 @@ import { transitionOrder } from "../order-logic";
 import {
   adminCancelFailed, amountToCollect, assignRider, canAssignRider, deliverOrder,
   deliveredTiming, failDelivery, findRiderOrder, pickupOrder, riderActiveDeliveries,
-  riderDaySummary, settlementCsv, settlementForDay, settlementText, unassignRider,
+  riderDaySummary, riderStats, riderDailySummaryText, settlementCsv, settlementForDay, settlementText, unassignRider,
 } from "../rider-logic";
 import { demoRiders, demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
@@ -237,6 +237,36 @@ describe("failed delivery + retry / admin cancel", () => {
 });
 
 describe("rider summaries", () => {
+  it("withholds rider daily figures when COD, delivery fee, or date data is malformed", () => {
+    const invalidCod = baseOrder({ id: "bad-cod", status: "delivered", deliveredAt: NOW + 600_000,
+      riderId: riderA.id, codCollected: undefined });
+    const summary = riderDaySummary([invalidCod], riderA.id, NOW);
+    expect(summary.isComplete).toBe(false);
+    expect(summary.codCollected).toBe(0);
+    expect(summary.deliveryFees).toBe(0);
+    expect(summary.issues.length).toBeGreaterThan(0);
+    const stats = riderStats([invalidCod], riderA.id, NOW, 1);
+    expect(stats.isComplete).toBe(false);
+    expect(stats.codCollected).toBe(0);
+    expect(riderDailySummaryText(riderA.name, stats, NOW, false)).toContain("စာရင်းမပြည့်စုံပါ");
+  });
+
+  it("rejects delivered stats without a valid ETA deadline", () => {
+    const noEta = baseOrder({ id: "no-eta", status: "delivered", deliveredAt: NOW + 600_000,
+      riderId: riderA.id, codCollected: 10000, etaDeadline: Number.NaN });
+    const stats = riderStats([noEta], riderA.id, NOW, 1);
+    expect(stats.isComplete).toBe(false);
+    expect(stats.onTimePercent).toBeNull();
+    expect(stats.deliveries).toBe(0);
+  });
+
+  it("excludes future deliveries from rider stats and rejects invalid windows", () => {
+    const future = baseOrder({ id: "future", status: "delivered", deliveredAt: NOW + 2 * 86400_000,
+      riderId: riderA.id, codCollected: 10000 });
+    expect(riderStats([future], riderA.id, NOW, 1).deliveries).toBe(0);
+    expect(riderStats([], riderA.id, NOW, 0).isComplete).toBe(false);
+  });
+
   it("active deliveries sorted by ETA deadline; day summary totals", () => {
     const late = assignRider(baseOrder({ id: "late", etaDeadline: NOW + 60 * 60_000 }), riderA, NOW).order;
     const early = assignRider(baseOrder({ id: "early", etaDeadline: NOW + 10 * 60_000 }), riderA, NOW).order;
@@ -249,7 +279,7 @@ describe("rider summaries", () => {
       { codCollected: 6000, codNote: "လျှော့" }, NOW + 900_000,
     ).order;
     const summary = riderDaySummary([done1, done2, late], riderA.id, NOW);
-    expect(summary).toEqual({ deliveries: 2, codCollected: 16000, deliveryFees: 2500 });
+    expect(summary).toMatchObject({ deliveries: 2, codCollected: 16000, deliveryFees: 2500, isComplete: true, issues: [] });
     // Another day sees nothing.
     expect(riderDaySummary([done1], riderA.id, NOW + 24 * 3600_000).deliveries).toBe(0);
   });
