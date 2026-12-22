@@ -14,7 +14,7 @@ import {
   findOwnerOrder, groupOwnerOrders, orderSummaryText,
 } from "@/lib/owner-logic";
 import {
-  adminCancelOrder, bulkAssignRider, canAdminCancel, filterByDateRange, groupAdminOrders,
+  adminCancelOrder, bulkAssignRider, canAdminCancel, filterByDateRange, findUniqueRider, groupAdminOrders,
 } from "@/lib/admin-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, copyToClipboard, inputCls } from "./ui";
 import {
@@ -930,7 +930,7 @@ export function AssignControls({ state, setState, showToast, order }: {
   const [selectedRiderId, setSelectedRiderId] = useState<string>(order.riderId ?? "");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
-  const activeRiders = state.riders.filter(isRiderOnline);
+  const activeRiders = state.riders.filter((rider) => isRiderOnline(rider) && findUniqueRider(state.riders, rider.id) === rider);
 
   if (!canAssignRider(order)) return null;
 
@@ -943,10 +943,10 @@ export function AssignControls({ state, setState, showToast, order }: {
   }
 
   function doAssign() {
-    const rider = state.riders.find((r) => r.id === selectedRiderId);
+    const rider = findUniqueRider(state.riders, selectedRiderId);
     if (!rider) { showToast("Rider အရင် ရွေးပေးပါ"); return; }
     apply((current, latestState) => {
-      const latestRider = latestState.riders.find((candidate) => candidate.id === rider.id);
+      const latestRider = findUniqueRider(latestState.riders, rider.id);
       if (!latestRider) return null;
       const result = assignRider(current, latestRider);
       return result.ok ? result.order : null;
@@ -1104,7 +1104,7 @@ export function AdminOrders({ state, setState, showToast }: {
   const extraFilters = (wardId !== "all" ? 1 : 0) + (shopId !== "all" ? 1 : 0) + (datePreset !== "all" ? 1 : 0);
 
   function doBulkAssign() {
-    const rider = state.riders.find((r) => r.id === bulkRiderId);
+    const rider = findUniqueRider(state.riders, bulkRiderId);
     if (!rider) { showToast("Rider အရင် ရွေးပေးပါ"); return; }
     if (selected.length === 0) { showToast("Order အရင် ရွေးပေးပါ"); return; }
     const r = bulkAssignRider(state.orders, selected, rider);
