@@ -333,6 +333,7 @@ describe("owner order groups + today summary", () => {
     const other = order({ id: "same-id", shopId: "other" });
     expect(findOwnerOrder([other, own], "s1", "same-id")).toBe(own);
     expect(findOwnerOrder([other], "s1", "same-id")).toBeUndefined();
+    expect(findOwnerOrder([own, { ...own, code: "DUPLICATE" }], "s1", "same-id")).toBeUndefined();
   });
   it("today summary counts and sales", () => {
     expect(ownerTodaySummary(orders, "s1", now)).toEqual({
