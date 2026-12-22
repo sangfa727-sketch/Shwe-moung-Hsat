@@ -34,16 +34,17 @@ export function FavouriteButton({ active, onToggle, testId, shopName }: {
 export function toggleFavouriteInState(
   setState: SetState, shop: Shop, showToast: (m: string) => void, authEnabled = false,
 ) {
-  let added = false;
+  // Keep the React state updater pure: it may be invoked more than once
+  // in development/concurrent rendering, so do not derive toast side effects
+  // from a variable mutated inside the updater.
   setState((s) => {
     if (!s) return s;
     const customer = ensureCustomer(s.customer);
-    added = !isFavourite(customer, shop.id);
     return { ...s, customer: toggleFavourite(customer, shop.id) };
   });
   showToast(authEnabled
-    ? (added ? `${shop.name} ကို အကြိုက်ဆုံးအဖြစ် လက်ရှိ Session အတွင်း ယာယီထည့်ထားပါတယ်` : `${shop.name} ကို လက်ရှိ Session အတွင်းမှ ဖယ်ရှားပြီးပါပြီ`)
-    : (added ? `${shop.name} ကို အကြိုက်ဆုံး ထည့်ပြီးပါပြီ` : `${shop.name} ကို အကြိုက်ဆုံးက ဖယ်ပြီးပါပြီ`));
+    ? "အကြိုက်ဆုံးစာရင်းကို လက်ရှိ Session အတွင်း ပြင်ဆင်ပြီးပါပြီ"
+    : "အကြိုက်ဆုံးစာရင်းကို ပြင်ဆင်ပြီးပါပြီ");
 }
 
 /* ------------------------- Address manager ------------------------- */
