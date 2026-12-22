@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
 import type { Profile } from "@/lib/supabase";
-import { neonAuth, loadNeonProfile, saveNeonProfile, submitRoleRequest, neonAuthErrorMessage, type NeonAppProfile } from "@/lib/neon-auth";
+import { neonAuth, loadNeonProfile, saveNeonProfile, submitRoleRequest, requestPasswordResetOtp, resetPasswordWithOtp, neonAuthErrorMessage, type NeonAppProfile } from "@/lib/neon-auth";
 import { isValidMyanmarPhone, normalizePhone } from "@/lib/order-logic";
 import { googleOAuthCallbackUrl } from "@/lib/oauth-routes";
 import { Field, LogoMark, PrimaryBtn, inputCls } from "./ui";
@@ -23,6 +23,10 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [accountCreated, setAccountCreated] = useState(false);
+  const [authView, setAuthView] = useState<"login" | "forgot-password" | "reset-password">("login");
+  const [resetOtp, setResetOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
   async function continueWithGoogle() {
     if (busy) return;
@@ -44,6 +48,58 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
       onDone(profile);
     } catch (err) {
       setError(neonAuthErrorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  async function sendPasswordResetCode() {
+    setError("");
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+      setError("Password ပြန်လည်သတ်မှတ်ရန် မှန်ကန်သော Email ထည့်ပေးပါ");
+      return;
+    }
+    setBusy(true);
+    try {
+      await requestPasswordResetOtp(email.trim());
+      setResetOtp("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setAuthView("reset-password");
+      showToast("အကောင့်ရှိပါက Password ပြန်လည်သတ်မှတ်ရန် Code ကို Email သို့ ပို့ပေးပါမည်");
+    } catch (err) {
+      setError(neonAuthErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function completePasswordReset() {
+    setError("");
+    if (!/^\\d{6}$/.test(resetOtp)) {
+      setError("Email မှရရှိသော ဂဏန်း ၆ လုံး Code ကို ထည့်ပေးပါ");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError("Password အသစ် အနည်းဆုံး ၈ လုံး ထည့်ပေးပါ");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError("Password အသစ်နှင့် အတည်ပြု Password မတူပါ");
+      return;
+    }
+    setBusy(true);
+    try {
+      await resetPasswordWithOtp({ email: email.trim(), otp: resetOtp, password: newPassword });
+      setPassword("");
+      setResetOtp("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setAuthView("login");
+      setMode("login");
+      showToast("Password အသစ် ပြောင်းလဲပြီးပါပြီ — ပြန်လည် Login ဝင်ပါ");
+    } catch (err) {
+      setError(neonAuthErrorMessage(err));
+    } finally {
       setBusy(false);
     }
   }
@@ -130,7 +186,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
       </div>
 
       <div className="card-premium space-y-3.5 rounded-[18px] p-4" data-testid="auth-card">
-        <div className="grid grid-cols-2 gap-1 rounded-full bg-teal p-1 shadow-[0_14px_28px_-18px_rgba(7,46,44,0.8)]" role="tablist" aria-label="ဝင်ရန် ရွေးချယ်မှု">
+        {authView === "login" && <div className="grid grid-cols-2 gap-1 rounded-full bg-teal p-1 shadow-[0_14px_28px_-18px_rgba(7,46,44,0.8)]" role="tablist" aria-label="ဝင်ရန် ရွေးချယ်မှု">
           {([["login", "အကောင့်ဝင်ရန်"], ["signup", "အကောင့်ဖွင့်ရန်"]] as const).map(([value, label]) => (
             <button key={value} type="button" role="tab" aria-selected={mode === value}
               data-testid={`auth-tab-${value}`}
@@ -139,9 +195,9 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
               {label}
             </button>
           ))}
-        </div>
+        </div>}
 
-        <button type="button" data-testid="auth-google" onClick={() => void continueWithGoogle()}
+        {authView === "login" && <button type="button" data-testid="auth-google" onClick={() => void continueWithGoogle()}
           disabled={busy}
           className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-full bg-white px-4 text-sm font-extrabold text-slate-800 ring-1 ring-slate-300 transition hover:bg-slate-50 active:scale-[0.99] disabled:opacity-60">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48">
@@ -151,14 +207,14 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
             <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.87l-7.65-5.93c-2.12 1.42-4.84 2.27-8.25 2.27-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/>
           </svg>
           Google ဖြင့် ဆက်လက်ရန်
-        </button>
-        <div className="flex items-center gap-3 py-0.5" aria-hidden="true">
+        </button>}
+        {authView === "login" && <div className="flex items-center gap-3 py-0.5" aria-hidden="true">
           <span className="h-px flex-1 bg-ink/15" />
           <span className="text-xs font-semibold text-ink/45">သို့မဟုတ် Email ဖြင့်</span>
           <span className="h-px flex-1 bg-ink/15" />
-        </div>
+        </div>}
 
-        {mode === "signup" && (
+        {authView === "login" && mode === "signup" && (
           <>
             <Field label="နာမည်">
               <input data-testid="auth-name" value={name} disabled={accountCreated} onChange={(e) => setName(e.target.value)}
@@ -186,29 +242,73 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
           <input data-testid="auth-email" value={email} disabled={mode === "signup" && accountCreated} onChange={(e) => setEmail(e.target.value)}
             className={inputCls} placeholder="name@example.com" type="email" autoComplete="email" />
         </Field>
-        <Field label="Password">
+        {authView === "login" && <Field label="Password">
           <input data-testid="auth-password" value={password} disabled={mode === "signup" && accountCreated} onChange={(e) => setPassword(e.target.value)}
             className={inputCls} placeholder="အနည်းဆုံး ၈ လုံး" type="password"
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
             onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
-        </Field>
+        </Field>}
+        {authView === "login" && mode === "login" && (
+          <button type="button" data-testid="auth-forgot-password" onClick={() => { setError(""); setAuthView("forgot-password"); }}
+            className="min-h-[40px] px-1 text-left text-sm font-bold text-teal underline underline-offset-2">
+            Password မေ့နေပါသလား။
+          </button>
+        )}
+        {authView === "forgot-password" && (
+          <div className="space-y-3" data-testid="auth-forgot-password-panel">
+            <p className="text-sm leading-relaxed text-ink/65">သင့်အကောင့် Email ကို ထည့်ပါ။ အကောင့်ရှိပါက Password ပြန်လည်သတ်မှတ်ရန် Code ပို့ပေးပါမည်။</p>
+            <PrimaryBtn testId="auth-reset-send" disabled={busy} onClick={() => void sendPasswordResetCode()}>
+              {busy ? "ခဏစောင့်ပါ…" : "Reset Code ပို့ရန်"}
+            </PrimaryBtn>
+            <button type="button" onClick={() => { setError(""); setAuthView("login"); }}
+              className="min-h-[42px] w-full rounded-full px-4 text-sm font-bold text-teal">Login သို့ ပြန်သွားရန်</button>
+          </div>
+        )}
+        {authView === "reset-password" && (
+          <div className="space-y-3" data-testid="auth-reset-password-panel">
+            <p className="text-sm leading-relaxed text-ink/65">Email ထဲသို့ ပို့ထားသော ဂဏန်း ၆ လုံး Code နှင့် Password အသစ်ကို ထည့်ပါ။</p>
+            <Field label="Email">
+              <input value={email} disabled className={inputCls} type="email" autoComplete="email" />
+            </Field>
+            <Field label="Email မှရရှိသော Code">
+              <input data-testid="auth-reset-otp" value={resetOtp} onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className={inputCls} placeholder="ဂဏန်း ၆ လုံး" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+            </Field>
+            <Field label="Password အသစ်">
+              <input data-testid="auth-reset-new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
+                className={inputCls} placeholder="အနည်းဆုံး ၈ လုံး" type="password" autoComplete="new-password" maxLength={128} />
+            </Field>
+            <Field label="Password အသစ် ထပ်မံအတည်ပြုရန်">
+              <input data-testid="auth-reset-confirm-password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)}
+                className={inputCls} placeholder="Password အသစ် ပြန်ထည့်ပါ" type="password" autoComplete="new-password" maxLength={128}
+                onKeyDown={(e) => { if (e.key === "Enter") void completePasswordReset(); }} />
+            </Field>
+            <PrimaryBtn testId="auth-reset-submit" disabled={busy} onClick={() => void completePasswordReset()}>
+              {busy ? "ခဏစောင့်ပါ…" : "Password အသစ် သိမ်းရန်"}
+            </PrimaryBtn>
+            <button type="button" data-testid="auth-reset-resend" disabled={busy} onClick={() => void sendPasswordResetCode()}
+              className="min-h-[42px] w-full rounded-full px-4 text-sm font-bold text-teal disabled:opacity-50">Code အသစ် ပြန်ပို့ရန်</button>
+            <button type="button" onClick={() => { setError(""); setAuthView("login"); }}
+              className="min-h-[42px] w-full rounded-full px-4 text-sm font-bold text-ink/60">Login သို့ ပြန်သွားရန်</button>
+          </div>
+        )}
         {error && (
           <p role="alert" data-testid="auth-error"
             className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">{error}</p>
         )}
-        <PrimaryBtn testId="auth-submit" disabled={busy} onClick={() => void submit()}>
+        {authView === "login" && <PrimaryBtn testId="auth-submit" disabled={busy} onClick={() => void submit()}>
           {busy ? "ခဏစောင့်ပါ…" : mode === "signup" ? (accountCreated ? "ဆက်လက်လုပ်ဆောင်ရန်" : "အကောင့်ဖွင့်ရန်") : "ဝင်ရန်"}
-        </PrimaryBtn>
-        {mode === "signup" && (
+        </PrimaryBtn>}
+        {authView === "login" && mode === "signup" && (
           <p className="text-center text-[13px] leading-relaxed text-ink/55">
             Customer ကို အလိုအလျောက် အတည်ပြုပါမည်။ Shop Owner / Rider သည် Admin အတည်ပြုချက်ရပြီးမှ သက်ဆိုင်ရာ လုပ်ပိုင်ခွင့်ရပါမည်။ Admin အကောင့်ကို အများပြည်သူ Register မလုပ်နိုင်ပါ။
           </p>
         )}
       </div>
-      <button type="button" data-testid="auth-guest" onClick={onGuest}
+      {authView === "login" && <button type="button" data-testid="auth-guest" onClick={onGuest>
         className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-teal ring-1 ring-primary/40 transition active:scale-[0.98]">
         ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်
-      </button>
+      </button>}
     </div>
   );
 }
