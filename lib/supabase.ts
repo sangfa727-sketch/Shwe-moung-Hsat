@@ -19,6 +19,10 @@ import type {
  */
 
 import type { Profile } from "./supabase-domain";
+import {
+  itemFromRow, itemToRow, orderFromRow, orderToRow, profileFromRow,
+  riderFromRow, riderToRow, shopFromRow, shopToRow, wardFromRow, wardToRow,
+} from "./supabase-domain";
 export type { Profile, UserRole, VisibleTabs } from "./supabase-domain";
 export {
   isAllowedTransition, itemFromRow, itemToRow, orderFromRow, orderToRow,
