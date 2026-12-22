@@ -37,7 +37,7 @@ export interface CheckoutInput {
 
 export type CreateOrderResult =
   | { ok: true; order: Order }
-  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-cart" | "invalid-ward" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" };
+  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-cart" | "invalid-ward" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" | "invalid-input" };
 
 export function orderCode(now: number, seq: number): string {
   const d = new Date(now);
@@ -57,7 +57,20 @@ export function createOrder(args: {
 }): CreateOrderResult {
   const now = args.now ?? Date.now();
   const { cart, items, shop, ward, input } = args;
-  if (!shop || cart.lines.length === 0 || !ward) return { ok: false, reason: "empty-cart" };
+  if (!shop || !cart || !Array.isArray(cart.lines) || cart.lines.length === 0 || !ward) {
+    return { ok: false, reason: "empty-cart" };
+  }
+  // Runtime state can be stale or tampered with; TypeScript types do not
+  // validate data restored from local storage or supplied by the UI.
+  if (!Array.isArray(items) || !input
+    || typeof input.customerName !== "string"
+    || typeof input.phone !== "string"
+    || typeof input.address !== "string"
+    || typeof input.landmark !== "string"
+    || typeof input.note !== "string"
+    || !["cod", "kbzpay", "wave"].includes(input.paymentMethod)) {
+    return { ok: false, reason: "invalid-input" };
+  }
   // A placeholder or corrupted ward must never produce a zero-fee or invalid-ETA order.
   if (!ward.id?.trim() || !ward.name?.trim()
     || !Number.isSafeInteger(ward.deliveryMinutes) || ward.deliveryMinutes < 0
