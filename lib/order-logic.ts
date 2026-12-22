@@ -91,8 +91,13 @@ export function createOrder(args: {
       || !shop.closedDays.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)))) {
     return { ok: false, reason: "invalid-shop" };
   }
-  if (!Number.isFinite(now) || !Number.isFinite(new Date(now).getTime())) {
+  if (!Number.isSafeInteger(now) || !Number.isFinite(new Date(now).getTime())) {
     return { ok: false, reason: "invalid-shop" };
+  }
+  if (!Number.isFinite(args.acceptTimeoutMinutes) || args.acceptTimeoutMinutes < 0
+    || !Number.isSafeInteger(args.existingOrderCount) || args.existingOrderCount < 0
+    || !Number.isSafeInteger(args.existingOrderCount + 1)) {
+    return { ok: false, reason: "invalid-input" };
   }
   if (!input.customerName.trim()) return { ok: false, reason: "missing-name" };
   if (!isValidMyanmarPhone(input.phone)) return { ok: false, reason: "invalid-phone" };
@@ -157,6 +162,12 @@ export function createOrder(args: {
   const eta = etaMinutes(shop, ward);
   if (!Number.isSafeInteger(eta) || eta < 0) return { ok: false, reason: "invalid-shop" };
   const timeout = Math.max(1, Math.round(args.acceptTimeoutMinutes) || 10);
+  const etaDeadline = now + eta * 60_000;
+  const acceptDeadline = now + timeout * 60_000;
+  if (!Number.isSafeInteger(etaDeadline) || !Number.isFinite(new Date(etaDeadline).getTime())
+    || !Number.isSafeInteger(acceptDeadline) || !Number.isFinite(new Date(acceptDeadline).getTime())) {
+    return { ok: false, reason: "invalid-input" };
+  }
 
   const order: Order = {
     id: uid("order"),
@@ -177,8 +188,8 @@ export function createOrder(args: {
     total,
     etaMinutes: eta,
     placedAt: now,
-    etaDeadline: now + eta * 60_000,
-    acceptDeadline: now + timeout * 60_000,
+    etaDeadline,
+    acceptDeadline,
     status: "pending",
     history: [{ status: "pending", at: now }],
   };
