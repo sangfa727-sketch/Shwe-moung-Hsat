@@ -1,0 +1,85 @@
+# Development Database Read-only Audit
+
+**Date:** 2026-12-22  
+**Scope:** Neon Development branch only; catalog and read-only endpoint inspection.  
+**Project:** `steep-hill-42532956`  
+**Branch:** `development` (`br-cool-grass-bid0kcxw`)  
+**Database:** `shwe_mong_hsat`  
+**Repository revision inspected:** `eb19fc03084f3673efb76570d7cd6b0c1bcc772e`
+
+No DDL, DML, grants, RLS, Auth changes, deployment, snapshot creation, Production query, or merge was performed for this audit.
+
+## 1. Verified database baseline
+
+- PostgreSQL 17; Development branch is a child of Production `main`.
+- 18 application tables in `public`.
+- Migration ledger contains versions 1 (`core_schema`) and 2 (`role_registration_requests`).
+- 41 indexes inspected; all reported valid.
+- 85 constraints inspected; all reported validated.
+- No user-defined triggers were found on `public` tables.
+- RLS enabled: 0/18 tables. FORCE RLS: 0/18. Policies: 0.
+- Exact row counts: 16 business/auth tables empty; `app_settings` has its singleton row; `schema_migrations` has 2 rows. No customer, shop, rider, order, role-request, or settlement data was present in these Development application tables at inspection time.
+- No explicit Neon snapshots were returned by the snapshot listing, and no snapshot schedule was configured. This does **not** establish whether provider-level PITR or platform backups exist; that remains unverified.
+
+## 2. Runtime identity and API probe
+
+Neon Function `smhapi` has active deployment 43, Node.js 24. Its environment includes `DATABASE_URL`, `NEON_AUTH_BASE_URL`, and `NEON_AUTH_JWKS_URL`.
+
+Read-only/live probes:
+- `GET /health`: HTTP 200; database connected.
+- Function source runs `assertRuntimeIdentity(pool)` before routing; it requires `current_user = smh_api_runtime`.
+- Direct read-only connection as `smh_api_runtime` returned `current_user = smh_api_runtime`, `session_user = smh_api_runtime`, no `neon_superuser` membership, and `BYPASSRLS = false`.
+- `GET /v1/me` without a token: HTTP 401.
+- Unknown route: HTTP 404.
+- Allowed GitHub Pages CORS preflight: HTTP 204 with the expected origin.
+- Unlisted origin preflight: HTTP 403.
+
+These checks confirm the Function's current runtime identity guard passes and basic unauthenticated routing/CORS behavior works. They do not prove authenticated Neon Auth browser flows or business authorization.
+
+## 3. Critical API/GRANT mismatch
+
+Current direct table privileges for `smh_api_runtime` are only:
+
+- `profiles`: SELECT
+- `user_roles`: SELECT
+- `role_requests`: SELECT
+
+However, current Function source attempts:
+- `PATCH /v1/me`: UPDATE `public.profiles`.
+- `GET /v1/me`: INSERT ... ON CONFLICT DO UPDATE on `public.profiles`, then execute `ensure_customer_role`.
+- `POST /v1/role-requests`: INSERT/UPDATE `profiles`, and INSERT/UPSERT `role_requests`.
+
+Therefore, after successful authentication, these handlers are expected to fail on missing INSERT/UPDATE privileges (and the role-request handler also lacks INSERT/UPDATE on `role_requests`). Authenticated integration tests are still needed to capture the exact error path, but the catalog/source mismatch is definitive.
+
+**Do not solve this by granting broad table privileges.** First redesign the minimum write boundary: narrow, audited database routines or narrowly scoped grants with verified identity binding, transaction boundaries, and negative tests. Any GRANT, function privilege change, or DDL requires separate explicit approval.
+
+## 4. Additional privilege observations
+
+- `shwe_mong_hsat_app` owns the application tables and has broad table privileges; its role has `BYPASSRLS = true`, `CREATEROLE = true`, and `CREATEDB = true`. It must remain migration/admin-only and never be used by the Function runtime.
+- `smh_api_runtime` has no `BYPASSRLS`, no superuser, no create-role/database privileges, and no membership in `neon_superuser`.
+- Runtime has no USAGE/SELECT/UPDATE privilege on the two public identity sequences (`order_rider_notes_id_seq`, `order_status_events_id_seq`). Future operational API writes to those identity columns will need a deliberately designed least-privilege path.
+- `public.ensure_customer_role(uuid)` is SECURITY DEFINER, owned by `shwe_mong_hsat_app`, and executable by `smh_api_runtime`. Its current body inserts only the `customer` role for the supplied profile UUID. The API passes the verified subject, but the routine itself does not enforce caller-subject equality; review this before expanding its use.
+- No business RLS policy exists, so operational tables must remain unavailable to the runtime until the transaction identity context and tenant policies are implemented and tested.
+
+## 5. Migration and schema observations
+
+The current Development catalog contains the expected 18 tables from migrations 0001 and 0002. Important existing invariants include:
+- `orders` has customer/idempotency uniqueness, total = subtotal + delivery fee, allowed payment/status checks, and COD delivery guard.
+- `order_items` uses composite foreign keys to keep order/menu item shop IDs consistent.
+- `riders.user_id` is nullable but unique; unlinked Rider rows cannot authenticate as Riders.
+- `order_rider_notes` has independent order and rider foreign keys, but does not prove that the rider was assigned to that order.
+- `settlement_marks.entity_id` is polymorphic without a foreign key to either shops or riders.
+- `order_status_events` has no append-only database protection and its actor attribution is nullable.
+
+The last three items are blocking integrity concerns before enabling rider notes, settlements, or status-event writes.
+
+## 6. Next work — no schema change yet
+
+1. Resolve the Function write model without broadening runtime privileges.
+2. Define transaction-local actor identity and a least-privilege database function/grant matrix.
+3. Complete the six-role authorization and shop-membership schema design.
+4. Resolve assignment-episode history, rider-note linkage, and typed settlement targets.
+5. Prepare Development-only migration SQL plus catalog diff, backup/PITR evidence, restore rehearsal, rollback/forward recovery, and adversarial test plan.
+6. Present all DDL/GRANT/RLS changes for explicit approval before execution.
+
+Production remains untouched. PR #14 remains Draft/Open/Unmerged pending the full readiness gates and separate explicit approval.
