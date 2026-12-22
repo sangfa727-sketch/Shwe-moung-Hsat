@@ -146,6 +146,14 @@ describe("pickup / deliver / COD", () => {
     expect(deliveredTiming(late)).toEqual({ onTime: false, minutes: 15 });
     expect(deliveredTiming(picked)).toBeNull();
   });
+
+  it("does not calculate delivery timing from malformed timestamps", () => {
+    const delivered = baseOrder({ status: "delivered", deliveredAt: NOW + 10_000 });
+    expect(deliveredTiming({ ...delivered, deliveredAt: Number.NaN })).toBeNull();
+    expect(deliveredTiming({ ...delivered, deliveredAt: Number.POSITIVE_INFINITY })).toBeNull();
+    expect(deliveredTiming({ ...delivered, etaDeadline: Number.NaN })).toBeNull();
+    expect(deliveredTiming({ ...delivered, etaDeadline: Number.POSITIVE_INFINITY })).toBeNull();
+  });
 });
 
 describe("failed delivery + retry / admin cancel", () => {
