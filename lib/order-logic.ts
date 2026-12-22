@@ -2,7 +2,7 @@ import type {
   Cart, MenuItem, Order, OrderStatus, PaymentMethod, Shop, Ward,
 } from "./types";
 import {
-  addToCart, clearCart, etaMinutes, isShopOpenNow, uid,
+  addToCart, clearCart, etaMinutes, isShopOpenNow, parseTimeToMinutes, uid,
   unitPriceWithOption,
 } from "./logic";
 
@@ -77,9 +77,21 @@ export function createOrder(args: {
     || !Number.isSafeInteger(ward.deliveryFee) || ward.deliveryFee < 0) {
     return { ok: false, reason: "invalid-ward" };
   }
+  const hasOpenTime = shop.openTime !== undefined;
+  const hasCloseTime = shop.closeTime !== undefined;
   if (!shop.id?.trim() || !shop.name?.trim()
+    || typeof shop.isOpen !== "boolean"
     || !Number.isSafeInteger(shop.prepMinutes) || shop.prepMinutes < 0
-    || (shop.minOrder !== undefined && (!Number.isSafeInteger(shop.minOrder) || shop.minOrder < 0))) {
+    || (shop.minOrder !== undefined && (!Number.isSafeInteger(shop.minOrder) || shop.minOrder < 0))
+    || hasOpenTime !== hasCloseTime
+    || (hasOpenTime && (typeof shop.openTime !== "string" || typeof shop.closeTime !== "string"
+      || parseTimeToMinutes(shop.openTime) === null || parseTimeToMinutes(shop.closeTime) === null
+      || shop.openTime === shop.closeTime))
+    || (shop.closedDays !== undefined && (!Array.isArray(shop.closedDays)
+      || !shop.closedDays.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)))) {
+    return { ok: false, reason: "invalid-shop" };
+  }
+  if (!Number.isFinite(now) || !Number.isFinite(new Date(now).getTime())) {
     return { ok: false, reason: "invalid-shop" };
   }
   if (!input.customerName.trim()) return { ok: false, reason: "missing-name" };
