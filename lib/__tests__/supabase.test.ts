@@ -13,11 +13,11 @@ describe("config detection", () => {
   it("empty config = demo mode", () => {
     expect(isSupabaseConfigured({ url: "", anonKey: "" })).toBe(false);
   });
-  it("valid url + key = connected", () => {
+  it("valid legacy Supabase credentials never activate the retired backend", () => {
     expect(isSupabaseConfigured({
       url: "https://abcdefgh.supabase.co",
       anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.anon-key-value",
-    })).toBe(true);
+    })).toBe(false);
   });
   it("rejects non-supabase url and short key", () => {
     expect(isSupabaseConfigured({ url: "https://example.com", anonKey: "x".repeat(30) })).toBe(false);
