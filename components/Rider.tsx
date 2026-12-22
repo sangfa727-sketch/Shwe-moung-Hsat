@@ -733,12 +733,15 @@ function RiderEarnings({ state, rider, now, showToast, onOpen }: {
   const statCard = (title: string, s: typeof today, testId: string) => (
     <section className="card-premium rounded-[18px] p-4" data-testid={testId}>
       <h3 className="text-[16px] font-extrabold">{title}</h3>
+      {!s.isComplete && <div role="alert" data-testid={`${testId}-incomplete`} className="mt-3 rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">
+        စာရင်းမပြည့်စုံပါ။ ငွေကြေးပမာဏများကို ဖျောက်ထားသည်။ {s.issues.slice(0, 3).join(" · ")}
+      </div>}
       <div className="mt-3 grid grid-cols-2 gap-2 text-center">
         {[
-          ["ပို့ပြီး", `${s.deliveries} ခု`],
-          ["အချိန်မှန်", s.onTimePercent === null ? "—" : `${s.onTimePercent}%`],
-          ["COD အပ်ရန်", formatMMK(s.codCollected)],
-          ["ပို့ဆောင်ခ စုစု", formatMMK(s.deliveryFees)],
+          ["ပို့ပြီး", s.isComplete ? `${s.deliveries} ခု` : "—"],
+          ["အချိန်မှန်", !s.isComplete || s.onTimePercent === null ? "—" : `${s.onTimePercent}%`],
+          ["COD အပ်ရန်", s.isComplete ? formatMMK(s.codCollected) : "—"],
+          ["ပို့ဆောင်ခ စုစု", s.isComplete ? formatMMK(s.deliveryFees) : "—"],
         ].map(([label, value]) => (
           <div key={label} className="rounded-[12px] bg-white/65 px-2 py-3 ring-1 ring-primary/15">
             <p className="text-[16px] font-extrabold leading-normal">{value}</p>
@@ -752,16 +755,16 @@ function RiderEarnings({ state, rider, now, showToast, onOpen }: {
   return (
     <div className="space-y-3">
       {statCard("ဒီနေ့", today, "rider-earnings-today")}
-      <p className={`rounded-[16px] px-4 py-3 font-bold ring-1 ${handedIn ? "bg-success-soft text-success ring-success/30" : "bg-primary-soft text-teal ring-primary/30"}`} data-testid="rider-cod-handed">
-        {handedIn
-          ? "✓ ဒီနေ့ COD ငွေ Admin ကို အပ်ပြီး မှတ်ထားပါတယ်"
-          : `ဒီနေ့ COD ${formatMMK(today.codCollected)} Admin ကို အပ်ရန် ကျန်ပါတယ်`}
-      </p>
+      {today.isComplete ? <p className={`rounded-[16px] px-4 py-3 font-bold ring-1 ${handedIn ? "bg-success-soft text-success ring-success/30" : "bg-primary-soft text-teal ring-primary/30"}`} data-testid="rider-cod-handed">
+        {handedIn ? "✓ ဒီနေ့ COD ငွေ Admin ကို အပ်ပြီး မှတ်ထားပါတယ်" : `ဒီနေ့ COD ${formatMMK(today.codCollected)} Admin ကို အပ်ရန် ကျန်ပါတယ်`}
+      </p> : <p role="alert" data-testid="rider-cod-handed-incomplete" className="rounded-[16px] bg-danger-soft px-4 py-3 font-bold text-danger">
+        COD အပ်ငွေစာရင်း မပြည့်စုံပါ။ Admin ထံ မအပ်မီ Order များကို စစ်ဆေးပါ။
+      </p>}
       {statCard("နောက်ဆုံး ၇ ရက်", week, "rider-earnings-week")}
 
       <section className="card-premium rounded-[18px] p-4" aria-label="၇ ရက် ပို့ဆောင်ခ">
         <h3 className="font-extrabold">ရက်အလိုက် ပို့ဆောင်ခ</h3>
-        <div className="mt-3 flex items-end gap-1.5" aria-hidden>
+        {!byDay.every((d) => d.isComplete) ? <p role="alert" className="mt-3 rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">ရက်အလိုက် ငွေစာရင်း မပြည့်စုံပါ။ Chart ကို မပြထားပါ။</p> : <div className="mt-3 flex items-end gap-1.5" aria-hidden>
           {byDay.map((d) => (
             <div key={d.dayTs} className="flex flex-1 flex-col items-center gap-1">
               <span className="text-[10px] font-bold text-ink/55">{d.deliveries || ""}</span>
@@ -769,7 +772,7 @@ function RiderEarnings({ state, rider, now, showToast, onOpen }: {
               <span className="text-[10px] font-semibold text-ink/50">{new Date(d.dayTs).getDate()}</span>
             </div>
           ))}
-        </div>
+        </div>}
         <p className="mt-2 text-xs text-ink/55">ပို့ဆောင်ခ ဝေစု မသတ်မှတ်ရသေးလို့ စုစုပေါင်းကိုပဲ ပြထားပါတယ် — ကိုယ်ရမယ့်ငွေလို့ မဆိုလိုပါ။</p>
       </section>
 
@@ -927,11 +930,12 @@ export function AdminRiders({ state, setState, showToast }: {
                 }}
               />
             </div>
+            {!summary.isComplete && <p role="alert" data-testid={`admin-rider-summary-incomplete-${rider.id}`} className="mt-2 text-xs font-semibold text-danger">Order ငွေစာရင်း စစ်ဆေးရန်လိုသည်။</p>}
             <div className="mt-3 grid grid-cols-3 gap-2 text-center">
               {[
                 ["ပို့နေဆဲ", `${active.length} ခု`],
-                ["ဒီနေ့ ပို့ပြီး", `${summary.deliveries} ခု`],
-                ["COD အပ်ရန်", formatMMK(summary.codCollected)],
+                ["ဒီနေ့ ပို့ပြီး", summary.isComplete ? `${summary.deliveries} ခု` : "စာရင်းမပြည့်"],
+                ["COD အပ်ရန်", summary.isComplete ? formatMMK(summary.codCollected) : "—"],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-[12px] bg-white/60 px-2 py-2.5">
                   <p className="text-sm font-extrabold leading-normal">{value}</p>
