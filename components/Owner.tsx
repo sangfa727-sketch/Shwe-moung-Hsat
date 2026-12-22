@@ -84,7 +84,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
 
   function saveShop(next: Shop, msg: string) {
     if (pendingShopSave) {
-      showToast("ဆိုင်အချက်အလက် သိမ်းဆဲဖြစ်ပါတယ် — ခဏစောင့်ပါ");
+      showToast("ဆိုင်အချက်အလက် ပြောင်းလဲမှု လုပ်ဆောင်ဆဲဖြစ်ပါတယ် — ခဏစောင့်ပါ");
       return;
     }
     const allowedShopIds = visibleShops.map((s) => s.id);
@@ -296,7 +296,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
             }} />
         ) : (
           <ShopForm key={shop.id} state={state} initial={shop} submitLabel="ဆိုင်အချက်အလက် သိမ်းရန်"
-            onSubmit={(s) => saveShop(s, "ဆိုင်အချက်အလက် သိမ်းပြီးပါပြီ ✓")} />
+            onSubmit={(s) => saveShop(s, "ဆိုင်အချက်အလက်ကို App ထဲတွင် အပ်ဒိတ်လုပ်ပြီးပါပြီ")} />
         )
       )}
     </div>
@@ -543,7 +543,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           onClose={() => setEditingItem(null)}
           onSubmit={(item) => {
             if (pendingMenuSave) {
-              showToast("Menu သိမ်းဆဲဖြစ်ပါတယ် — ခဏစောင့်ပါ");
+              showToast("Menu ပြောင်းလဲမှု လုပ်ဆောင်ဆဲဖြစ်ပါတယ် — ခဏစောင့်ပါ");
               return;
             }
             // A new category name joins the shared Admin list in the
@@ -565,7 +565,7 @@ function OwnerMenu({ state, setState, shop, showToast }: {
             setPendingMenuSave({
               expected,
               categoryMessage: `“${item.category}” အမျိုးအစားကို shared စာရင်းနှင့် ချိတ်ဆက်ပြီးပါပြီ`,
-              successMessage: originalItem ? "Menu ပြင်ပြီးပါပြီ" : "Menu အသစ် တင်ပြီးပါပြီ",
+              successMessage: originalItem ? "Menu ကို App ထဲတွင် အပ်ဒိတ်လုပ်ပြီးပါပြီ" : "Menu အသစ်ကို App ထဲတွင် ထည့်ပြီးပါပြီ",
               token: uid("menusave"),
             });
             setState((st) => {
