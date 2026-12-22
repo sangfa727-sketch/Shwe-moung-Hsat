@@ -16,6 +16,9 @@ export function createAuthenticator({ jwks, issuer, audience }) {
         jwks,
         { issuer, audience, algorithms: ["EdDSA"] },
       );
+      // jose validates exp when present, but JWT verification does not require the claim by default.
+      // Require a bounded representation of NumericDate so a correctly signed non-expiring JWT cannot pass.
+      if (!Number.isSafeInteger(payload.exp) || payload.exp <= 0) return null;
       if (typeof payload.sub !== "string" || !UUID_PATTERN.test(payload.sub)) return null;
       return { id: payload.sub, name: typeof payload.name === "string" ? payload.name : "" };
     } catch {
