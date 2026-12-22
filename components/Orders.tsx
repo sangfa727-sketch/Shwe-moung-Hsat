@@ -948,6 +948,14 @@ export function AssignControls({ state, setState, showToast, order }: {
   if (!canAssignRider(order)) return null;
 
   function apply(update: (current: Order, currentState: AppState) => Order | null) {
+    // Preflight against the latest rendered snapshot so stale/invalid actions
+    // receive explicit feedback. The functional update below still revalidates
+    // against React's latest queued state before committing.
+    const preflight = mutateOrder(state.orders, order.id, order.shopId, (current) => update(current, state));
+    if (!preflight.ok) {
+      showToast("Order အခြေအနေ ပြောင်းလဲသွားပါပြီ — ပြန်စစ်ပြီး ထပ်လုပ်ပေးပါ");
+      return;
+    }
     setState((st) => {
       if (!st) return st;
       const result = mutateOrder(st.orders, order.id, order.shopId, (current) => update(current, st));
