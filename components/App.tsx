@@ -665,7 +665,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
-            lockedRiderId={connected && profile?.role === "rider" ? profile.riderId : null} />
+            lockedRiderId={connected && profile?.role === "rider" ? profile.riderId : null}
+            neonReadOnly={authEnabled} />
         )}
       </main>
 
