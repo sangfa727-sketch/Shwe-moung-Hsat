@@ -36,22 +36,18 @@ Read-only/live probes:
 
 These checks confirm the Function's current runtime identity guard passes and basic unauthenticated routing/CORS behavior works. They do not prove authenticated Neon Auth browser flows or business authorization.
 
-## 3. Critical API/GRANT mismatch
+## 3. Runtime table and column privileges — corrected interpretation
 
-Current direct table privileges for `smh_api_runtime` are only:
+Table-level privileges for `smh_api_runtime` show SELECT on `profiles`, `user_roles`, and `role_requests`, with no broad table-level INSERT/UPDATE/DELETE grants.
 
-- `profiles`: SELECT
-- `user_roles`: SELECT
-- `role_requests`: SELECT
+A separate inspection of `information_schema.column_privileges` found the narrowly scoped column-level INSERT/UPDATE privileges required by the current profile and role-request handlers:
+- `profiles`: INSERT on `user_id`, `display_name`, `phone`; UPDATE on `display_name`, `phone`, `updated_at`; SELECT on the columns used by the handlers.
+- `role_requests`: INSERT on `user_id`, `requested_role`, `applicant_name`, `phone`, `shop_name`, `vehicle_note`; UPDATE on `requested_role`, `applicant_name`, `phone`, `shop_name`, `vehicle_note`, `requested_at`; SELECT on the columns used by the API.
+- `user_roles`: SELECT only; no direct INSERT/UPDATE is granted to the runtime.
 
-However, current Function source attempts:
-- `PATCH /v1/me`: UPDATE `public.profiles`.
-- `GET /v1/me`: INSERT ... ON CONFLICT DO UPDATE on `public.profiles`, then execute `ensure_customer_role`.
-- `POST /v1/role-requests`: INSERT/UPDATE `profiles`, and INSERT/UPSERT `role_requests`.
+This is consistent with the current SQL statements in `PATCH /v1/me`, `GET /v1/me`, and `POST /v1/role-requests`. The earlier table-level-only comparison would have incorrectly suggested those writes were blocked; column-level grants resolve that apparent mismatch. Authenticated integration tests are still required to prove the full workflow, including conflict paths and defaulted columns.
 
-Therefore, after successful authentication, these handlers are expected to fail on missing INSERT/UPDATE privileges (and the role-request handler also lacks INSERT/UPDATE on `role_requests`). Authenticated integration tests are still needed to capture the exact error path, but the catalog/source mismatch is definitive.
-
-**Do not solve this by granting broad table privileges.** First redesign the minimum write boundary: narrow, audited database routines or narrowly scoped grants with verified identity binding, transaction boundaries, and negative tests. Any GRANT, function privilege change, or DDL requires separate explicit approval.
+**Security posture:** keep these narrow column grants; do not replace them with broad table-level write privileges. Role provisioning beyond Customer must remain unavailable to public request handlers.
 
 ## 4. Additional privilege observations
 
@@ -75,8 +71,8 @@ The last three items are blocking integrity concerns before enabling rider notes
 
 ## 6. Next work — no schema change yet
 
-1. Resolve the Function write model without broadening runtime privileges.
-2. Define transaction-local actor identity and a least-privilege database function/grant matrix.
+1. Complete authenticated API integration tests for profile bootstrap, profile update, role request create/update, and privilege-denied paths.
+2. Define transaction-local actor identity and a least-privilege database function/grant matrix for future tenant-scoped operational operations.
 3. Complete the six-role authorization and shop-membership schema design.
 4. Resolve assignment-episode history, rider-note linkage, and typed settlement targets.
 5. Prepare Development-only migration SQL plus catalog diff, backup/PITR evidence, restore rehearsal, rollback/forward recovery, and adversarial test plan.
