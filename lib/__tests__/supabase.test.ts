@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { isSupabaseConfigured } from "../supabase-config";
 import {
-  authErrorMessage, isAllowedTransition, itemFromRow, itemToRow,
-  mergeRemoteSlice, orderFromRow, orderToRow, profileFromRow, shopFromRow,
-  shopToRow, syncStateDiff, visibleTabs, wardFromRow, wardToRow,
-  type Profile,
+  authErrorMessage, mergeRemoteSlice, syncStateDiff,
 } from "../supabase";
+import {
+  isAllowedTransition, itemFromRow, itemToRow, orderFromRow, orderToRow,
+  profileFromRow, shopFromRow, shopToRow, visibleTabs, wardFromRow, wardToRow,
+  type Profile,
+} from "../supabase-domain";
 import { demoSeedState as seedState } from "../seed";
 import type { Order } from "../types";
 
