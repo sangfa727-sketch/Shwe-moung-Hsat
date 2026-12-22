@@ -13,7 +13,13 @@ export async function readJsonLimited(request, maxBytes) {
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
+        // Cancellation is best-effort: a broken stream source must not turn a
+        // bounded 413 response into an unhandled rejection.
+        try {
+          await reader.cancel();
+        } catch {
+          // Preserve the deterministic request-size response.
+        }
         return { error: "Request too large", status: 413 };
       }
       chunks.push(value);
@@ -28,7 +34,9 @@ export async function readJsonLimited(request, maxBytes) {
     offset += chunk.byteLength;
   }
   try {
-    return { value: JSON.parse(new TextDecoder().decode(bytes)) };
+    // JSON exchanged over HTTP must be valid UTF-8; do not silently replace
+    // malformed byte sequences before parsing.
+    return { value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
   } catch {
     return { error: "Invalid JSON", status: 400 };
   }
