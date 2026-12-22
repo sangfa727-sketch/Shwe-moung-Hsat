@@ -19,7 +19,9 @@ No DDL, DML, grants, RLS, Auth changes, deployment, snapshot creation, Productio
 - No user-defined triggers were found on `public` tables.
 - RLS enabled: 0/18 tables. FORCE RLS: 0/18. Policies: 0.
 - Exact row counts: 16 business/auth tables empty; `app_settings` has its singleton row; `schema_migrations` has 2 rows. No customer, shop, rider, order, role-request, or settlement data was present in these Development application tables at inspection time.
-- No explicit Neon snapshots were returned by the snapshot listing, and no snapshot schedule was configured. This does **not** establish whether provider-level PITR or platform backups exist; that remains unverified.
+- Project point-in-time history retention is configured for 21,600 seconds (6 hours). This provides a short PITR window, not a long-term backup policy.
+- No explicit Neon snapshots were returned by the snapshot listing, and no snapshot schedule was configured. A restore rehearsal has not been performed.
+- Both Development and Production `main` branch records report `protected = false`. This is a governance risk; no branch protection setting was changed.
 
 ## 2. Runtime identity and API probe
 
