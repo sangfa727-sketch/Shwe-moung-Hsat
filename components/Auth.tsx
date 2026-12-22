@@ -239,7 +239,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
           </>
         )}
         <Field label="Email">
-          <input data-testid="auth-email" value={email} disabled={authView !== "login" || (mode === "signup" && accountCreated)} onChange={(e) => setEmail(e.target.value)}
+          <input data-testid="auth-email" value={email} disabled={authView === "reset-password" || (mode === "signup" && accountCreated)} onChange={(e) => setEmail(e.target.value)}
             className={inputCls} placeholder="name@example.com" type="email" autoComplete="email" />
         </Field>
         {authView === "login" && <Field label="Password">
