@@ -1,0 +1,89 @@
+# Signed Transaction Context — PostgreSQL Verifier Contract
+
+**Status:** Source/design contract only. This document is not executable SQL and does not authorize database changes.
+**Target:** Neon Development only, after separate approval.
+**Related:** `RLS_CONTEXT_INTEGRITY_DESIGN.md`, `RLS_IMPLEMENTATION_BLUEPRINT.md`.
+
+## 1. Canonical envelope
+
+The only accepted wire format is:
+
+`v1.<key-id>.<payload-base64url>.<mac-base64url>`
+
+- Exactly four dot-separated segments; no whitespace, padding, alternate encodings, or trailing data.
+- `key-id`: 1–32 ASCII characters matching `[A-Za-z0-9_-]`; it is authenticated because it is part of the MAC input.
+- Payload: canonical, unpadded base64url of UTF-8 bytes containing exactly one JSON array:
+  `[1,"<subject-uuid>",<issued-at>,<expires-at>,"<audience>","<nonce-uuid>"]`
+- MAC: canonical, unpadded base64url of exactly 32 bytes.
+- MAC algorithm: HMAC-SHA-256.
+- Exact MAC input bytes (UTF-8): `v1.<key-id>.<payload-base64url>`.
+- Maximum envelope length: 2,048 ASCII characters.
+
+The JSON array has exactly six elements and fixed types/order. No objects, duplicate keys, extra fields, nulls, or alternate numeric forms are accepted. The verifier must validate the decoded UTF-8 and canonical payload representation, not merely parse permissive JSON.
+
+## 2. Canonical field rules
+
+- Version element must be integer `1`.
+- Subject and nonce must be canonical lowercase UUID strings. The UUID parser must reject non-canonical spellings and normalize nothing.
+- `issued-at` and `expires-at` must be non-negative integral Unix seconds within PostgreSQL's safely representable integer range; reject decimals, exponent notation, strings, and overflow.
+- Audience must match `[A-Za-z0-9._:-]{1,160}`. This intentionally excludes JSON-escaping characters so the canonical JSON byte sequence can be reconstructed unambiguously. The Function signer must enforce the same restriction before verifier integration.
+- Lifetime must satisfy `1 <= expires-at - issued-at <= 60` seconds.
+- Reject future-issued tokens beyond a documented clock-skew allowance (initial proposal: 5 seconds); reject expired tokens using the database clock on every verification.
+- Audience must exactly equal the one configured for this database/function environment. Development and Production audiences must differ.
+
+## 3. Verification algorithm and fail-closed behavior
+
+The future verifier accepts one envelope and returns either one verified subject UUID (plus only explicitly approved minimal metadata) or NULL/denial. It must:
+
+1. Reject NULL, empty, non-ASCII, oversized, malformed, or non-canonical envelope input before expensive work.
+2. Split into exactly four segments and validate version/key-id/base64url alphabets and lengths.
+3. Decode payload and MAC with strict canonical base64url round-trip checks.
+4. Parse the payload with strict type/cardinality checks, then reconstruct the exact canonical JSON bytes and require byte-for-byte equality with the decoded payload.
+5. Resolve the key ID only from the protected key store; unknown IDs fail closed.
+6. Compute `pgcrypto.hmac(convert_to('v1.' || key_id || '.' || payload_segment, 'UTF8'), key_bytes, 'sha256')` and compare against the decoded MAC.
+7. Validate subject, nonce, audience, issue/expiry timestamps, and maximum lifetime. Do not trust claims until every check succeeds.
+8. Return no detailed error distinction to the runtime caller. Malformed, unknown-key, bad-MAC, wrong-audience, expired, and verifier-internal failures all deny.
+
+No fallback to `app.user_id`, raw JWT claims, request parameters, or unverified GUC values is permitted.
+
+## 4. Key custody and SQL privilege model
+
+- Use a dedicated schema not writable by the runtime role.
+- Store only the active and one explicitly approved previous key during a bounded rotation overlap.
+- Key bytes must be high entropy (at least 256 bits); never store a base64url text key where an accidental SELECT could expose it.
+- Key-store owner and verifier owner must be dedicated NOLOGIN roles, separate from `smh_api_runtime` and migration/admin roles.
+- Runtime role receives EXECUTE only on the narrow verifier entry point. It receives no schema/table access to the key store and no EXECUTE on key-returning, generic HMAC, or diagnostic helpers.
+- Verifier is SECURITY DEFINER only if required for protected key lookup; fix `search_path` to `pg_catalog` (and schema-qualify all non-catalog references), revoke PUBLIC EXECUTE, and grant only the exact runtime role.
+- Audit ownership, function ACLs, default privileges, extension namespace/ACLs, and indirect call paths together. A SECURITY DEFINER wrapper alone is not sufficient.
+- Never expose a general-purpose HMAC oracle or raw key bytes. The verifier accepts only the fixed envelope contract.
+
+## 5. Cryptographic comparison limitation
+
+PostgreSQL/pgcrypto provides HMAC generation, but ordinary SQL `bytea = bytea` comparison does not provide a documented constant-time guarantee. Do not claim constant-time verification if using that comparison. Before implementation, explicitly accept and document this residual timing risk or select a vetted constant-time verification primitive that can be installed and audited without exposing key material. Do not write custom cryptography in SQL.
+
+Regardless of comparison strategy: keep the endpoint authenticated, rate-limited, non-public at the database layer, return generic denial behavior, and never expose timing-sensitive detailed diagnostics.
+
+## 6. Rotation, replay, and transaction semantics
+
+- Signer emits only the active key ID.
+- Verifier accepts only active plus one previous key ID during a fixed, short overlap; previous key is removed after all Functions are confirmed on the active key.
+- Nonce is correlation metadata only. This contract does not prevent replay. One-time replay prevention requires a separate protected nonce-consumption table and atomic consume operation, with explicit write/contention analysis and approval.
+- Verify on every policy/helper use; never cache a verified subject in a session-level setting.
+- The envelope is placed in a transaction-local GUC using `set_config(..., true)`; all protected SQL must run on that same transaction client.
+- Missing/invalid context denies protected reads and writes. Pool reuse A→B must not retain prior identity.
+
+## 7. Required test gates before Development application
+
+- Valid known-answer HMAC vector agrees between Node signer and PostgreSQL verifier.
+- Mutated version, key ID, payload, subject, audience, timestamps, nonce, and MAC all deny.
+- Non-canonical base64url, malformed UTF-8/JSON, extra array elements, wrong JSON types, oversized envelope, and numeric overflow deny.
+- Expired, future-issued, too-long lifetime, wrong environment audience, unknown key ID, and missing context deny.
+- Runtime role cannot read/modify key storage, replace verifier, call helper internals, or perform DDL/role changes.
+- Raw `app.user_id` and caller-selected UUID cannot grant identity.
+- Active/previous rotation overlap and previous-key retirement behave exactly as specified.
+- Two-user real Auth integration and same-physical-connection A→B reuse tests pass.
+- Verifier errors fail closed without leaking key IDs, key bytes, signatures, or detailed cryptographic failure reasons.
+
+## 8. Explicit non-actions and approval gate
+
+No verifier SQL, secret table, key provisioning, extension change, grant, RLS policy, Function environment variable, migration application, deployment, or Production operation is authorized by this design. Prepare and review source artifacts first. Obtain explicit approval for the exact Development DDL, secret provisioning, grants, and runtime configuration before applying any of them.
