@@ -1,4 +1,4 @@
-import type { MenuItem, Order, OrderStatus, Rider, Shop, Ward } from "./types";
+import type { AppSettings, AppState, MenuItem, Order, OrderStatus, Rider, Shop, Ward } from "./types";
 
 /** Backend-neutral role presentation, status-transition, and database row mapping helpers. */
 
@@ -219,5 +219,34 @@ export function profileFromRow(r: Row): Profile {
     name: String(r.name ?? ""), phone: String(r.phone ?? ""),
     shopId: typeof r.shop_id === "string" && r.shop_id ? r.shop_id : null,
     riderId: typeof r.rider_id === "string" && r.rider_id ? r.rider_id : null,
+  };
+}
+
+
+/** Remote snapshot shape shared by adapters and application state. */
+export interface RemoteSlice {
+  cityName: string;
+  wards: Ward[];
+  shops: Shop[];
+  items: MenuItem[];
+  orders: Order[];
+  riders: Rider[];
+  settings: AppSettings;
+}
+
+/** Merge a remote snapshot without discarding the local cart or a valid ward selection. */
+export function mergeRemoteSlice(state: AppState, slice: RemoteSlice): AppState {
+  return {
+    ...state,
+    cityName: slice.cityName,
+    wards: slice.wards.length ? slice.wards : state.wards,
+    shops: slice.shops,
+    items: slice.items,
+    orders: slice.orders,
+    riders: slice.riders,
+    settings: slice.settings,
+    selectedWardId: slice.wards.some((w) => w.id === state.selectedWardId)
+      ? state.selectedWardId
+      : slice.wards[0]?.id ?? state.selectedWardId,
   };
 }
