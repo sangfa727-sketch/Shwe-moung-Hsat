@@ -26,6 +26,7 @@ import { Owner } from "./Owner";
 import { AuthScreen, RoleRequestScreen } from "./Auth";
 import { canContinueRoleRequest } from "@/lib/role-request-flow";
 import { isNeonOperationalWorkflowReadOnly } from "@/lib/neon-operational-capabilities";
+import { assertNeonProfileSessionIdentity } from "@/lib/neon-session-identity";
 import { hasAppContextRole } from "@/lib/app-shells";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, submitRoleRequest, type NeonAppProfile } from "@/lib/neon-auth";
@@ -750,7 +751,7 @@ function NeonSessionBridge({ onProfile, retryKey }: {
       return () => { alive = false; };
     }
     void loadNeonProfile().then((remote) => {
-      if (remote.id !== session.user.id) throw new Error("Session/Profile identity mismatch");
+      assertNeonProfileSessionIdentity(remote.id, session.user.id);
       if (alive) onProfile(remote, undefined, true, session.user.id);
     }).catch(() => {
       if (alive) onProfile(null, "Neon Profile ကို ပြန်ဖတ်မရပါ — အင်တာနက်နှင့် API ကို စစ်ပါ", true, session.user.id);
