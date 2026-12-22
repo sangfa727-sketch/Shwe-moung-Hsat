@@ -1,10 +1,10 @@
 # Development Database Read-only Audit
 
-**Date:** 2026-12-22  
-**Scope:** Neon Development branch only; catalog and read-only endpoint inspection.  
-**Project:** `steep-hill-42532956`  
-**Branch:** `development` (`br-cool-grass-bid0kcxw`)  
-**Database:** `shwe_mong_hsat`  
+**Date:** 2026-12-22
+**Scope:** Neon Development branch only; catalog and read-only endpoint inspection.
+**Project:** `steep-hill-42532956`
+**Branch:** `development` (`br-cool-grass-bid0kcxw`)
+**Database:** `shwe_mong_hsat`
 **Repository revision inspected:** `eb19fc03084f3673efb76570d7cd6b0c1bcc772e`
 
 No DDL, DML, grants, RLS, Auth changes, deployment, snapshot creation, Production query, or merge was performed for this audit.
