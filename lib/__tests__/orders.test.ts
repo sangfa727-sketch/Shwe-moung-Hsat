@@ -3,7 +3,7 @@ import { addToCart, clearCart } from "../logic";
 import { applyOrderActionToOrders } from "../order-action-logic";
 import {
   applyAutoCancel, canTransition, createOrder, filterOrders, isOverdue,
-  isValidMyanmarPhone, normalizePhone, reorderToCart, mutateOrder, replaceOrder, transitionOrder,
+  isValidMyanmarPhone, normalizePhone, reorderToCart, mutateOrder, replaceOrder, transitionOrder, findUniqueOrder,
 } from "../order-logic";
 import { demoSeedState as seedState } from "../seed";
 
@@ -284,6 +284,18 @@ describe("filterOrders", () => {
   });
 });
 
+
+describe("unique order identity lookup", () => {
+  it("returns only one exact order/shop match and fails closed on collisions", () => {
+    const first = makeOrder();
+    if (!first.ok) throw new Error("order");
+    const sameIdOtherShop = { ...first.order, shopId: "other-shop" };
+    expect(findUniqueOrder([first.order, sameIdOtherShop], first.order.id, first.order.shopId)).toEqual(first.order);
+    expect(findUniqueOrder([first.order, { ...first.order }], first.order.id, first.order.shopId)).toBeUndefined();
+    expect(findUniqueOrder([first.order], first.order.id, "missing-shop")).toBeUndefined();
+    expect(findUniqueOrder([first.order], "", first.order.shopId)).toBeUndefined();
+  });
+});
 
 describe("tenant-scoped order replacement", () => {
   it("replaces only the matching shop order when IDs collide across shops", () => {
