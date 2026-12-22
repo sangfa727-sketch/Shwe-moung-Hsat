@@ -42,6 +42,36 @@ describe("readJsonLimited", () => {
     });
   });
 
+  it("returns 413 even when an oversized stream cannot be cancelled cleanly", async () => {
+    const request = new Request("https://example.test", {
+      method: "POST",
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"payload":"too long"}'));
+        },
+        cancel() {
+          throw new Error("stream cancellation failed");
+        },
+      }),
+      duplex: "half",
+    });
+    await expect(readJsonLimited(request, 8)).resolves.toEqual({
+      error: "Request too large",
+      status: 413,
+    });
+  });
+
+  it("rejects malformed UTF-8 instead of silently replacing invalid bytes", async () => {
+    const request = new Request("https://example.test", {
+      method: "POST",
+      body: new Uint8Array([0x7b, 0x22, 0x78, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]),
+    });
+    await expect(readJsonLimited(request, 64)).resolves.toEqual({
+      error: "Invalid JSON",
+      status: 400,
+    });
+  });
+
   it("returns a controlled error for malformed JSON", async () => {
     const request = new Request("https://example.test", {
       method: "POST",
