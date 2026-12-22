@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabaseConfig } from "./supabase-config";
 import type {
-  AppSettings, AppState, MenuItem, Order, OrderStatus, Rider, Shop, Ward,
+  AppSettings, AppState, MenuItem, Order, Rider, Shop, Ward,
 } from "./types";
 
 /**
@@ -39,7 +39,7 @@ export function getSupabase(): SupabaseClient | null {
   return client;
 }
 
-/* ------------------------- role gating ------------------------- */
+type Row = Record<string, unknown>;
 
 /* ------------------------- remote fetch ------------------------- */
 
