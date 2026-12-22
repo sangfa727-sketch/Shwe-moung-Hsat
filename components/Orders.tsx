@@ -746,13 +746,13 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
     }
   }
 
-  function orderCard(order: Order) {
+  function orderCard(order: Order, index: number) {
     const overdue = isOverdue(order, now);
     const left = acceptSecondsLeft(order, now);
     return (
-      <article key={order.id} data-testid={`order-${order.id}`}
+      <article key={`${shop.id}:${order.id}:${index}`} data-testid={`order-${order.id}-${index}`}
         className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-danger/60" : ""}`}>
-        <button type="button" data-testid={`owner-order-open-${order.id}`}
+        <button type="button" data-testid={`owner-order-open-${order.id}-${index}`}
           onClick={() => setDetailId(order.id)}
           className="block w-full p-3 text-left active:bg-primary-soft/40" aria-label={`${order.code} အသေးစိတ် ကြည့်ရန်`}>
           <div className="flex items-start justify-between gap-3">
@@ -816,7 +816,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
               {OWNER_GROUP_LABELS[group]}
               <span className="rounded-full bg-teal px-2 py-0.5 text-[11px] font-extrabold text-primary-pale">{orders.length}</span>
             </h3>
-            {visible.map(orderCard)}
+            {visible.map((order, index) => orderCard(order, index))}
             {group === "done" && orders.length > 5 && (
               <button type="button" data-testid="owner-done-more" onClick={() => setShowAllDone(!showAllDone)}
                 className="min-h-[44px] w-full rounded-full bg-white/85 text-sm font-extrabold text-teal shadow-sm ring-1 ring-primary/30 active:scale-[0.98]">
