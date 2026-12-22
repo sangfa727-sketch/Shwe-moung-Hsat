@@ -245,6 +245,10 @@ describe("auto-cancel and overdue", () => {
     expect(isOverdue(ready, NOW + 90 * 60_000)).toBe(true);
     const delivered = { ...ready, status: "delivered" as const, deliveredAt: NOW + 90 * 60_000 };
     expect(isOverdue(delivered, NOW + 120 * 60_000)).toBe(false);
+    for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, -1, Number.MAX_SAFE_INTEGER + 1, 8_640_000_000_000_001]) {
+      expect(isOverdue(r.order, invalid)).toBe(false);
+    }
+    expect(isOverdue({ ...r.order, etaDeadline: Number.NaN }, NOW + 60 * 60_000)).toBe(false);
   });
 });
 
