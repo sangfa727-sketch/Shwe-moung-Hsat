@@ -204,3 +204,21 @@ If the actual Managed Better Auth token does not satisfy the extension's JTI con
 ### Upstream test-suite compatibility note
 
 A read-only review of upstream `tests/pg_session_jwt.rs` confirms that its JTI fixtures are integer sequences (`1`, `2`, `3`) and that the negative test rejects a lower JTI after a higher one. The test harness deliberately runs tests single-threaded to avoid concurrent update failures. This reinforces that a normal Better Auth random-string `jti` is not accepted by the inspected implementation as-is. It also means backend/thread affinity and pool reuse must be tested explicitly; the extension's JTI state is backend-local, not a durable global replay ledger. These upstream tests do not establish issuer/audience enforcement, JWKS rotation behavior, or safe startup-key custody for this application's driver.
+
+
+### Managed Better Auth token contract clarification (source-only, 2026-12-22)
+
+A follow-up review of the current Neon Managed Better Auth documentation identified an important token-type distinction that must be preserved in this investigation:
+
+1. The application uses the Managed Better Auth session JWT obtained through the Managed SDK token flow / `set-auth-jwt` response header. Neon documents these signed-in-user JWTs as EdDSA-signed and approximately 15 minutes in lifetime. The token must contain a `sub` for Neon RLS identity mapping.
+2. Better Auth's OAuth Provider access-token issuance is a separate flow. Its upstream source currently emits a random string `jti` for OAuth access tokens. That source does **not** prove the `jti` type or other exact claims in this project's Managed session JWT.
+3. The API currently pins the expected issuer and audience to `new URL(NEON_AUTH_BASE_URL).origin`. Better Auth's JWT plugin documentation describes the Auth server base URL as the default issuer and audience. This is consistent with the source configuration, but the actual Managed token payload has not yet been captured in a safe non-production test.
+4. Public documentation reviewed so far establishes EdDSA, short lifetime, and `sub`; it does not provide a complete guaranteed claim contract for this project's exact Managed token, including `jti`, `nbf`, `typ`, or all optional claims. These remain empirical verification items, not assumptions.
+5. The `pg_session_jwt` compatibility question therefore remains **unresolved**. Its inspected implementation requires a monotonically increasing integer `jti` per backend/thread. Do not infer incompatibility from the OAuth Provider's random-string `jti`; equally, do not infer compatibility without examining the actual Managed session JWT claim types and connection-pool behavior.
+6. Keep token types distinct during verification. A valid signature, issuer, audience, and `sub` alone may not distinguish a session JWT from an OAuth access token in Better Auth configurations that support both. This project currently uses the Managed session JWT for its Function API; any future token-type restriction must match the actual Managed contract and must not be invented.
+
+### Next evidence gate
+
+Use a controlled, non-production test account only after the user authorizes the E2E test. Obtain the JWT in process memory, decode only the header and claim **names/types** needed for the compatibility matrix, and never print, persist, upload, or log the token or sensitive claim values. Record only sanitized outcomes: algorithm, presence/type of `jti`, presence and expected-match result for `iss`/`aud`, `sub` format, and time-claim types. Then test the pinned extension against that exact issuer contract on a disposable Development child branch only after separate approval.
+
+This clarification supersedes any inference that the OAuth Provider's random-string JTI proves the Managed session JWT has the same JTI format. No token was obtained, no Auth setting was changed, and no database, extension, Function, grant, RLS, deployment, or Production change was performed.
