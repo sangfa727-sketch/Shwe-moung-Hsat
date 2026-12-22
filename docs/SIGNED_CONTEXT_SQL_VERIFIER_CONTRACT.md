@@ -86,8 +86,7 @@ Regardless of comparison strategy: keep the endpoint authenticated, rate-limited
 
 ## 8. Explicit non-actions and approval gate
 
-No verifier SQL, secret table, key provisioning, extension change, grant, RLS policy, Function environment variable, migration application, deployment, or Production operation is authorized by this design. Prepare and review source artifacts first. Obtain explicit approval for the exact Development DDL, secret provisioning, grants, and runtime configuration before applying any of them.
-
+No verifier SQL, secret table, key provisioning, extension change, grant, RLS policy, backfill, Function environment variable, migration application, deployment, or Production operation is authorized by this design. Prepare and review source artifacts first. Obtain explicit approval for the exact Development DDL, secret provisioning, grants, and runtime configuration before applying any of them.
 
 ## 5.1 Evaluated alternative — Neon `pg_session_jwt` (2026-12-22)
 
@@ -111,3 +110,17 @@ Project-specific gate:
 5. Confirm extension version/provenance and Neon-supported setup before any enablement or configuration change.
 
 **Decision:** Until every gate above is demonstrated, do not adopt `pg_session_jwt` for RLS identity, do not enable Neon Data API to obtain it, and do not relax the HMAC constant-time requirement. The existing signed-context envelope remains design-only and must not be treated as database-authenticated identity. No extension, Data API, Auth, DDL, grant, Function, or Production change was made by this assessment.
+
+## 5.2 Additional blocker — Neon Functions pooled connection compatibility (2026-12-23)
+
+A source inspection of this repository's `backend/neon-function/index.mjs` confirms that the Function creates its `pg.Pool` with `process.env.DATABASE_URL`. The Neon Functions runtime contract identifies `DATABASE_URL` as the pooled connection string and `DATABASE_URL_UNPOOLED` as the direct connection string.
+
+The official `pg_session_jwt` extension guide states that JWK validation requires the JWK to be supplied at connection startup, and specifically says to use the direct (unpooled) connection string because the pooled connection string rejects the `pg_session_jwt.jwk` startup parameter. Therefore, the current Function pool configuration is **not compatible with the documented JWK setup as-is**.
+
+This is an additional independent gate beyond the unresolved `jti` claim shape. Any future direct-connection design must test per-isolate connection counts, pool sizing, concurrent Function isolates, reconnect behavior, and transaction-local identity isolation before adoption. Do not silently switch the production Function from pooled to direct connections, and do not assume setting the JWK as a later SQL/GUC command is equivalent to the required startup configuration.
+
+Sources:
+- Neon `pg_session_jwt` guide: https://neon.com/docs/extensions/pg_session_jwt
+- Neon Functions connection variables and pool guidance: https://neon.com/docs/ai/skills/neon-functions/SKILL.md
+
+No Function connection setting, deployment, extension, Data API, database schema, grant, RLS, Auth, or Production change was made by this assessment.
