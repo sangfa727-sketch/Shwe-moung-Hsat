@@ -1,4 +1,4 @@
-import type { AppSettings, AppState, MenuItem, Order, OrderStatus, Rider, Shop, Ward } from "./types";
+import type { MenuItem, Order, OrderStatus, Rider, Shop, Ward } from "./types";
 
 /** Backend-neutral role presentation, status-transition, and database row mapping helpers. */
 
