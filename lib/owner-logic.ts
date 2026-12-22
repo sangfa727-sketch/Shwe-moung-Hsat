@@ -169,7 +169,20 @@ export const PREP_EXTRA_CHOICES = [0, 5, 10, 15] as const;
 export function acceptWithPrep(
   order: Order, extraMinutes: number, now = Date.now(),
 ): { ok: true; order: Order } | { ok: false; order: Order } {
-  const extra = Math.max(0, Math.min(60, Math.round(extraMinutes) || 0));
+  if (!Number.isFinite(extraMinutes)
+    || !Number.isSafeInteger(order.etaMinutes) || order.etaMinutes < 0
+    || !Number.isSafeInteger(order.etaDeadline) || order.etaDeadline < 0
+    || !Number.isFinite(new Date(order.etaDeadline).getTime())) {
+    return { ok: false, order };
+  }
+  const extra = Math.max(0, Math.min(60, Math.round(extraMinutes)));
+  const nextEtaMinutes = order.etaMinutes + extra;
+  const nextEtaDeadline = order.etaDeadline + extra * 60_000;
+  if (!Number.isSafeInteger(nextEtaMinutes)
+    || !Number.isSafeInteger(nextEtaDeadline)
+    || !Number.isFinite(new Date(nextEtaDeadline).getTime())) {
+    return { ok: false, order };
+  }
   const r = transitionOrder(order, "accept", now,
     extra > 0 ? `ပြင်ဆင်ချိန် +${extra} မိနစ်` : undefined);
   if (!r.ok) return { ok: false, order };
@@ -178,8 +191,8 @@ export function acceptWithPrep(
     order: {
       ...r.order,
       prepExtraMinutes: extra || undefined,
-      etaMinutes: order.etaMinutes + extra,
-      etaDeadline: order.etaDeadline + extra * 60_000,
+      etaMinutes: nextEtaMinutes,
+      etaDeadline: nextEtaDeadline,
     },
   };
 }
