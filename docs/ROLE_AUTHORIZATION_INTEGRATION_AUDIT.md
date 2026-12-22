@@ -115,3 +115,32 @@ The six-role / four-shell policy exists as a standalone frontend contract, but i
 - The API now reads the caller's persisted roles inside the same transaction before changing profile data or inserting/upserting a request. Only the exact role set `[customer]` is accepted; empty, elevated, and multi-role sets receive HTTP 403. The denial path performs no profile/request write.
 - Eligibility logic is isolated in `backend/neon-function/role-request-utils.mjs`; unit tests cover Customer-only acceptance and empty, elevated, multi-role, null, undefined, and malformed inputs.
 - This closes the identified API policy gap for the current role model. It does not implement Admin approval/provisioning, role lifecycle locking, or general backend authorization for operational endpoints. Full API integration tests and exact-head CI remain required.
+
+
+## Current PR #14 HEAD follow-up — 2026-12-23
+
+This section supersedes earlier findings in this document where they describe the previous Customer-only role-request gate or the earlier single-role frontend routing implementation. The older findings are retained as audit history, not as the current source state.
+
+### Multi-role role-request eligibility
+
+- Frontend `canContinueRoleRequest()` now evaluates the full persisted role array, requires the Customer baseline, rejects a target role already assigned, and permits an additional unrelated elevated role when the request intent/state matches.
+- Backend `getRoleRequestEligibility()` independently reads persisted `user_roles` inside the transaction. It requires Customer, rejects an already-assigned target role, rejects both same-role and different-role pending requests, and does not silently replace pending intent.
+- `POST /v1/role-requests` serializes submissions per user with a transaction-scoped advisory lock before checking eligibility and inserting the request.
+- This is still request submission only. It does not implement Admin review, role grants, Shop/Rider provisioning, or business authorization.
+
+### Neon operational workflow fail-closed UI
+
+- Neon Auth mode now passes an explicit read-only guard to the Shop Owner and Rider views.
+- Shop Owner local-only shop application/menu/order/settlement controls are not rendered in Neon mode because the operational Neon APIs and tenant-scoped persistence are not implemented.
+- Rider local demo selection, delivery-state mutations, and settlement controls are not rendered in Neon mode because Rider identity linking, order assignment, delivery APIs, and settlement authorization are not implemented.
+- These guards do not change the unconnected Demo experience. They are UX safety controls only; future API authorization and RLS remain mandatory.
+- Server-render regression tests assert that the Shop and Rider local-only actions are absent when the Neon read-only guards are enabled.
+
+### Remaining authorization blockers (unchanged)
+
+- Admin review/approval/rejection APIs and transactional role provisioning remain absent.
+- Shop application persistence, shop approval, active owner membership, Shop Staff invitation/acceptance, per-shop permissions, audit events, and revocation remain unimplemented.
+- Rider provisioning must atomically link the authenticated user to a canonical rider record and grant the approved Rider role; this workflow remains unimplemented.
+- Admin and Super Admin provisioning boundaries remain unimplemented; neither role may be publicly requested.
+- Operational tables remain outside the restricted runtime role's grants and Development RLS is not enabled. Do not expose operational endpoints or expand runtime grants before the separately approved schema/RLS design is implemented.
+- Neon Auth mode continues to use device-local operational state only for non-authoritative preview data. No Shop/Rider business workflow should be treated as server-persisted or production-ready.
