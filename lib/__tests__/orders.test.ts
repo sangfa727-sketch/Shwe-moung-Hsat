@@ -90,6 +90,15 @@ describe("createOrder", () => {
     expect(makeOrder({ shop: { ...shop, minOrder: -1 } })).toMatchObject({ ok: false, reason: "invalid-shop" });
   });
 
+  it("rejects corrupted persisted cart entries without throwing", () => {
+    expect(makeOrder({ cart: { ...cart, lines: [null as never] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+    expect(makeOrder({ cart: { ...cart, lines: [{ ...cart.lines[0], note: 42 as never }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+    expect(makeOrder({ items: [{ ...item, options: {} as never }] }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+  });
+
   it("rejects malformed checkout fields and unsupported payment methods", () => {
     const base = { customerName: "မောင်မောင်", phone: "09123456789", address: "လမ်းမ", landmark: "", note: "", paymentMethod: "cod" as const };
     expect(makeOrder({ input: { ...base, paymentMethod: "cash" as never } }))
