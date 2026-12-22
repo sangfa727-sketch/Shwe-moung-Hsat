@@ -32,7 +32,7 @@ Introduce a `shop_memberships` table with, at minimum:
 - `shop_id` UUID foreign key to `shops(id)`
 - `user_id` UUID foreign key to `profiles(user_id)`
 - `membership_role` constrained to `owner` or `staff`
-- `status` constrained to `invited`, `active`, or `revoked`
+- `status` constrained to `invited`, `active`, `suspended`, or `revoked`
 - `invited_by` UUID, `activated_at`, `revoked_at`, `created_at`, `updated_at`
 
 Add a unique constraint preventing duplicate current memberships for the same shop/user. Add indexes beginning with `shop_id` and `user_id` for tenant and user lookups.
@@ -43,13 +43,15 @@ The current `shops.owner_user_id` field is already used as the shop's owner iden
 
 Use a controlled permission catalogue rather than arbitrary client-supplied permission strings. Suggested initial permissions:
 
-- `shop.profile.read`, `shop.profile.update`
-- `menu.read`, `menu.create`, `menu.update`, `menu.archive`
-- `orders.read`, `orders.accept`, `orders.prepare`, `orders.mark_ready`
-- `staff.read`, `staff.invite`, `staff.permissions.update`, `staff.revoke`
-- `reports.read`
+The canonical action catalogue is defined in `SHOP_MEMBERSHIP_PERMISSION_MODEL.md` and must match `SHOP_MEMBERSHIP_SCHEMA_PROPOSAL.md` exactly:
 
-Owners receive the owner policy set for their own shop. Staff receive only explicit grants for their own active membership. Deny by default. Staff cannot grant owner/admin/super-admin privileges, modify shop ownership, or grant permissions they do not themselves hold. Revocation must take effect on the next request; avoid long-lived authorization caches.
+- Shop profile/settings: `shop.profile.read`, `shop.profile.update`, `shop.hours.update`, `shop.status.update`.
+- Menu: `menu.read`, `menu.create`, `menu.update`, `menu.archive`.
+- Orders: `orders.read`, `orders.accept`, `orders.reject`, `orders.prepare`, `orders.mark_ready`.
+- Staff administration: `staff.read`, `staff.invite`, `staff.permissions.manage`, `staff.suspend`, `staff.revoke`.
+- Reports: `reports.read`.
+
+`staff.permissions.manage` is the sole canonical grant-management key; `staff.permissions.update` is deprecated and must not be accepted as an alias. Owners receive a fixed server-side policy for their own active shop membership; owner capabilities are not editable staff grants. Staff receive zero permissions by default and only explicit grants for their own active membership. Deny by default. Staff cannot grant owner/admin/super-admin privileges, modify shop ownership, manage their own grants, or delegate permissions to other staff. Settlement, payout, refunds/payment capture, platform billing, tax configuration, platform settings, and unrestricted customer PII export are excluded from staff grants. Revocation must take effect on the next request; avoid long-lived authorization caches.
 
 Permission storage may be normalized as `shop_membership_permissions(membership_id, permission_key, granted_by, created_at)`, with a foreign key to the membership and a constrained permission key. Do not store authorization truth solely in browser state or JWT custom metadata.
 
