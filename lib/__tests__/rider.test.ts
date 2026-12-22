@@ -105,6 +105,13 @@ describe("pickup / deliver / COD", () => {
     expect(short.order.codNote).toBe("အကြွေ မရှိလို့");
     expect(deliverOrder(picked, { codCollected: -1, codNote: "x" }, NOW))
       .toMatchObject({ ok: false, reason: "cod-invalid" });
+    expect(deliverOrder(picked, { codCollected: 9500.5, codNote: "အကြွေ" }, NOW))
+      .toMatchObject({ ok: false, reason: "cod-invalid" });
+    expect(deliverOrder(picked, { codCollected: Number.MAX_SAFE_INTEGER + 1, codNote: "x" }, NOW))
+      .toMatchObject({ ok: false, reason: "cod-invalid" });
+    expect(deliverOrder(picked, {}, NOW).ok).toBe(true);
+    expect(deliverOrder({ ...picked, total: Number.NaN }, {}, NOW))
+      .toMatchObject({ ok: false, reason: "cod-invalid" });
   });
 
   it("KBZPay/Wave collect 0 cash; amountToCollect reflects that", () => {
