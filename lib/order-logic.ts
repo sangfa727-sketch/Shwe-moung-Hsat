@@ -94,9 +94,21 @@ export function createOrder(args: {
   let itemCount = 0;
   let subtotal = 0;
   for (const line of cart.lines) {
-    const item = items.find((i) => i.id === line.itemId);
+    if (!line || typeof line !== "object" || typeof line.itemId !== "string"
+      || !line.itemId || (line.note !== undefined && typeof line.note !== "string")
+      || (line.option !== undefined && typeof line.option !== "string")) {
+      return { ok: false, reason: "invalid-cart" };
+    }
+    const item = items.find((candidate) => candidate && typeof candidate === "object"
+      && candidate.id === line.itemId && candidate.shopId === shop.id);
     if (!item || !item.isAvailable) return { ok: false, reason: "sold-out" };
-    if (item.shopId !== shop.id || !Number.isSafeInteger(line.qty) || line.qty < 1
+    if (typeof item.name !== "string" || !item.name.trim()
+      || !Number.isSafeInteger(item.price) || item.price < 0
+      || (item.options !== undefined && (!Array.isArray(item.options)
+        || !item.options.every((option) => typeof option === "string")))) {
+      return { ok: false, reason: "invalid-cart" };
+    }
+    if (!Number.isSafeInteger(line.qty) || line.qty < 1
       || (line.option !== undefined && !(item.options ?? []).includes(line.option))) {
       return { ok: false, reason: "invalid-cart" };
     }
