@@ -4,7 +4,7 @@ import type { AppState, Order, OrderStatus, PaymentMethod, Shop, Ward } from "@/
 import { cartTotals, formatMMK, unitPriceWithOption } from "@/lib/logic";
 import {
   PAYMENT_LABELS, STATUS_LABELS, createOrder, filterOrders, isActiveOrder,
-  isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, mutateOrder, type OrderAction,
+  isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, mutateOrder, findUniqueOrder, type OrderAction,
 } from "@/lib/order-logic";
 import {
   adminCancelFailed, assignRider, canAssignRider, deliveredTiming, isRiderOnline, unassignRider,
@@ -517,10 +517,10 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
   onBrowse: () => void;
 }) {
   const now = useNow(15000);
-  const [cancelId, setCancelId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{ id: string; shopId: string } | null>(null);
   const [showAllDone, setShowAllDone] = useState(false);
   const groups = useMemo(() => groupCustomerOrders(state.orders), [state.orders]);
-  const cancelOrder = state.orders.find((o) => o.id === cancelId);
+  const cancelOrder = cancelTarget ? findUniqueOrder(state.orders, cancelTarget.id, cancelTarget.shopId) : undefined;
   const total = groups.active.length + groups.done.length + groups.ended.length;
 
   async function copySummary(order: Order) {
@@ -539,7 +539,7 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
         )}
         <div className="flex flex-wrap gap-2">
           {order.status === "pending" && (
-            <button type="button" data-testid={`order-cancel-${order.id}`} onClick={() => setCancelId(order.id)}
+            <button type="button" data-testid={`order-cancel-${order.id}`} onClick={() => setCancelTarget({ id: order.id, shopId: order.shopId })}
               className="min-h-[48px] flex-1 rounded-full bg-danger-soft px-4 font-bold text-danger ring-1 ring-danger/25 active:scale-[0.98]">
               Order ပယ်ရန်
             </button>
@@ -618,13 +618,18 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
       )}
       {section("ပယ်ပြီး / ငြင်းပြီး", groups.ended)}
 
+      {cancelTarget && !cancelOrder && (
+        <p role="alert" data-testid="order-cancel-ambiguous" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+          Order အမှတ်အသားကို တစ်ခုတည်းအဖြစ် မသတ်မှတ်နိုင်ပါ။ လုံခြုံရေးအတွက် ပယ်ဖျက်မှုကို ရပ်ထားပါတယ်။
+        </p>
+      )}
       {cancelOrder && (
         <ConfirmDialog
           title="Order ပယ်မလား?"
           body={`${cancelOrder.code} ကို ပယ်လိုက်ပါမယ်။ ဆိုင်လက်ခံပြီးရင် ပယ်လို့မရတော့ပါ။`}
           confirmLabel="ပယ်မယ်"
-          onCancel={() => setCancelId(null)}
-          onConfirm={() => { setCancelId(null); onCancel(cancelOrder); }}
+          onCancel={() => setCancelTarget(null)}
+          onConfirm={() => { setCancelTarget(null); onCancel(cancelOrder); }}
         />
       )}
     </div>
