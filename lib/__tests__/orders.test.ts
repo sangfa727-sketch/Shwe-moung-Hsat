@@ -218,6 +218,23 @@ describe("auto-cancel and overdue", () => {
     expect(applyAutoCancel([accepted], NOW + 60 * 60_000).timedOut).toHaveLength(0);
   });
 
+  it("fails closed on invalid timestamps, malformed deadlines and ambiguous identities", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    const original = [r.order];
+    for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, -1, Number.MAX_SAFE_INTEGER + 1, 8_640_000_000_000_001]) {
+      const result = applyAutoCancel(original, invalid);
+      expect(result.orders).toBe(original);
+      expect(result.timedOut).toEqual([]);
+    }
+    const duplicate = { ...r.order, code: "SMH-DUP" };
+    expect(applyAutoCancel([r.order, duplicate], NOW + 60 * 60_000).timedOut).toEqual([]);
+    const badDeadline = { ...r.order, acceptDeadline: Number.NaN };
+    expect(applyAutoCancel([badDeadline], NOW + 60 * 60_000).timedOut).toEqual([]);
+    const badHistory = { ...r.order, history: null as never };
+    expect(applyAutoCancel([badHistory], NOW + 60 * 60_000).timedOut).toEqual([]);
+  });
+
   it("overdue while active (incl. ready/assigned/on-the-way) and past ETA", () => {
     const r = makeOrder();
     if (!r.ok) throw new Error("order");
