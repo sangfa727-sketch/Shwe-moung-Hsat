@@ -167,12 +167,19 @@ export function RiderView({ state, setState, showToast, lockedRiderId, neonReadO
           {online ? "Offline လုပ်ရန် (order အသစ် မယူတော့ပါ)" : "Online လုပ်ရန် (order လက်ခံမယ်)"}
         </button>
 
+        {!stats.isComplete && (
+          <p role="alert" data-testid="rider-header-summary-incomplete"
+            className="mt-3 rounded-xl bg-danger/20 px-3 py-2 text-xs font-semibold leading-relaxed text-white">
+            ဒီနေ့ စာရင်းမပြည့်စုံပါ။ ငွေကြေးနှင့် ပို့ဆောင်မှု အချက်အလက်များကို စစ်ဆေးနေစဉ် ဖျောက်ထားသည်။
+            {stats.issues.slice(0, 2).join(" · ")}
+          </p>
+        )}
         <div className="mt-3 grid grid-cols-4 gap-2 text-center">
           {[
-            ["ဒီနေ့ ပို့ပြီး", `${stats.deliveries} ခု`],
-            ["COD အပ်ရန်", formatMMK(stats.codCollected)],
-            ["ပို့ဆောင်ခ", formatMMK(stats.deliveryFees)],
-            ["အချိန်မှန်", stats.onTimePercent === null ? "—" : `${stats.onTimePercent}%`],
+            ["ဒီနေ့ ပို့ပြီး", stats.isComplete ? `${stats.deliveries} ခု` : "—"],
+            ["COD အပ်ရန်", stats.isComplete ? formatMMK(stats.codCollected) : "—"],
+            ["ပို့ဆောင်ခ", stats.isComplete ? formatMMK(stats.deliveryFees) : "—"],
+            ["အချိန်မှန်", !stats.isComplete || stats.onTimePercent === null ? "—" : `${stats.onTimePercent}%`],
           ].map(([label, value]) => (
             <div key={label} className="rounded-[12px] bg-white/10 px-1.5 py-3">
               <p className="text-[15px] font-extrabold leading-normal text-primary-pale">{value}</p>
