@@ -113,3 +113,22 @@ A fresh read-only catalog inspection was performed against project `steep-hill-4
 ### Interpretation
 
 The current live Development catalog is consistent with the intended narrow runtime boundary for the existing API endpoints. This does not establish that the grants are reproducible from a clean branch, that RLS is configured, or that the Function is currently deployed with this identity. The read-only check did not execute negative SQL probes as the runtime role and did not change any grants or role membership. Repeat the catalog capture immediately before any approved provisioning/deployment and derive the version-controlled artifact from that fresh capture.
+
+## 8. Development deployment gate source audit (2026-12-22)
+
+Reviewed `.github/workflows/deploy-neon-development.yml` and the current Function entrypoint at commit `4694ec8525a6e10ce95272483dfa1e7eab18233d`. This was a source-only review; no workflow was dispatched and no deployment occurred.
+
+- The deployment workflow listens for completed CI runs associated with the `main` branch and has a second condition requiring the originating event to be a successful `push`. PR CI runs do not satisfy that event condition.
+- It checks out `workflow_run.head_sha`, rather than the mutable branch name, so the deployed source is pinned to the commit that triggered the successful main-branch CI run.
+- The deployment step requires `NEON_API_KEY` and targets only the recorded Development project/branch and Function slug. No Production branch identifier appears in this workflow.
+- Post-deploy smoke checks require database-connected health, unauthenticated `/v1/me` = 401, malformed JWT = 401, and disallowed-origin preflight = 403.
+- The Function source checks `current_user` against `smh_api_runtime` before application routes, and fails closed with 503 if the check fails. This guard is present in the PR source, but the currently deployed Function has not been verified to contain it.
+
+### Operational implications and remaining checks
+
+- A successful merge/push to `main` can automatically trigger a Development deployment after CI passes; merge approval therefore also needs to explicitly include permission for this automatic Development deployment.
+- The workflow has no separate manual approval/environment-protection gate in its source. Do not merge or push to `main` until the user explicitly approves both actions.
+- The current smoke suite does not prove authenticated Neon JWT success, profile bootstrap, role-request behavior, correct runtime identity in the deployed Function, or multi-role/browser E2E. These require a safe test account and a separately approved Development release.
+- Before any approved release, confirm the current main SHA, CI run SHA, deployed Function revision, runtime DB identity, and smoke-test output all match. A successful workflow run alone is not evidence of full application readiness.
+
+No workflow, Function, database, branch, grant, RLS policy, or deployment setting was changed by this review.
