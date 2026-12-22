@@ -25,6 +25,7 @@ import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen, RoleRequestScreen } from "./Auth";
 import { canContinueRoleRequest } from "@/lib/role-request-flow";
+import { isNeonOperationalWorkflowReadOnly } from "@/lib/neon-operational-capabilities";
 import { hasAppContextRole } from "@/lib/app-shells";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, submitRoleRequest, type NeonAppProfile } from "@/lib/neon-auth";
@@ -643,7 +644,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
             ownShopId={connected && profile?.role === "shop_owner" ? profile.shopId : undefined}
             ownerId={connected && profile?.role === "shop_owner" ? profile.id : undefined}
             ownerName={connected && profile?.role === "shop_owner" ? profile.name : undefined}
-            neonReadOnly={authEnabled} />
+            neonReadOnly={authEnabled && isNeonOperationalWorkflowReadOnly("shopManagement")} />
         )}
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
@@ -666,7 +667,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
             lockedRiderId={connected && profile?.role === "rider" ? profile.riderId : null}
-            neonReadOnly={authEnabled} />
+            neonReadOnly={authEnabled && isNeonOperationalWorkflowReadOnly("riderDelivery")} />
         )}
       </main>
 
