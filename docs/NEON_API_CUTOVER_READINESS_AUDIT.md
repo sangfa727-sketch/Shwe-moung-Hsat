@@ -73,3 +73,26 @@ These are source-level findings. They do not establish successful real-browser O
 - No deployment or merge.
 - Do not expose operational tables or endpoints until matching authorization, RLS, and integration tests pass.
 - Do not introduce new app shells, roles, payment gateways, notification systems, or other scope beyond the already agreed product.
+
+## 6. Migration source review (2026-12-22)
+
+The committed SQL files were reviewed directly on `feat/neon-backend-foundation`:
+
+- `0001_core_schema.sql` depends on the Neon Managed Auth relation `neon_auth."user"` before it can create `public.profiles`. A fresh application database is not independently initialized by this file; Neon Auth must already exist on the target branch.
+- `public.user_roles.role` is constrained to exactly `customer`, `shop_owner`, `rider`, and `admin`. Shop Staff and Super Admin cannot be persisted through this table. Do not widen this CHECK constraint in isolation.
+- `shops.owner_user_id` is a required direct owner reference today. The proposed per-shop membership model must preserve and reconcile this existing ownership field during any future additive migration; do not infer or backfill memberships from client/local state.
+- `riders.user_id` is nullable and UNIQUE. Rider approval must create/link exactly one canonical rider row transactionally; the current schema constraint alone does not enforce that every active Rider role has a linked rider row.
+- `0002_role_registration_requests.sql` allows only `shop_owner` and `rider` requests and enforces one pending request per user. It does not implement reviewer authorization, approval provisioning, or role activation.
+- Both migration files create application objects and record versions, but neither provisions `smh_api_runtime`, the narrow `ensure_customer_role(uuid)` helper, or the corresponding least-privilege grants. The separate runbook correctly treats these as a privileged infrastructure prerequisite.
+- No migration runner, clean-branch integration test, or automated rollback/forward-compatibility test was established by this source review. CI Green therefore proves the existing bundle/type/unit/frontend build checks, not clean Neon database initialization.
+
+### Required safe migration design (not yet applied)
+
+1. Treat Neon Managed Auth bootstrap as an explicit prerequisite and verify `neon_auth."user"` exists before application migrations run.
+2. Separate privileged runtime-role/helper provisioning from ordinary application schema migrations. Derive the exact artifact from a fresh read-only Development catalog capture; never reconstruct grants from memory or copy credentials.
+3. Add a disposable-branch test path that applies the committed migrations in order, then the separately reviewed provisioning artifact, then verifies the Function connects as the restricted runtime identity.
+4. Verify positive and negative grants as the actual runtime role: profile/request operations allowed only at intended columns; direct `user_roles` writes and all operational-table access denied.
+5. Add schema/version drift detection and a tested recovery plan before describing initialization as reproducible.
+6. Keep the four-role persisted schema and current API behavior unchanged until the complete six-role authorization + shop-membership design, migration/backfill, API guards, and RLS policies are reviewed together.
+
+This is a source-level migration audit only. No migration, provisioning script, DDL, grant, RLS policy, branch, database, Function deployment, or Production setting was changed.
