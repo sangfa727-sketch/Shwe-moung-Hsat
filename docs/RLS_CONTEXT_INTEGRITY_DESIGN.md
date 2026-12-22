@@ -172,3 +172,30 @@ Observed facts:
 Before proposing verifier SQL, perform a deeper read-only review of Neon-supported extensions/server capabilities and obtain an explicit threat-model decision on any residual timing exposure. If no vetted in-database primitive is available, the architecture must be redesigned so the database authorization boundary does not depend on a timing-sensitive MAC comparison; do not silently accept that risk.
 
 This feasibility check is read-only evidence only. No verifier, key store, secret, grant, RLS policy, Function configuration, migration, deployment, or Production change was made.
+
+
+## 13. Native Neon `pg_session_jwt` alternative — source review (2026-12-22)
+
+A promising alternative to the custom HMAC envelope was found during the read-only Development catalog review: Neon publishes `pg_session_jwt`, an extension that validates JWT signatures in PostgreSQL using a configured Ed25519 JWK. The Development branch reports `pg_session_jwt` default version `0.5.0` as available, but `installed_version` is NULL. **The extension has not been installed or configured.**
+
+Source review of upstream `neondatabase/pg_session_jwt` main (Cargo package version 0.5.0) found:
+
+1. Signature validation uses Rust `ed25519_dalek::VerifyingKey::verify_strict`, rather than SQL `bytea` equality. This is a materially better cryptographic verification candidate than the proposed pgcrypto HMAC comparison, subject to independent review of the pinned release and its dependency/build provenance.
+2. The JWK GUC is registered with PostgreSQL `GucContext::Backend`; it is intended to be supplied at connection startup, not changed through ordinary SQL `SET`. The JWT GUC is `Userset`, and the extension validates the supplied JWT against the configured public key.
+3. The fallback `request.jwt.claims` mode is explicitly unsafe for an untrusted SQL client because it is a regular user-settable GUC. It must never be used as the authorization source for this Function/runtime architecture.
+4. The inspected source requires `jti` to be a signed 64-bit integer and strictly greater than the previous JTI held in backend-local state. This is a significant compatibility gate: current Better Auth OAuth token source emits a random string JTI, but the exact token format issued by this project's Managed Better Auth configuration has not been captured or verified. Do not assume compatibility.
+5. The inspected validation path checks the Ed25519 signature and time claims (`nbf`/`exp`), and applies the integer/monotonic JTI rule. It does not visibly enforce the exact expected `iss` or `aud`; policies or a trusted wrapper must enforce exact issuer and audience checks independently before identity is trusted.
+6. The JWK is cached per backend process/thread. Key rotation therefore needs a tested connection-pool lifecycle and overlap plan; updating a remote JWKS alone will not refresh an already initialized backend's cached key.
+7. Upstream labels the extension actively developed and its API subject to change. Pin the exact release/source commit and audit tests, dependencies, configuration semantics, failure behavior, and Neon PG17 build before any adoption.
+
+### Decision and next feasibility gate
+
+Treat `pg_session_jwt` as the leading candidate for a controlled prototype, **not as approved for production authorization**. Before any extension installation or database change, complete a source-only compatibility report and test plan covering:
+
+- A real, non-production Neon Managed Better Auth access token's claim shape, with secrets/token bytes excluded from logs and artifacts; verify `jti` type, `iss`, `aud`, `exp`, `nbf`, `sub`, and signing algorithm.
+- Exact pinned extension source/version and whether its monotonic integer JTI rule is compatible with the real token issuer and pooled connection reuse.
+- Whether Neon Function's actual PostgreSQL driver can set the Backend-context JWK at connection startup safely and consistently, without allowing untrusted clients to choose the trust key.
+- Exact issuer/audience enforcement, token-type separation, expiry behavior, key rotation, connection reuse, invalid-token fail-closed behavior, and two-user tenant-isolation adversarial tests.
+- Least-privilege execution grants for extension functions and protection against falling back to user-settable claims.
+
+If the actual Managed Better Auth token does not satisfy the extension's JTI contract, do not patch around it by trusting unsigned claims or weakening validation. Evaluate an upstream-supported compatibility change or a separate vetted verifier architecture. No extension installation, GUC configuration, DDL, grants, RLS, Function configuration, deployment, or Production change is authorized or performed by this design note.
