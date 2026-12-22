@@ -153,6 +153,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     });
   };
   const [view, setView] = useState<View>("home");
+  const pendingOrderActionLockRef = useRef(false);
   const [pendingOrderAction, setPendingOrderAction] = useState<{
     orderId: string; shopId: string; action: OrderAction; reason?: string; prepExtraMinutes?: number;
     phase: "queued" | "committing"; baselineHistoryLength?: number; expectedHistoryStatus?: string;
@@ -411,6 +412,13 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
 
   function handleOrderAction(order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) {
+    // This component currently processes one action at a time; guard synchronously
+    // so rapid clicks cannot overwrite the single pending-action slot.
+    if (pendingOrderActionLockRef.current) {
+      showToast("ယခင် Order လုပ်ဆောင်ချက်ကို စစ်ဆေးနေပါတယ် — ခဏစောင့်ပေးပါ");
+      return;
+    }
+    pendingOrderActionLockRef.current = true;
     // The order object supplies identity only. Apply transitions to latest state.
     setPendingOrderAction({ orderId: order.id, shopId: order.shopId, action, reason, prepExtraMinutes, phase: "queued" });
   }
@@ -447,6 +455,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
       showToast(current
         ? "Order အခြေအနေ သို့မဟုတ် လက်ခံချိန် ပြောင်းလဲသွားပါပြီ — လုပ်ဆောင်ချက် မပြုလုပ်နိုင်ပါ"
         : "Order ကို နောက်ဆုံးစာရင်းထဲမှာ မတွေ့တော့ပါ — ပြန်လည်စစ်ဆေးပါ");
+      pendingOrderActionLockRef.current = false;
       setPendingOrderAction(null);
       return;
     }
@@ -459,6 +468,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
       : request.action === "ready" ? "အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ"
       : "Order " + code + " ကို ပယ်ပြီးပါပြီ",
     );
+    pendingOrderActionLockRef.current = false;
     setPendingOrderAction(null);
   }, [pendingOrderAction, state]);
 
