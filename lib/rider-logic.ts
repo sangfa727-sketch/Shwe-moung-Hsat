@@ -289,8 +289,13 @@ export function amountToCollect(order: Order): number {
 
 /** Delivered on time vs the promised ETA, honestly. */
 export function deliveredTiming(order: Order): { onTime: boolean; minutes: number } | null {
-  if (order.status !== "delivered" || order.deliveredAt === undefined) return null;
-  const diffMin = Math.round((order.deliveredAt - order.etaDeadline) / 60_000);
+  if (order.status !== "delivered"
+    || !Number.isFinite(order.deliveredAt)
+    || !Number.isFinite(order.etaDeadline)
+    || !Number.isFinite(new Date(order.deliveredAt as number).getTime())
+    || !Number.isFinite(new Date(order.etaDeadline).getTime())) return null;
+  const diffMin = Math.round(((order.deliveredAt as number) - order.etaDeadline) / 60_000);
+  if (!Number.isFinite(diffMin)) return null;
   return { onTime: diffMin <= 0, minutes: Math.abs(diffMin) };
 }
 
