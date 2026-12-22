@@ -30,7 +30,14 @@ jobs:
       - name: Build static export for GitHub Pages
         env:
           GITHUB_PAGES: "true"
-        run: npm run build
+          # Keep Pages build configuration aligned with the CI production-build check.
+          NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
+          NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
+        run: |
+          set -euo pipefail
+          test -n "$NEXT_PUBLIC_NEON_AUTH_URL"
+          test -n "$NEXT_PUBLIC_NEON_API_URL"
+          npm run build
       - name: Set up Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
