@@ -91,11 +91,12 @@ describe("createOrder", () => {
   });
 
   it("rejects corrupted persisted cart entries without throwing", () => {
+    const cart = cartWithChicken();
     expect(makeOrder({ cart: { ...cart, lines: [null as never] } }))
       .toMatchObject({ ok: false, reason: "invalid-cart" });
     expect(makeOrder({ cart: { ...cart, lines: [{ ...cart.lines[0], note: 42 as never }] } }))
       .toMatchObject({ ok: false, reason: "invalid-cart" });
-    expect(makeOrder({ items: [{ ...item, options: {} as never }] }))
+    expect(makeOrder({ items: [{ ...chicken, options: {} as never }, pork] }))
       .toMatchObject({ ok: false, reason: "invalid-cart" });
   });
 
