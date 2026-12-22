@@ -45,6 +45,20 @@ function createLocalRateLimiter() {
   };
 }
 
+function isSecureRedisEndpoint(endpoint) {
+  try {
+    const parsed = new URL(endpoint);
+    return parsed.protocol === "https:"
+      && Boolean(parsed.hostname)
+      && !parsed.username
+      && !parsed.password
+      && !parsed.search
+      && !parsed.hash;
+  } catch {
+    return false;
+  }
+}
+
 export function createRateLimiter({
   url = process.env.UPSTASH_REDIS_REST_URL,
   token = process.env.UPSTASH_REDIS_REST_TOKEN,
@@ -54,7 +68,9 @@ export function createRateLimiter({
 } = {}) {
   const endpoint = typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
   const secret = typeof token === "string" ? token.trim() : "";
-  const configured = Boolean(endpoint && secret);
+  // Never transmit the Redis bearer token over plaintext HTTP or to a URL
+  // containing embedded credentials/query parameters.
+  const configured = Boolean(endpoint && secret && isSecureRedisEndpoint(endpoint));
   const localLimiter = createLocalRateLimiter();
 
   return async function limit({ userId, scope, maxRequests, windowMs }) {
