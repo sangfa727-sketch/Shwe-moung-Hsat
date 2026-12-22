@@ -274,9 +274,17 @@ export interface RiderSettlement {
   codToHandIn: number;
 }
 
+export interface SettlementIssue {
+  orderId: string;
+  reason: string;
+}
+
 export interface Settlement {
   dayTs: number;
   commissionPercent: number | null;
+  /** False means figures are withheld because at least one source record is unsafe. */
+  isComplete: boolean;
+  issues: SettlementIssue[];
   shops: ShopSettlement[];
   riders: RiderSettlement[];
   totals: {
@@ -301,28 +309,113 @@ export function settlementForDay(
   dayTs: number,
   commissionPercent: number | null,
 ): Settlement {
-  const done = orders.filter(
-    (o) => o.status === "delivered" && o.deliveredAt !== undefined && sameLocalDay(o.deliveredAt, dayTs),
-  );
-  const rate =
-    commissionPercent !== null && Number.isFinite(commissionPercent) && commissionPercent >= 0
-      ? commissionPercent
-      : null;
+  const issues: SettlementIssue[] = [];
+  const invalid = (orderId: string, reason: string) => issues.push({ orderId, reason });
+  const validDay = Number.isFinite(dayTs) && Number.isFinite(new Date(dayTs).getTime());
+  if (!validDay) invalid("", "Settlement ရက်စွဲ မမှန်ပါ");
+  const rateValid = commissionPercent === null ||
+    (Number.isFinite(commissionPercent) && commissionPercent >= 0 && commissionPercent <= 100);
+  if (!rateValid) invalid("", "Commission rate သည် 0–100% အတွင်း မရှိပါ");
 
+  const sourceOrders: Order[] = [];
+  if (!Array.isArray(orders)) invalid("", "Order စာရင်းပုံစံ မမှန်ပါ");
+  else {
+    for (const raw of orders as unknown[]) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        invalid("(unknown order)", "Order မှတ်တမ်းပုံစံ မမှန်ပါ");
+        continue;
+      }
+      sourceOrders.push(raw as Order);
+    }
+  }
+  const delivered = sourceOrders.filter((o) => o.status === "delivered");
+  const done: Order[] = [];
+  const seenOrderIds = new Set<string>();
+  for (const o of delivered) {
+    if (!Number.isFinite(o.deliveredAt) || !Number.isFinite(new Date(o.deliveredAt as number).getTime())) {
+      invalid(typeof o.id === "string" ? o.id : "", "ပို့ပြီးရက်စွဲ မရှိပါ သို့မဟုတ် မမှန်ပါ");
+      continue;
+    }
+    if (validDay && sameLocalDay(o.deliveredAt as number, dayTs)) done.push(o);
+  }
+
+  const safeMoney = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+  for (const o of done) {
+    const id = typeof o.id === "string" && o.id.trim() ? o.id : "(unknown order)";
+    if (id !== "(unknown order)" && seenOrderIds.has(id)) invalid(id, "Delivered Order ID ထပ်နေပါသည်");
+    if (id !== "(unknown order)") seenOrderIds.add(id);
+    if (typeof o.shopId !== "string" || !o.shopId.trim()) invalid(id, "Shop ID မရှိပါ");
+    if (typeof o.shopName !== "string" || !o.shopName.trim()) invalid(id, "Shop အမည် မရှိပါ");
+    if (!safeMoney(o.subtotal)) invalid(id, "အစားအစာတန်ဖိုးသည် safe whole-kyat amount မဟုတ်ပါ");
+    if (!safeMoney(o.deliveryFee)) invalid(id, "ပို့ဆောင်ခသည် safe whole-kyat amount မဟုတ်ပါ");
+    if (!safeMoney(o.total)) invalid(id, "Order total သည် safe whole-kyat amount မဟုတ်ပါ");
+    if (o.paymentMethod !== "cod" && o.paymentMethod !== "kbzpay" && o.paymentMethod !== "wave") {
+      invalid(id, "Payment method မသိရှိသော တန်ဖိုးဖြစ်နေပါသည်");
+    }
+    if (o.paymentMethod === "cod" && !safeMoney(o.codCollected)) {
+      invalid(id, "COD ကောက်ခံငွေ မရှိပါ သို့မဟုတ် safe whole-kyat amount မဟုတ်ပါ");
+    }
+    if (o.riderId !== undefined && (typeof o.riderId !== "string" || !o.riderId.trim())) {
+      invalid(id, "Rider ID သတ်မှတ်ချက် မမှန်ပါ");
+    }
+    if (o.riderName !== undefined && (typeof o.riderName !== "string" || !o.riderName.trim())) {
+      invalid(id, "Rider အမည် သတ်မှတ်ချက် မမှန်ပါ");
+    }
+  }
+
+  const empty = (): Settlement => ({
+    dayTs, commissionPercent: rateValid ? commissionPercent : null, isComplete: false, issues,
+    shops: [], riders: [],
+    totals: { ordersDelivered: 0, itemsSubtotal: 0, deliveryFees: 0, codCollected: 0,
+      kbzpayAmount: 0, waveAmount: 0, commission: null },
+  });
+  if (issues.length) return empty();
+
+  const addSafe = (a: number, b: number): number | null => {
+    const sum = a + b;
+    return Number.isSafeInteger(sum) && sum >= 0 ? sum : null;
+  };
+  const calculateCommission = (subtotal: number, rate: number): number | null => {
+    // Use integer arithmetic so a large subtotal never loses precision in subtotal * rate.
+    const [coefficient, exponentText] = String(rate).toLowerCase().split("e");
+    const [whole, fraction = ""] = coefficient.split(".");
+    const exponent = exponentText === undefined ? 0 : Number(exponentText);
+    const scale = fraction.length - exponent;
+    let numerator = BigInt(`${whole}${fraction}`);
+    let denominator = 100n;
+    if (scale > 0) denominator *= 10n ** BigInt(scale);
+    else if (scale < 0) numerator *= 10n ** BigInt(-scale);
+    const rounded = (BigInt(subtotal) * numerator + denominator / 2n) / denominator;
+    return rounded <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(rounded) : null;
+  };
   const shopMap = new Map<string, ShopSettlement>();
   const riderMap = new Map<string, RiderSettlement>();
   for (const o of done) {
-    const shop = shopMap.get(o.shopId) ?? {
+    const existingShop = shopMap.get(o.shopId);
+    if (existingShop && existingShop.shopName !== o.shopName) {
+      invalid(o.id, "Shop ID တစ်ခုတွင် Shop အမည် မတူညီသော မှတ်တမ်းများ ရှိနေပါသည်");
+      continue;
+    }
+    const shop = existingShop ?? {
       shopId: o.shopId, shopName: o.shopName, ordersDelivered: 0,
       itemsSubtotal: 0, deliveryFees: 0, codCollected: 0,
       kbzpayAmount: 0, waveAmount: 0, commission: null, subtotalAfterCommission: null,
     };
     shop.ordersDelivered += 1;
-    shop.itemsSubtotal += o.subtotal;
-    shop.deliveryFees += o.deliveryFee;
-    if (o.paymentMethod === "cod") shop.codCollected += o.codCollected ?? 0;
-    else if (o.paymentMethod === "kbzpay") shop.kbzpayAmount += o.total;
-    else shop.waveAmount += o.total;
+    const nextSubtotal = addSafe(shop.itemsSubtotal, o.subtotal);
+    const nextFees = addSafe(shop.deliveryFees, o.deliveryFee);
+    const nextCod = addSafe(shop.codCollected, o.paymentMethod === "cod" ? o.codCollected as number : 0);
+    const nextKbz = addSafe(shop.kbzpayAmount, o.paymentMethod === "kbzpay" ? o.total : 0);
+    const nextWave = addSafe(shop.waveAmount, o.paymentMethod === "wave" ? o.total : 0);
+    if ([nextSubtotal, nextFees, nextCod, nextKbz, nextWave].some((v) => v === null)) {
+      invalid(o.id, "Shop စုစုပေါင်း ငွေပမာဏ safe integer limit ကျော်နေပါသည်");
+      continue;
+    }
+    shop.itemsSubtotal = nextSubtotal as number;
+    shop.deliveryFees = nextFees as number;
+    shop.codCollected = nextCod as number;
+    shop.kbzpayAmount = nextKbz as number;
+    shop.waveAmount = nextWave as number;
     shopMap.set(o.shopId, shop);
 
     if (o.riderId) {
@@ -330,37 +423,50 @@ export function settlementForDay(
         riderId: o.riderId, riderName: o.riderName ?? o.riderId,
         deliveries: 0, deliveryFees: 0, codToHandIn: 0,
       };
+      const riderFees = addSafe(rider.deliveryFees, o.deliveryFee);
+      const riderCod = addSafe(rider.codToHandIn, o.paymentMethod === "cod" ? o.codCollected as number : 0);
+      if (riderFees === null || riderCod === null) {
+        invalid(o.id, "Rider စုစုပေါင်း ငွေပမာဏ safe integer limit ကျော်နေပါသည်");
+        continue;
+      }
       rider.deliveries += 1;
-      rider.deliveryFees += o.deliveryFee;
-      rider.codToHandIn += o.codCollected ?? 0;
+      rider.deliveryFees = riderFees;
+      rider.codToHandIn = riderCod;
       riderMap.set(o.riderId, rider);
     }
   }
+  if (issues.length) return empty();
 
   const shops = [...shopMap.values()].sort((a, b) => b.itemsSubtotal - a.itemsSubtotal);
   for (const shop of shops) {
-    if (rate !== null) {
-      shop.commission = Math.round((shop.itemsSubtotal * rate) / 100);
-      shop.subtotalAfterCommission = shop.itemsSubtotal - shop.commission;
+    if (commissionPercent !== null) {
+      const commission = calculateCommission(shop.itemsSubtotal, commissionPercent);
+      if (commission === null || commission < 0 || commission > shop.itemsSubtotal) {
+        invalid(shop.shopId, "Commission တွက်ချက်မှုသည် safe integer range ပြင်ပရောက်နေပါသည်");
+        continue;
+      }
+      shop.commission = commission;
+      shop.subtotalAfterCommission = shop.itemsSubtotal - commission;
     }
   }
   const riders = [...riderMap.values()].sort((a, b) => b.deliveries - a.deliveries);
-
-  return {
-    dayTs,
-    commissionPercent: rate,
-    shops,
-    riders,
-    totals: {
-      ordersDelivered: done.length,
-      itemsSubtotal: shops.reduce((a, s) => a + s.itemsSubtotal, 0),
-      deliveryFees: shops.reduce((a, s) => a + s.deliveryFees, 0),
-      codCollected: shops.reduce((a, s) => a + s.codCollected, 0),
-      kbzpayAmount: shops.reduce((a, s) => a + s.kbzpayAmount, 0),
-      waveAmount: shops.reduce((a, s) => a + s.waveAmount, 0),
-      commission: rate === null ? null : shops.reduce((a, s) => a + (s.commission ?? 0), 0),
-    },
-  };
+  const totalKeys = ["itemsSubtotal", "deliveryFees", "codCollected", "kbzpayAmount", "waveAmount"] as const;
+  const totals = { ordersDelivered: done.length, itemsSubtotal: 0, deliveryFees: 0, codCollected: 0,
+    kbzpayAmount: 0, waveAmount: 0, commission: commissionPercent === null ? null : 0 };
+  for (const shop of shops) {
+    for (const key of totalKeys) {
+      const sum = addSafe(totals[key], shop[key]);
+      if (sum === null) invalid(shop.shopId, "နေ့စဉ်စုစုပေါင်းသည် safe integer limit ကျော်နေပါသည်");
+      else totals[key] = sum;
+    }
+    if (commissionPercent !== null) {
+      const sum = addSafe(totals.commission as number, shop.commission ?? 0);
+      if (sum === null) invalid(shop.shopId, "Commission စုစုပေါင်းသည် safe integer limit ကျော်နေပါသည်");
+      else totals.commission = sum;
+    }
+  }
+  if (issues.length) return empty();
+  return { dayTs, commissionPercent, isComplete: true, issues: [], shops, riders, totals };
 }
 
 export function dayLabel(dayTs: number): string {
@@ -370,6 +476,9 @@ export function dayLabel(dayTs: number): string {
 
 /** Plain-text settlement for copy/share. Figures match settlementForDay. */
 export function settlementText(s: Settlement): string {
+  if (!s.isComplete) {
+    return `Big Big — ငွေရှင်းတမ်း ${dayLabel(s.dayTs)}\nစာရင်းမပြည့်စုံပါ — ငွေကြေးပမာဏများကို မတွက်/မထုတ်ပေးပါ။\n${s.issues.map((x) => `${x.orderId || "Report"}: ${x.reason}`).join("\n")}`;
+  }
   const lines: string[] = [
     `Big Big — ငွေရှင်းတမ်း ${dayLabel(s.dayTs)}`,
     s.commissionPercent === null
@@ -408,6 +517,10 @@ function csvCell(v: string | number): string {
 
 /** CSV settlement (UTF-8 BOM so Excel shows Burmese correctly). */
 export function settlementCsv(s: Settlement): string {
+  if (!s.isComplete) {
+    const rows = [["settlement_status", "incomplete"], ["order_id", "reason"], ...s.issues.map((x) => [x.orderId, x.reason])];
+    return "\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  }
   const rows: (string | number)[][] = [
     [`Big Big settlement ${dayLabel(s.dayTs)}`],
     [`commission_percent`, s.commissionPercent === null ? "not_set" : s.commissionPercent],
