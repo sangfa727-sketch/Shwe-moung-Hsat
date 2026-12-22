@@ -445,6 +445,13 @@ export interface RiderQueue {
   doneToday: Order[];
 }
 
+/** Resolve a rider detail only within that rider's assignments. Duplicate IDs fail closed. */
+export function findRiderOrder(orders: Order[], riderId: string, orderId: string): Order | undefined {
+  if (!riderId || !orderId) return undefined;
+  const matches = orders.filter((order) => order.id === orderId && order.riderId === riderId);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 /** The rider's work queue, each group sorted by promised ETA deadline. */
 export function riderQueue(orders: Order[], riderId: string, now = Date.now()): RiderQueue {
   const mine = orders.filter((o) => o.riderId === riderId);
