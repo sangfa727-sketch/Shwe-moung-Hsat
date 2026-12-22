@@ -661,7 +661,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
 
   const groups = useMemo(() => groupOwnerOrders(state.orders, shop.id), [state.orders, shop.id]);
   const pendingCount = groups.find((g) => g.group === "new")?.orders.length ?? 0;
-  const detail = state.orders.find((o) => o.id === detailId && o.shopId === shop.id);
+  const detail = detailId ? findOwnerOrder(state.orders, shop.id, detailId) : undefined;
 
   async function copySummary(order: Order) {
     const ok = await copyToClipboard(orderSummaryText(order));
