@@ -12,6 +12,7 @@ import {
 } from "@/lib/customer-logic";
 import { CustomerProfileView, FavouriteButton, toggleFavouriteInState } from "./Customer";
 import { applyOrderActionToOrders } from "@/lib/order-action-logic";
+import { findUniqueOrder } from "@/lib/order-logic";
 import { loadStateWithSnapshot, saveStateIfUnchanged, STATE_STORAGE_KEY } from "@/lib/store";
 import { seedState } from "@/lib/seed";
 import {
@@ -419,7 +420,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     const request = pendingOrderAction;
 
     if (request.phase === "queued") {
-      const current = state.orders.find((candidate) => candidate.id === request.orderId && candidate.shopId === request.shopId);
+      const current = findUniqueOrder(state.orders, request.orderId, request.shopId);
       const baselineHistoryLength = current?.history.length ?? -1;
       const expectedHistoryStatus = request.action === "accept" ? "accepted"
         : request.action === "reject" ? "rejected"
@@ -437,7 +438,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
       return;
     }
 
-    const current = state.orders.find((candidate) => candidate.id === request.orderId && candidate.shopId === request.shopId);
+    const current = findUniqueOrder(state.orders, request.orderId, request.shopId);
     const committed = Boolean(current && (request.baselineHistoryLength ?? -1) >= 0
       && current.history.slice(request.baselineHistoryLength ?? -1)
         .some((event) => event.status === request.expectedHistoryStatus));
