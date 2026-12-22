@@ -50,8 +50,9 @@ export function createRateLimiter({
   token = process.env.UPSTASH_REDIS_REST_TOKEN,
   fetchImpl = fetch,
   timeoutMs = 3000,
+  allowLocalFallback = process.env.ALLOW_LOCAL_RATE_LIMIT_FALLBACK === "true",
 } = {}) {
-  const endpoint = typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
+  const endpoint = typeof url === "string" ? url.trim().replace(/\\/+$/, "") : "";
   const secret = typeof token === "string" ? token.trim() : "";
   const configured = Boolean(endpoint && secret);
   const localLimiter = createLocalRateLimiter();
@@ -64,9 +65,13 @@ export function createRateLimiter({
       return { status: "invalid" };
     }
 
-    // Development fallback only: counters are isolate-local and are not shared
-    // across Neon Function instances. Configure a shared limiter before public launch.
-    if (!configured) return localLimiter({ userId, scope, maxRequests, windowMs });
+    // Isolate-local counters are suitable only for explicitly opted-in local development.
+    // They are not shared across Neon Function instances and must never silently protect production.
+    if (!configured) {
+      return allowLocalFallback
+        ? localLimiter({ userId, scope, maxRequests, windowMs })
+        : { status: "unavailable" };
+    }
 
     const key = `smh:rl:v1:${scope}:${userId.toLowerCase()}`;
     const controller = new AbortController();
