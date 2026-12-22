@@ -256,6 +256,15 @@ describe("acceptWithPrep", () => {
     const r = acceptWithPrep(order({}), 999);
     expect(r.ok && r.order.prepExtraMinutes).toBe(60);
   });
+  it("rejects malformed ETA, overflow and non-finite prep extensions", () => {
+    const base = order({});
+    expect(acceptWithPrep({ ...base, etaMinutes: -1 }, 5).ok).toBe(false);
+    expect(acceptWithPrep({ ...base, etaMinutes: Number.MAX_SAFE_INTEGER }, 1).ok).toBe(false);
+    expect(acceptWithPrep({ ...base, etaDeadline: Number.NaN }, 5).ok).toBe(false);
+    expect(acceptWithPrep({ ...base, etaDeadline: 8_640_000_000_000_000 }, 1).ok).toBe(false);
+    expect(acceptWithPrep(base, Number.NaN).ok).toBe(false);
+    expect(acceptWithPrep(base, Number.POSITIVE_INFINITY).ok).toBe(false);
+  });
   it("countdown formatting", () => {
     const o = order({});
     expect(acceptSecondsLeft(o, o.acceptDeadline - 83_000)).toBe(83);
