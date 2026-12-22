@@ -117,3 +117,19 @@ The current repository source and Neon provisioning runbook were reviewed before
 - Prepare a disposable Development-branch execution plan and catalog assertions.
 - Request explicit approval for the exact Development DDL, secret provisioning, grants, and runtime configuration before applying anything.
 - Only after those gates pass, implement the customer-role helper replacement and RLS policies, followed by adversarial multi-user/multi-shop tests.
+
+
+## 10. Source-only signer prototype (2026-12-22)
+
+Added `backend/neon-function/signed-context.mjs` and `backend/neon-function/signed-context.test.mjs` on the PR branch.
+
+The prototype currently:
+- Uses Node's built-in HMAC-SHA-256 implementation; no new runtime dependency.
+- Requires a base64url signing key of at least 256 bits, a constrained key ID, an explicit audience, and a lifetime no greater than 60 seconds.
+- Encodes a fixed-order versioned payload containing subject UUID, issued-at, expiry, audience, and request nonce; the exact version/key-ID/payload bytes are MACed.
+- Provides a transaction wrapper that places the envelope in `app.signed_context` using parameterized `set_config(..., true)` on the same checked-out client used by the callback.
+- Tests deterministic signature bytes, invalid configuration/subject/clock/nonce, same-client propagation, rollback on setup failure, and envelope-size rejection.
+
+**Not integrated into API routes and not authorization-ready.** No signing-key environment variables have been configured; no database verifier/key store/RLS policy exists; no route currently consumes the envelope. The custom GUC remains forgeable and must not be used as identity proof. The prototype is a source-level building block only. Before integration, the SQL verifier must be implemented and independently reviewed, key provisioning must be approved, and the complete JWT-to-transaction-to-RLS integration suite must pass.
+
+Known test boundary: the current tests validate the Function-side envelope bytes and transaction plumbing only. They do not prove PostgreSQL can parse and verify the exact envelope, key isolation, key rotation, replay handling, or RLS enforcement.
