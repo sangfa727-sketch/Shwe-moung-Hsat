@@ -164,3 +164,29 @@ A minimal safety change was committed after the Section 9 source audit:
 ### Verification boundary
 
 This change hard-disables the Supabase configuration gate; it does not migrate local business data to Neon, implement operational Neon APIs, or make shop/order/rider workflows cross-device. The legacy adapter cleanup remains pending a dedicated dependency/import/test audit. CI must pass on the exact resulting PR HEAD before this change is considered verified. No credentials, database, Function, branch, deployment, or Production configuration were changed.
+
+
+## 11. Post-hard-disable legacy adapter dependency audit (2026-12-22)
+
+Rechecked the current PR branch after Section 10 and confirmed the activation hard-disable is present. This follow-up distinguishes the disabled runtime path from the still-compiled legacy adapter.
+
+### Confirmed source references
+
+- `components/App.tsx` still imports `isSupabaseConfigured` and the legacy adapter exports `fetchProfile`, `fetchRemoteSlice`, `getSupabase`, `mergeRemoteSlice`, `syncStateDiff`, `visibleTabs`, and the `Profile` type.
+- The same component still contains the old Supabase session, fetch, realtime, and state-diff synchronization branches. These are guarded by `connected`.
+- `connected` is now gated by `isSupabaseConfigured()`; the current implementation unconditionally returns false. The legacy Supabase connected path therefore cannot be activated through this gate, including when stale credentials are supplied.
+- `lib/supabase.ts` still imports `createClient` and `SupabaseClient` from `@supabase/supabase-js`, and the root `package.json` still declares that package.
+- `lib/__tests__/supabase.test.ts` imports and tests both the pure mapping/transition helpers and the legacy adapter synchronization functions. It is not merely a configuration test.
+
+### Disposition
+
+Do not remove `@supabase/supabase-js` or delete `lib/supabase.ts` as an isolated cleanup. The adapter currently mixes pure domain transformations, role-tab presentation logic, Supabase client construction, remote reads, Storage upload, and write synchronization in one module. `App.tsx` also retains compile-time references to the old adapter API. Removing the package or file without first extracting and retesting the pure logic would break typechecking/builds or discard regression coverage.
+
+A safe future cleanup must be staged:
+1. Extract backend-neutral types, row mapping, status-transition, and other genuinely reusable pure functions into a backend-neutral module, without changing behavior.
+2. Move or retire Supabase-only client, remote fetch, Storage, and synchronization code only after all runtime and test imports are accounted for.
+3. Remove the old `App.tsx` connected-mode branches and legacy imports in a separately reviewed change, preserving Neon Auth and local demo behavior.
+4. Replace obsolete adapter tests with focused tests for retained pure logic and explicit assertions that the retired backend cannot activate.
+5. Remove the package only after a repository-wide import/typecheck/build/test audit proves no remaining dependency.
+
+This is a source-level import/dependency audit. No code behavior, package manifest, lockfile, database, Function, credentials, deployment, or Production configuration was changed. PR #14 remains Draft/Open/Unmerged; no merge is authorized by this audit.
