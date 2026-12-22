@@ -52,7 +52,7 @@ export function createRateLimiter({
   timeoutMs = 3000,
   allowLocalFallback = process.env.ALLOW_LOCAL_RATE_LIMIT_FALLBACK === "true",
 } = {}) {
-  const endpoint = typeof url === "string" ? url.trim().replace(/\\/+$/, "") : "";
+  const endpoint = typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
   const secret = typeof token === "string" ? token.trim() : "";
   const configured = Boolean(endpoint && secret);
   const localLimiter = createLocalRateLimiter();
