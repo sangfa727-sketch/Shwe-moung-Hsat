@@ -140,7 +140,7 @@ export function bulkSetAvailable(
 ): MenuItem[] {
   return items.map((i) => {
     if (i.shopId !== shopId) return i;
-    if (category && (i.category || "အခြား") !== category) return i;
+    if (category && (i.category || "အခြား").trim() !== category.trim()) return i;
     return i.isAvailable === available ? i : { ...i, isAvailable: available };
   });
 }
@@ -152,7 +152,7 @@ export function filterMenuItems(
   const q = query.trim().toLowerCase();
   return items.filter((i) => {
     if (i.shopId !== shopId) return false;
-    if (category !== "အားလုံး" && (i.category || "အခြား") !== category) return false;
+    if (category !== "အားလုံး" && (i.category || "အခြား").trim() !== category) return false;
     if (!q) return true;
     return `${i.name} ${i.description} ${i.category}`.toLowerCase().includes(q);
   });
