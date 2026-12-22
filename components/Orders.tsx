@@ -1247,8 +1247,8 @@ export function AdminOrders({ state, setState, showToast }: {
             <span className={`h-4 w-1 rounded-full ${g.group === "attention" ? "bg-danger" : "primary-grad"}`} aria-hidden />
             {g.label} ({g.orders.length})
           </h3>
-          {g.orders.map((order) => (
-            <OrderCard key={`${order.shopId}:${order.id}`} order={order} now={now} showCustomer
+          {g.orders.map((order, index) => (
+            <OrderCard key={`${order.shopId}:${order.id}:${index}`} order={order} now={now} showCustomer testIdSuffix={String(index)}
               defaultOpen={order.status === "delivery_failed" || isUnassignedReady(order)}>
               <AdminOrderActions state={state} setState={setState} showToast={showToast} order={order} />
               <AssignControls state={state} setState={setState} showToast={showToast} order={order} />
