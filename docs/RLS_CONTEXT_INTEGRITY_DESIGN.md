@@ -91,3 +91,29 @@ RLS is defense in depth, not a substitute for safe query construction, least pri
 ## 8. Approval boundary
 
 This document does not authorize creation of secret tables, verifier functions, extensions, keys, environment variables, grants, RLS policies, migrations, or runtime changes. Those require a separate implementation plan and explicit approval for Development changes. Production remains untouched.
+
+
+## 9. Implementation preflight — source review (2026-12-22)
+
+The current repository source and Neon provisioning runbook were reviewed before implementation. The following details must be treated as explicit design constraints:
+
+1. **Existing cryptographic dependency:** `db/migrations/0001_core_schema.sql` already declares `CREATE EXTENSION IF NOT EXISTS pgcrypto`. This makes PostgreSQL's HMAC primitive a plausible verifier implementation, but it does not prove that the extension is installed in every target branch or establish the extension function's schema/ACL. A clean-branch rehearsal must verify the actual extension namespace, owner, and execute privileges. Do not add another extension or mutate a live branch as part of this design review.
+2. **Canonical envelope format:** Prefer a strictly parsed, versioned, bounded binary-safe format with a fixed field order over signing arbitrary JSON. If JSON is retained, the exact UTF-8 bytes must be signed before parsing, duplicate keys must be rejected, and the verifier must not reserialize JSON and assume it is equivalent. The key identifier must be part of the authenticated bytes.
+3. **Verifier contract:** The database verifier should accept only the envelope and return a subject only on complete verification. It must validate the exact algorithm, version, key ID, audience, UUID syntax, issued-at/expiry window, maximum envelope size, and MAC. It must not expose a general-purpose "verify arbitrary payload" interface or return key material.
+4. **Secret storage boundary:** The runtime role must not be able to read or mutate the verification-key store. The verifier's owner, key-store owner, schema, function ACL, extension function ACL, and indirect execution paths must be inspected together. A SECURITY DEFINER wrapper is not sufficient if the runtime can call an exposed helper that returns the key or MAC oracle.
+5. **Transaction propagation:** Introduce one shared authenticated-transaction helper. It must verify the JWT first, sign the context server-side, begin a transaction, set the envelope with transaction-local semantics on that exact checked-out client, and run every protected statement on that same client. Rollback and release must occur on all error paths. Never set the context through `pool.query()` or a separate connection.
+6. **Current route coverage:** `PATCH /v1/me`, `GET /v1/me`, and `POST /v1/role-requests` are the only authenticated database routes in the current Function source. All three must be migrated to the shared helper in one coherent change before any RLS policy depends on the context. The profile routes already use `inTransaction`; that is necessary but not yet sufficient.
+7. **Customer-role helper:** `public.ensure_customer_role(uuid)` remains caller-argument based in current source. It must not be treated as safe merely because the API passes the verified JWT subject. Its future replacement must consume only the database-verified transaction subject and must not accept a caller-selected UUID.
+8. **Key rotation and replay:** Define active/previous key IDs and a bounded overlap before writing code. The signer emits only the active key; verifier accepts only the explicitly configured active and previous keys. A nonce is correlation metadata unless a protected atomic nonce-consumption design is separately approved; do not claim replay prevention without implementing it.
+9. **Failure behavior:** Missing or invalid context, unknown key ID, verifier error, expired context, and malformed envelope must fail closed. There must be no fallback to raw GUC values, JWT role claims, or request-provided identity.
+10. **Approval boundary:** This review is source/documentation-only. It does not authorize creating key storage, changing extension state, adding verifier functions, changing grants, setting Function secrets, applying migrations, enabling RLS, deploying a Function, or touching Production. Each Development database/secret/runtime mutation still requires separate explicit approval.
+
+### Required implementation order
+
+- Finalize the byte-level envelope specification and verifier SQL contract.
+- Prepare signer/verifier code and SQL migration artifacts without applying them to a database.
+- Add unit tests for canonical encoding, tampering, expiry, audience, key rotation, malformed input, and size limits.
+- Add transaction integration tests proving same-client context propagation, rollback cleanup, and A-to-B pool reuse isolation.
+- Prepare a disposable Development-branch execution plan and catalog assertions.
+- Request explicit approval for the exact Development DDL, secret provisioning, grants, and runtime configuration before applying anything.
+- Only after those gates pass, implement the customer-role helper replacement and RLS policies, followed by adversarial multi-user/multi-shop tests.
