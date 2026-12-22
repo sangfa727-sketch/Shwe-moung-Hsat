@@ -38,7 +38,8 @@
 - An owner cannot revoke or demote themselves through the ordinary staff-management path.
 - Owner transfer is a separate atomic workflow: validate the target, lock the shop and both membership rows, deactivate old owner, activate new owner, update `shops.owner_user_id`, append audit events, commit. Any failure rolls back all changes.
 - During compatibility, `shops.owner_user_id` must equal the one active owner membership's `user_id`. Mismatch denies owner-only operations and raises an integrity alert; never guess which value is correct.
-- Shop creation and owner membership provisioning must be one transaction. A shop must not become operational with no valid owner membership.
+- A Shop Owner role request is an eligibility check only; its approval must not create a shop or grant shop access. The owner submits each shop as a separate application, stored with `approval_status = pending`. Pending/rejected shops have no active operational owner membership and are not customer-visible. The owner may prepare non-operational draft details only through a separately constrained setup flow.
+- Shop approval is a separate transaction: lock and validate the pending shop and owner's eligibility, approve the shop, create exactly one active owner membership matching `shops.owner_user_id`, append audit events, then commit. Any failure rolls back both approval and membership. A shop must never become operational without its matching active owner membership.
 - Approval of a Shop Owner request alone grants no access. Approval must atomically create/attach the shop and active owner membership under an audited workflow.
 
 ## 3. Canonical permission catalogue
