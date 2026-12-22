@@ -111,6 +111,21 @@ describe("createOrder", () => {
       .toMatchObject({ ok: false, reason: "invalid-shop" });
   });
 
+  it("rejects invalid order sequence and acceptance timeout configuration", () => {
+    expect(makeOrder({ existingOrderCount: -1 })).toMatchObject({ ok: false, reason: "invalid-input" });
+    expect(makeOrder({ existingOrderCount: Number.MAX_SAFE_INTEGER })).toMatchObject({ ok: false, reason: "invalid-input" });
+    expect(makeOrder({ acceptTimeoutMinutes: Number.NaN })).toMatchObject({ ok: false, reason: "invalid-input" });
+    expect(makeOrder({ acceptTimeoutMinutes: Number.POSITIVE_INFINITY })).toMatchObject({ ok: false, reason: "invalid-input" });
+    expect(makeOrder({ acceptTimeoutMinutes: -1 })).toMatchObject({ ok: false, reason: "invalid-input" });
+  });
+
+  it("rejects order deadlines outside the supported Date range", () => {
+    expect(makeOrder({ now: 8_640_000_000_000_000 - 1_000 }))
+      .toMatchObject({ ok: false, reason: "invalid-input" });
+    expect(makeOrder({ now: Number.MAX_SAFE_INTEGER }))
+      .toMatchObject({ ok: false, reason: "invalid-shop" });
+  });
+
   it("rejects malformed checkout fields and unsupported payment methods", () => {
     const base = { customerName: "မောင်မောင်", phone: "09123456789", address: "လမ်းမ", landmark: "", note: "", paymentMethod: "cod" as const };
     expect(makeOrder({ input: { ...base, paymentMethod: "cash" as never } }))
