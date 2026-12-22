@@ -45,6 +45,9 @@ export function createContextSigner({
       throw new Error("Invalid RLS context clock");
     }
     const expiresAt = issuedAt + ttlSeconds;
+    if (!Number.isSafeInteger(expiresAt)) {
+      throw new Error("Invalid RLS context expiry");
+    }
     const requestNonce = nonce();
     if (typeof requestNonce !== "string" || !UUID_PATTERN.test(requestNonce)) {
       throw new Error("Invalid RLS context nonce");
@@ -53,7 +56,7 @@ export function createContextSigner({
     // The payload is a fixed-order JSON array. The restricted audience alphabet
     // keeps its JSON representation unambiguous for the database verifier.
     const payload = Buffer.from(JSON.stringify([
-      1, subject.toLowerCase(), issuedAt, expiresAt, audience, requestNonce,
+      1, subject.toLowerCase(), issuedAt, expiresAt, audience, requestNonce.toLowerCase(),
     ]), "utf8").toString("base64url");
     const signingInput = `v1.${keyId}.${payload}`;
     const signature = createHmac("sha256", key).update(signingInput, "utf8").digest("base64url");
