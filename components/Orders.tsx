@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, Order, OrderStatus, PaymentMethod, Shop, Ward } from "@/lib/types";
 import { cartTotals, formatMMK, unitPriceWithOption } from "@/lib/logic";
 import {
@@ -274,6 +274,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
   const [payment, setPayment] = useState<PaymentMethod>("cod");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   // Prefill the default address's ward once, so fee/total match it.
   useEffect(() => {
@@ -293,7 +294,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
   }
 
   function submit() {
-    if (submitting) return; // duplicate-submit guard
+    if (submittingRef.current) return; // synchronous guard closes same-tick double taps
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.name = "နာမည် ထည့်ပေးပါ";
     if (!isValidMyanmarPhone(phone)) errs.phone = "ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)";
@@ -301,6 +302,10 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
+    // Lock before building the order: React state updates are asynchronous,
+    // so a ref is required to block two clicks in the same event/render turn.
+    submittingRef.current = true;
+    setSubmitting(true);
     const result = createOrder({
       cart: state.cart,
       items: state.items,
@@ -311,6 +316,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
       existingOrderCount: state.orders.length,
     });
     if (!result.ok) {
+      submittingRef.current = false;
       setSubmitting(false);
       showToast(
         result.reason === "shop-closed" ? "ဆိုင် ပိတ်သွားပါပြီ"
@@ -320,7 +326,6 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
       );
       return;
     }
-    setSubmitting(true);
     // Remember profile (and the address, if asked) for next time.
     setState((st) => {
       if (!st) return st;
