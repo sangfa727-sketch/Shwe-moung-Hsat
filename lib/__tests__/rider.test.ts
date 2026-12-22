@@ -3,7 +3,7 @@ import type { Order, Rider } from "../types";
 import { transitionOrder } from "../order-logic";
 import {
   adminCancelFailed, amountToCollect, assignRider, canAssignRider, deliverOrder,
-  deliveredTiming, failDelivery, pickupOrder, riderActiveDeliveries,
+  deliveredTiming, failDelivery, findRiderOrder, pickupOrder, riderActiveDeliveries,
   riderDaySummary, settlementCsv, settlementForDay, settlementText, unassignRider,
 } from "../rider-logic";
 import { demoRiders, demoSeedState as seedState } from "../seed";
@@ -27,6 +27,20 @@ function baseOrder(overrides: Partial<Order> = {}): Order {
     ...overrides,
   };
 }
+
+describe("rider order detail isolation", () => {
+  it("does not resolve another rider's order with a colliding ID", () => {
+    const own = baseOrder({ riderId: riderA.id });
+    const other = baseOrder({ shopId: "other-shop", riderId: riderB.id });
+    expect(findRiderOrder([other, own], riderA.id, own.id)).toBe(own);
+  });
+
+  it("fails closed when the same rider has duplicate order IDs across shops", () => {
+    const first = baseOrder({ riderId: riderA.id });
+    const second = baseOrder({ shopId: "other-shop", riderId: riderA.id });
+    expect(findRiderOrder([first, second], riderA.id, first.id)).toBeUndefined();
+  });
+});
 
 describe("assignment rules", () => {
   it("assigns an active rider to a ready order -> assigned with snapshot", () => {
