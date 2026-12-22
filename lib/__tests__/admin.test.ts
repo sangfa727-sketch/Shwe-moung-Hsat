@@ -4,7 +4,7 @@ import { isShopOpenNow, shopOpenState } from "../logic";
 import {
   adminCancelOrder, adminDashboard, adminSalesByDay, attentionQueue,
   bulkAssignRider, canAdminCancel, deleteShop, exportStateJson,
-  filterByDateRange, groupAdminOrders, isPendingTooLong, moveWard,
+  filterByDateRange, findUniqueRider, groupAdminOrders, isPendingTooLong, moveWard,
   parseImportedState, reportCsv, reportForRange, setShopSuspended,
   settlementMarkKey, shopStats, toggleSettlementMark, topShops,
 } from "../admin-logic";
@@ -103,6 +103,22 @@ describe("admin order ops", () => {
     expect(r.skipped).toHaveLength(2);
     expect(r.orders.find((o) => o.id === "a")?.status).toBe("assigned");
     expect(r.orders.find((o) => o.id === "b")?.riderId).toBe(rider.id);
+  });
+
+  it("fails closed for duplicate rider IDs and ambiguous order IDs during assignment", () => {
+    const duplicateRiders = [rider, { ...rider, name: "Conflicting Rider" }];
+    expect(findUniqueRider(duplicateRiders, rider.id)).toBeUndefined();
+    expect(findUniqueRider([rider], rider.id)).toBe(rider);
+    const duplicateOrder = order({ id: "duplicate", code: "SMH-DUP" });
+    const result = bulkAssignRider(
+      [duplicateOrder, { ...duplicateOrder, shopId: "shop-other", code: "SMH-DUP-2" }],
+      ["duplicate"],
+      rider,
+      NOW,
+    );
+    expect(result.assigned).toBe(0);
+    expect(result.skipped).toHaveLength(2);
+    expect(result.orders.every((entry) => entry.riderId === undefined)).toBe(true);
   });
 
   it("admin cancel needs a reason and blocks picked_up/delivered", () => {
