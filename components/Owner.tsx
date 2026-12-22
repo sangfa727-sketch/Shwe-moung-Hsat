@@ -58,8 +58,10 @@ async function photoToDataUrl(file: File, maxPx = 800): Promise<string> {
  * Demo mode: every shop is previewable; connected shop_owner sees only
  * their own shop (ownShopId) — PR #5 role gating unchanged.
  */
-export function Owner({ state, setState, showToast, persistenceResult, onOrderAction, ownShopId, ownerId, ownerName }: {
+export function Owner({ state, setState, showToast, persistenceResult, onOrderAction, ownShopId, ownerId, ownerName, neonReadOnly = false }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
+  /** Neon identity is live, but shop operations are not yet backed by Neon APIs. */
+  neonReadOnly?: boolean;
   onOrderAction: (order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) => void;
   ownShopId?: string | null;
   /** Connected account id/name; demo mode uses the on-device demo owner. */
@@ -122,6 +124,23 @@ export function Owner({ state, setState, showToast, persistenceResult, onOrderAc
     }
     setPendingShopSave(null);
   }, [persistenceResult, pendingShopSave, showToast, state]);
+
+  // Never present device-local demo data as a real Neon-backed shop workspace.
+  // Shop application, menu, order and settlement APIs are not implemented yet.
+  if (neonReadOnly) {
+    return (
+      <section role="status" data-testid="neon-shop-workflows-locked" className="card-premium rounded-[18px] p-5 space-y-3">
+        <h2 className="text-lg font-extrabold text-ink">Shop App — Backend မချိတ်ဆက်ရသေးပါ</h2>
+        <p className="text-sm leading-6 text-ink/70">
+          Neon account နှင့် role authentication အလုပ်လုပ်နေသော်လည်း Shop application၊ ဆိုင်အချက်အလက်၊ Menu၊ Order နှင့် Settlement API များ မပြီးစီးသေးပါ။
+          လက်ရှိတွင် ဤအချက်အလက်များကို ဖုန်း/Browser local storage ထဲတွင်သာ သိမ်းနိုင်ပြီး အခြားစက်များနှင့် မျှဝေမရပါ။
+        </p>
+        <p className="text-sm font-bold text-ink">
+          Backend နှင့် tenant security ပြည့်စုံပြီးမှ Shop လုပ်ငန်းဆောင်တာများကို ဖွင့်ပေးပါမည်။ ယခုအချိန်တွင် Demo data ကို အစစ်အဖြစ် မသုံးပါနှင့်။
+        </p>
+      </section>
+    );
+  }
 
   return (
     <div className="rise space-y-3">
