@@ -37,7 +37,7 @@ export interface CheckoutInput {
 
 export type CreateOrderResult =
   | { ok: true; order: Order }
-  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-cart" | "invalid-ward" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" | "invalid-input" };
+  | { ok: false; reason: "empty-cart" | "shop-closed" | "sold-out" | "invalid-cart" | "invalid-ward" | "invalid-phone" | "missing-name" | "missing-address" | "below-minimum" | "invalid-input" | "invalid-shop" };
 
 export function orderCode(now: number, seq: number): string {
   const d = new Date(now);
@@ -76,6 +76,11 @@ export function createOrder(args: {
     || !Number.isSafeInteger(ward.deliveryMinutes) || ward.deliveryMinutes < 0
     || !Number.isSafeInteger(ward.deliveryFee) || ward.deliveryFee < 0) {
     return { ok: false, reason: "invalid-ward" };
+  }
+  if (!shop.id?.trim() || !shop.name?.trim()
+    || !Number.isSafeInteger(shop.prepMinutes) || shop.prepMinutes < 0
+    || (shop.minOrder !== undefined && (!Number.isSafeInteger(shop.minOrder) || shop.minOrder < 0))) {
+    return { ok: false, reason: "invalid-shop" };
   }
   if (!input.customerName.trim()) return { ok: false, reason: "missing-name" };
   if (!isValidMyanmarPhone(input.phone)) return { ok: false, reason: "invalid-phone" };
@@ -124,6 +129,7 @@ export function createOrder(args: {
     return { ok: false, reason: "below-minimum" };
   }
   const eta = etaMinutes(shop, ward);
+  if (!Number.isSafeInteger(eta) || eta < 0) return { ok: false, reason: "invalid-shop" };
   const timeout = Math.max(1, Math.round(args.acceptTimeoutMinutes) || 10);
 
   const order: Order = {
