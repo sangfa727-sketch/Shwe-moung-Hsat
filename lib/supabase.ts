@@ -18,14 +18,14 @@ import type {
  * connected mode မှာလည်း တကယ် အလုပ်လုပ်တယ်။
  */
 
-import type { Profile } from "./supabase-domain";
+import type { Profile, RemoteSlice } from "./supabase-domain";
 import {
-  itemFromRow, itemToRow, orderFromRow, orderToRow, profileFromRow,
+  itemFromRow, itemToRow, mergeRemoteSlice, orderFromRow, orderToRow, profileFromRow,
   riderFromRow, riderToRow, shopFromRow, shopToRow, wardFromRow, wardToRow,
 } from "./supabase-domain";
-export type { Profile, UserRole, VisibleTabs } from "./supabase-domain";
+export type { Profile, RemoteSlice, UserRole, VisibleTabs } from "./supabase-domain";
 export {
-  isAllowedTransition, itemFromRow, itemToRow, orderFromRow, orderToRow,
+  isAllowedTransition, itemFromRow, itemToRow, mergeRemoteSlice, orderFromRow, orderToRow,
   profileFromRow, shopFromRow, shopToRow, riderFromRow, riderToRow,
   visibleTabs, wardFromRow, wardToRow,
 } from "./supabase-domain";
@@ -47,15 +47,6 @@ type Row = Record<string, unknown>;
 
 /* ------------------------- remote fetch ------------------------- */
 
-export interface RemoteSlice {
-  cityName: string;
-  wards: Ward[];
-  shops: Shop[];
-  items: MenuItem[];
-  orders: Order[];
-  riders: Rider[];
-  settings: AppSettings;
-}
 
 export async function fetchRemoteSlice(sb: SupabaseClient): Promise<RemoteSlice> {
   const [wards, shops, items, orders, orderItems, riders, settings] = await Promise.all([
@@ -93,22 +84,6 @@ export async function fetchRemoteSlice(sb: SupabaseClient): Promise<RemoteSlice>
   };
 }
 
-/** Remote data ကို local state ထဲ ထည့်တယ် — cart/ရွေးထားတဲ့ ရပ်ကွက် မပျက်ဘူး။ */
-export function mergeRemoteSlice(state: AppState, slice: RemoteSlice): AppState {
-  return {
-    ...state,
-    cityName: slice.cityName,
-    wards: slice.wards.length ? slice.wards : state.wards,
-    shops: slice.shops,
-    items: slice.items,
-    orders: slice.orders,
-    riders: slice.riders,
-    settings: slice.settings,
-    selectedWardId: slice.wards.some((w) => w.id === state.selectedWardId)
-      ? state.selectedWardId
-      : slice.wards[0]?.id ?? state.selectedWardId,
-  };
-}
 
 /* ------------------------- diff sync (write) ------------------------- */
 
