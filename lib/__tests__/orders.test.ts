@@ -84,6 +84,12 @@ describe("createOrder", () => {
     expect(makeOrder({ ward: { ...ward, deliveryMinutes: Number.NaN } })).toMatchObject({ ok: false, reason: "invalid-ward" });
   });
 
+  it("rejects corrupted shop preparation and minimum-order values", () => {
+    expect(makeOrder({ shop: { ...shop, prepMinutes: -1 } })).toMatchObject({ ok: false, reason: "invalid-shop" });
+    expect(makeOrder({ shop: { ...shop, prepMinutes: Number.NaN } })).toMatchObject({ ok: false, reason: "invalid-shop" });
+    expect(makeOrder({ shop: { ...shop, minOrder: -1 } })).toMatchObject({ ok: false, reason: "invalid-shop" });
+  });
+
   it("rejects malformed checkout fields and unsupported payment methods", () => {
     const base = { customerName: "မောင်မောင်", phone: "09123456789", address: "လမ်းမ", landmark: "", note: "", paymentMethod: "cod" as const };
     expect(makeOrder({ input: { ...base, paymentMethod: "cash" as never } }))
