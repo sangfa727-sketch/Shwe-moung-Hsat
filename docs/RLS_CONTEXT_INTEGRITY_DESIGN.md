@@ -133,3 +133,21 @@ The prototype currently:
 **Not integrated into API routes and not authorization-ready.** No signing-key environment variables have been configured; no database verifier/key store/RLS policy exists; no route currently consumes the envelope. The custom GUC remains forgeable and must not be used as identity proof. The prototype is a source-level building block only. Before integration, the SQL verifier must be implemented and independently reviewed, key provisioning must be approved, and the complete JWT-to-transaction-to-RLS integration suite must pass.
 
 Known test boundary: the current tests validate the Function-side envelope bytes and transaction plumbing only. They do not prove PostgreSQL can parse and verify the exact envelope, key isolation, key rotation, replay handling, or RLS enforcement.
+
+
+## 11. Follow-up signer hardening and verifier feasibility gate (2026-12-22)
+
+The source-only signer was tightened to:
+- Restrict audience values to the same ASCII alphabet and 1–160 character bound as the verifier contract.
+- Normalize both subject and nonce UUIDs to lowercase before encoding.
+- Reject an expiry value that overflows JavaScript's safe-integer range.
+- Add regression cases for noncanonical audience values, uppercase nonce normalization, and expiry overflow.
+
+A database verifier has deliberately **not** been implemented yet. Two issues remain design gates:
+
+1. PostgreSQL `pgcrypto.hmac` supplies the required HMAC primitive, but the ordinary SQL byte comparison has no documented constant-time guarantee. The team must either select and independently audit a vetted constant-time verification primitive available in the target Neon PostgreSQL environment, or explicitly accept the residual timing risk with a threat-model decision. Do not invent a SQL cryptographic comparison routine.
+2. The proposed strict JSON payload must be parsed without accepting duplicate keys, alternate numeric spellings, invalid UTF-8, or noncanonical base64url. A viable implementation must compare the original decoded payload bytes against a canonical reconstruction from strictly validated typed fields. PostgreSQL `jsonb` alone is insufficient as a duplicate-key detector because normalization can discard duplicate-key distinctions; do not rely on a permissive cast alone.
+
+The next safe deliverable is a source-only verifier feasibility spike with known-answer vectors and parser edge-case tests, not a live migration. Any verifier SQL must be reviewed for timing behavior, key custody, function ACLs, extension namespace/privileges, and fail-closed error handling before it can be proposed for Development.
+
+No database, secret, grant, RLS, Function configuration, deployment, or Production changes were performed.
