@@ -108,7 +108,7 @@ export function Owner({ state, setState, showToast, persistenceResult, onOrderAc
   }
 
   useEffect(() => {
-    if (!pendingShopSave || !persistenceResult || handledShopSaveRef.current === pendingShopSave.token) return;
+    if (!pendingShopSave || !persistenceResult || persistenceResult.state !== state || handledShopSaveRef.current === pendingShopSave.token) return;
     const persistedShop = persistenceResult.state.shops.find((candidate) => candidate.id === pendingShopSave.expected.id);
     if (!persistedShop || JSON.stringify(persistedShop) !== JSON.stringify(pendingShopSave.expected)) return;
     handledShopSaveRef.current = pendingShopSave.token;
@@ -118,7 +118,7 @@ export function Owner({ state, setState, showToast, persistenceResult, onOrderAc
       showToast("ဆိုင်အချက်အလက် မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
     }
     setPendingShopSave(null);
-  }, [persistenceResult, pendingShopSave, showToast]);
+  }, [persistenceResult, pendingShopSave, showToast, state]);
 
   return (
     <div className="rise space-y-3">
@@ -336,7 +336,7 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
   const soldOutCount = shopItems.filter((i) => !i.isAvailable).length;
 
   useEffect(() => {
-    if (!pendingMenuSave || !persistenceResult || handledMenuSaveRef.current === pendingMenuSave.token) return;
+    if (!pendingMenuSave || !persistenceResult || persistenceResult.state !== state || handledMenuSaveRef.current === pendingMenuSave.token) return;
     const persistedItem = persistenceResult.state.items.find((candidate) =>
       candidate.id === pendingMenuSave.expected.id && candidate.shopId === pendingMenuSave.expected.shopId);
     if (!persistedItem || JSON.stringify(persistedItem) !== JSON.stringify(pendingMenuSave.expected)) return;
@@ -350,20 +350,20 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
       showToast("Menu မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
     }
     setPendingMenuSave(null);
-  }, [persistenceResult, pendingMenuSave, showToast]);
+  }, [persistenceResult, pendingMenuSave, showToast, state]);
 
   useEffect(() => {
-    if (!pendingMenuMutation || !persistenceResult || handledMenuMutationRef.current === pendingMenuMutation.token) return;
+    if (!pendingMenuMutation || !persistenceResult || persistenceResult.state !== state || handledMenuMutationRef.current === pendingMenuMutation.token) return;
     if (!pendingMenuMutation.verify(persistenceResult.state.items)) return;
     handledMenuMutationRef.current = pendingMenuMutation.token;
     showToast(persistenceResult.ok
       ? pendingMenuMutation.message
       : "Menu ပြောင်းလဲမှု မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
     setPendingMenuMutation(null);
-  }, [persistenceResult, pendingMenuMutation, showToast]);
+  }, [persistenceResult, pendingMenuMutation, showToast, state]);
 
   useEffect(() => {
-    if (!pendingCategoryAdd || !persistenceResult || handledCategoryAddRef.current === pendingCategoryAdd.token) return;
+    if (!pendingCategoryAdd || !persistenceResult || persistenceResult.state !== state || handledCategoryAddRef.current === pendingCategoryAdd.token) return;
     const latestCategories = ensureShopCategories(
       persistenceResult.state.shopCategories, persistenceResult.state.shops, persistenceResult.state.items,
     );
@@ -374,7 +374,7 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
       ? `“${pendingCategoryAdd.name}” ကို Admin shared အမျိုးအစားစာရင်းတွင် သိမ်းဆည်းပြီးပါပြီ`
       : `“${pendingCategoryAdd.name}” အမျိုးအစား မသိမ်းနိုင်ပါ — ထပ်ကြိုးစားပါ`);
     setPendingCategoryAdd(null);
-  }, [persistenceResult, pendingCategoryAdd, showToast]);
+  }, [persistenceResult, pendingCategoryAdd, showToast, state]);
 
   function applyItems(
     update: (items: MenuItem[]) => MenuItem[],
