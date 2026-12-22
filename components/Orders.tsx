@@ -190,11 +190,13 @@ export function OrderCard({
                 Rider · {order.riderName}{order.riderPhone ? ` · ${order.riderPhone}` : ""}
               </p>
             )}
-            {order.status === "delivered" && order.deliveredAt && (
+            {order.status === "delivered" && (
               <p className="mt-1 text-sm font-semibold text-success">
-                ပို့ပြီး {formatClock(order.deliveredAt)}
+                {Number.isFinite(order.deliveredAt) && Number.isFinite(new Date(order.deliveredAt as number).getTime())
+                  ? `ပို့ပြီး ${formatClock(order.deliveredAt as number)}`
+                  : "ပို့ပြီးအချိန် မှတ်တမ်းမရှိပါ — စစ်ဆေးရန်"}
                 {order.riderName ? ` · ${order.riderName}` : ""}
-                {order.paymentMethod === "cod" ? ` · COD ကောက်ထား ${formatMMK(order.codCollected ?? 0)}` : ""}
+                {order.paymentMethod === "cod" ? ` · COD ကောက်ခံငွေ ${Number.isSafeInteger(order.codCollected) && (order.codCollected as number) >= 0 ? formatMMK(order.codCollected as number) : "မှတ်တမ်းမရှိ — စစ်ဆေးရန်"}` : ""}
               </p>
             )}
             {isActiveOrder(order) && (
