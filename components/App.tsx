@@ -642,7 +642,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
           <Owner state={state} setState={setState} showToast={showToast} persistenceResult={persistenceResult} onOrderAction={handleOrderAction}
             ownShopId={connected && profile?.role === "shop_owner" ? profile.shopId : undefined}
             ownerId={connected && profile?.role === "shop_owner" ? profile.id : undefined}
-            ownerName={connected && profile?.role === "shop_owner" ? profile.name : undefined} />
+            ownerName={connected && profile?.role === "shop_owner" ? profile.name : undefined}
+            neonReadOnly={authEnabled} />
         )}
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
