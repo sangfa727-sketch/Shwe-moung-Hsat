@@ -109,18 +109,50 @@ Project-specific gate:
 4. Test two distinct users, repeated token initialization, pool reuse, reconnects, expiry, wrong issuer/audience, and fail-closed behavior using a disposable Development child branch and non-production test identities.
 5. Confirm extension version/provenance and Neon-supported setup before any enablement or configuration change.
 
-**Decision:** Until every gate above is demonstrated, do not adopt `pg_session_jwt` for RLS identity, do not enable Neon Data API to obtain it, and do not relax the HMAC constant-time requirement. The existing signed-context envelope remains design-only and must not be treated as database-authenticated identity. No extension, Data API, Auth, DDL, grant, Function, or Production change was made by this assessment.
+**Decision:** Until every gate above is demonstrated, do not adopt `pg_session_jwt` for RLS identity, do not enable Neon Data API merely as a way to install or manually use this extension, and do not relax the HMAC constant-time requirement. The existing signed-context envelope remains design-only and must not be treated as database-authenticated identity. No extension, Data API, Auth, DDL, grant, Function, or Production change was made by this assessment.
 
 ## 5.2 Additional blocker — Neon Functions pooled connection compatibility (2026-12-23)
 
-A source inspection of this repository's `backend/neon-function/index.mjs` confirms that the Function creates its `pg.Pool` with `process.env.DATABASE_URL`. The Neon Functions runtime contract identifies `DATABASE_URL` as the pooled connection string and `DATABASE_URL_UNPOOLED` as the direct connection string.
+A source inspection of this repository's `backend/neon-function/index.mjs` confirms that the Function creates its `pg.Pool` with `process.env.DATABASE_URL`. The active Development Function deployment #43 currently has only `DATABASE_URL`, `NEON_AUTH_BASE_URL`, and `NEON_AUTH_JWKS_URL` configured; no `DATABASE_URL_UNPOOLED` is configured.
 
-The official `pg_session_jwt` extension guide states that JWK validation requires the JWK to be supplied at connection startup, and specifically says to use the direct (unpooled) connection string because the pooled connection string rejects the `pg_session_jwt.jwk` startup parameter. Therefore, the current Function pool configuration is **not compatible with the documented JWK setup as-is**.
+The Neon Functions runtime contract identifies `DATABASE_URL` as pooled and `DATABASE_URL_UNPOOLED` as direct. The official `pg_session_jwt` extension guide requires the JWK at connection startup and specifically says the pooled connection string rejects `pg_session_jwt.jwk`. Therefore, the current Function pool configuration is **not compatible with the documented JWK setup as-is**.
 
-This is an additional independent gate beyond the unresolved `jti` claim shape. Any future direct-connection design must test per-isolate connection counts, pool sizing, concurrent Function isolates, reconnect behavior, and transaction-local identity isolation before adoption. Do not silently switch the production Function from pooled to direct connections, and do not assume setting the JWK as a later SQL/GUC command is equivalent to the required startup configuration.
+This is an additional independent gate beyond the unresolved `jti` claim shape. Any future direct-connection design must test per-isolate connection counts, pool sizing, concurrent Function isolates, reconnect behavior, and transaction-local identity isolation before adoption. Do not silently switch the Function from pooled to direct connections, and do not assume setting the JWK as a later SQL/GUC command is equivalent to the required startup configuration.
 
 Sources:
 - Neon `pg_session_jwt` guide: https://neon.com/docs/extensions/pg_session_jwt
-- Neon Functions connection variables and pool guidance: https://neon.com/docs/ai/skills/neon-functions/SKILL.md
+- Neon Functions environment variables: https://neon.com/docs/compute/functions/environment-variables
 
 No Function connection setting, deployment, extension, Data API, database schema, grant, RLS, Auth, or Production change was made by this assessment.
+
+## 5.3 Alternative worth testing — Neon Data API as a server-side RLS gateway (2026-12-23)
+
+A separate possibility is to retain the existing Neon Function as the public application API, but have it call the Neon Data API over HTTPS for user-scoped database operations, forwarding the user's already-verified Managed Better Auth bearer JWT. This is **not** the same as exposing direct browser-to-database access, and it does not require changing the Function's existing pooled PostgreSQL connection for unrelated internal operations. The Data API would independently validate the JWT using the configured Neon Auth/JWKS integration and apply PostgreSQL role privileges and RLS.
+
+Relevant documented behavior:
+
+- Neon Data API supports Managed Better Auth and is available on all Neon plans without a separate Data API charge; its database queries still consume compute and network transfer.
+- Managed Better Auth issues the `role: authenticated` claim; Data API uses that claim to select the PostgreSQL role, and `sub` supplies the identity used by `auth.user_id()` / `auth.uid()`.
+- Data API requests are authorized only by PostgreSQL GRANTs and RLS. With RLS disabled, an authenticated role with table grants can read all rows. The API itself is not an additional permission layer.
+- Data API supports CRUD and RPC. A single database function invoked through RPC is a candidate for preserving atomic multi-step business operations.
+- Data API's JWT/JWKS validation does not check the provider's live session state. A token issued before sign-out or revocation can remain usable until expiry; sensitive actions needing immediate revocation require a separate server-side session check.
+- The Data API can be provisioned with `add_default_grants: false`; this avoids automatically granting broad read/write access to all public tables. Its exposed schema list can also be restricted.
+
+Read-only Development findings on 2026-12-23:
+
+- Data API is currently **disabled** for `shwe_mong_hsat`.
+- Roles `authenticated`, `anonymous`, and `authenticator` are not currently present in the queried Development database catalog.
+- The current runtime role has only the existing narrow SELECT table grants on `profiles`, `role_requests`, and `user_roles`; no authenticated Data API grants were found.
+- All 18 public application tables currently have RLS disabled and FORCE RLS disabled. Therefore the database is **not safe to expose through Data API now**.
+
+Proposed isolated proof-of-concept gates (no action authorized yet):
+
+1. Use only a disposable Development child branch and explicit approval before enabling Data API there. Configure Managed Better Auth and `add_default_grants: false`; do not enable broad default grants.
+2. Prefer exposing a dedicated `api` schema containing only reviewed RPC entry points, rather than exposing every table in `public`. Confirm schema exposure, function EXECUTE privileges, underlying table/column privileges, and RLS semantics before writing any SQL.
+3. Keep the browser talking to the existing Function API. The Function forwards the end-user JWT to the Data API; never place a database owner/runtime connection string or privileged service token in the browser.
+4. Implement only a minimal profile/role-request proof first. Use invoker-safe RPC functions where possible, subject-bound RLS policies, and narrowly scoped grants. Any SECURITY DEFINER function must have a fixed search_path, a non-login owner, explicit subject checks, and an audited ACL.
+5. Prove that invalid signatures, wrong issuer/audience, wrong subject, missing role claim, expired tokens, cross-user reads/writes, and unauthorized RPC calls all fail closed. Test two distinct users and transaction atomicity.
+6. Confirm logout/revocation semantics; keep the Function's own session checks for operations requiring immediate revocation.
+7. Run Data API security advisors and inspect actual GRANT/RLS catalogs before considering any production design.
+
+**Current decision:** Data API is the strongest alternative to prototype before changing the existing pooled Function connection or implementing custom SQL HMAC verification. It is not approved for enablement yet. Do not enable it on Development or Production, create roles/schema/functions, add grants or RLS, change Function code/configuration, deploy, or merge without separate explicit approval. The current application remains on its existing API/DB path and all operational routes remain disabled.
