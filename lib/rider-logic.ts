@@ -36,7 +36,14 @@ export type RiderFailReason =
   | "rider-offline"
   | "reason-required"
   | "cod-note-required"
-  | "cod-invalid";
+  | "cod-invalid"
+  | "invalid-timestamp";
+
+/** Accept only non-negative safe Unix-millisecond timestamps within the JS Date range. */
+function isValidRiderTimestamp(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 &&
+    Number.isFinite(new Date(value).getTime());
+}
 
 const ASSIGNABLE: Order["status"][] = [
   "accepted", "preparing", "ready", "assigned",
@@ -67,6 +74,7 @@ export function canAssignRider(order: Order): boolean {
 }
 
 export function assignRider(order: Order, rider: Rider, now = Date.now()): RiderResult {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   if (!canAssignRider(order)) return { ok: false, reason: "invalid-transition", order };
   if (!rider.isActive) return { ok: false, reason: "rider-inactive", order };
   if (!isRiderOnline(rider)) return { ok: false, reason: "rider-offline", order };
@@ -88,6 +96,7 @@ export function assignRider(order: Order, rider: Rider, now = Date.now()): Rider
 
 /** Remove the rider before pickup; order returns to ready / preparing. */
 export function unassignRider(order: Order, now = Date.now()): RiderResult {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   if (!canAssignRider(order) || !order.riderId) {
     return { ok: false, reason: "invalid-transition", order };
   }
@@ -110,6 +119,7 @@ export function unassignRider(order: Order, now = Date.now()): RiderResult {
 
 /** Rider picked the food up from the shop — only from "assigned". */
 export function pickupOrder(order: Order, now = Date.now()): RiderResult {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   if (order.status !== "assigned" || !order.riderId || hasPickupEvidence(order)) {
     return { ok: false, reason: "invalid-transition", order };
   }
@@ -136,6 +146,7 @@ export function deliverOrder(
   now = Date.now(),
 ): RiderResult {
   if (order.status !== "picked_up") return { ok: false, reason: "invalid-transition", order };
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   let collected = 0;
   if (order.paymentMethod === "cod") {
     collected = args.codCollected ?? order.total;
@@ -164,6 +175,7 @@ export function deliverOrder(
 
 /** Rider could not deliver — order returns to admin attention. */
 export function failDelivery(order: Order, reason: string, now = Date.now()): RiderResult {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   if (order.status !== "assigned" && order.status !== "picked_up") {
     return { ok: false, reason: "invalid-transition", order };
   }
@@ -182,6 +194,7 @@ export function failDelivery(order: Order, reason: string, now = Date.now()): Ri
 
 /** Admin cancels a failed delivery (with reason shown to the customer). */
 export function adminCancelFailed(order: Order, reason: string, now = Date.now()): RiderResult {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   if (order.status !== "delivery_failed" || hasPickupEvidence(order) ||
       !order.riderId || !order.history.some((event) => event.status === "assigned")) {
     return { ok: false, reason: "invalid-transition", order };
