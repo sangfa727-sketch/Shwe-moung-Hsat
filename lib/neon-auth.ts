@@ -84,6 +84,34 @@ export async function submitRoleRequest(input: {
   if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Role request မတင်နိုင်ပါ");
 }
 
+/** Request a managed Neon Auth password-reset OTP. The Managed SDK owns delivery and token handling. */
+export async function requestPasswordResetOtp(email: string): Promise<void> {
+  type ResetRequestClient = {
+    forgetPassword: {
+      emailOtp(input: { email: string }): Promise<{ error?: { message?: string } | null }>;
+    };
+  };
+  const client = neonAuth as unknown as ResetRequestClient;
+  const { error } = await client.forgetPassword.emailOtp({ email });
+  if (error) throw new Error(error.message || "Password reset code မပို့နိုင်ပါ");
+}
+
+/** Complete a password reset using the six-digit code sent by Neon Auth. */
+export async function resetPasswordWithOtp(input: {
+  email: string;
+  otp: string;
+  password: string;
+}): Promise<void> {
+  type ResetClient = {
+    emailOtp: {
+      resetPassword(input: { email: string; otp: string; password: string }): Promise<{ error?: { message?: string } | null }>;
+    };
+  };
+  const client = neonAuth as unknown as ResetClient;
+  const { error } = await client.emailOtp.resetPassword(input);
+  if (error) throw new Error(error.message || "Password ပြန်လည်သတ်မှတ်၍ မရပါ");
+}
+
 export function neonAuthErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   if (message.includes("invalid email or password") || message.includes("invalid password")) return "Email သို့မဟုတ် Password မှားနေပါတယ်";
