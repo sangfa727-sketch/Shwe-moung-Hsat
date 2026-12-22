@@ -95,7 +95,7 @@ export function renameCategory(
     ok: true,
     shop: { ...shop, menuCategories: cats.map((c) => (c === from ? to : c)) },
     items: items.map((i) =>
-      i.shopId === shop.id && (i.category || "အခြား") === from ? { ...i, category: to } : i),
+      i.shopId === shop.id && (i.category || "အခြား").trim() === from ? { ...i, category: to } : i),
   };
 }
 
@@ -103,7 +103,7 @@ export function renameCategory(
 export function deleteCategory(shop: Shop, items: MenuItem[], name: string): CategoryResult {
   const cats = listCategories(shop, items);
   if (!cats.includes(name)) return { ok: false, reason: "not-found", shop, items };
-  if (items.some((i) => i.shopId === shop.id && (i.category || "အခြား") === name)) {
+  if (items.some((i) => i.shopId === shop.id && (i.category || "အခြား").trim() === name)) {
     return { ok: false, reason: "in-use", shop, items };
   }
   return { ok: true, shop: { ...shop, menuCategories: cats.filter((c) => c !== name) }, items };
