@@ -241,6 +241,13 @@ export function transitionOrder(
   return { ok: true, order: next };
 }
 
+/** Return an order only when its composite (order, shop) identity is unique. */
+export function findUniqueOrder(orders: Order[], orderId: string, shopId: string): Order | undefined {
+  if (!orderId?.trim() || !shopId?.trim()) return undefined;
+  const matches = orders.filter((order) => order.id === orderId && order.shopId === shopId);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 export type OrderMutationResult =
   | { ok: true; orders: Order[] }
   | { ok: false; reason: "not-found" | "ambiguous" | "rejected"; orders: Order[] };
