@@ -96,3 +96,20 @@ The committed SQL files were reviewed directly on `feat/neon-backend-foundation`
 6. Keep the four-role persisted schema and current API behavior unchanged until the complete six-role authorization + shop-membership design, migration/backfill, API guards, and RLS policies are reviewed together.
 
 This is a source-level migration audit only. No migration, provisioning script, DDL, grant, RLS policy, branch, database, Function deployment, or Production setting was changed.
+
+## 7. Live Development runtime privilege recheck (2026-12-22)
+
+A fresh read-only catalog inspection was performed against project `steep-hill-42532956`, Development branch `br-cool-grass-bid0kcxw`, database `shwe_mong_hsat`. No SQL writes were issued.
+
+- `smh_api_runtime` exists and remains non-superuser, non-CREATEROLE, non-CREATEDB, non-replication, and non-BYPASSRLS; LOGIN is enabled and INHERIT is true.
+- `shwe_mong_hsat_app` remains a privileged migration/owner identity (CREATEROLE, CREATEDB, REPLICATION, BYPASSRLS). It must never be used as the Function's runtime identity.
+- Effective privilege checks for the runtime role show SELECT only on `profiles`, `role_requests`, and `user_roles`; no effective SELECT/INSERT/UPDATE/DELETE on the other 15 application tables inspected, including shops, menus, orders, riders, addresses, and settlements.
+- Column-level INSERT/UPDATE rights on `profiles` and `role_requests` remain limited to the columns needed by the current profile and pending-request upsert paths. No table-level INSERT/UPDATE/DELETE was found for the runtime role.
+- Runtime has USAGE but not CREATE on `public`; it has neither USAGE nor CREATE on `neon_auth`.
+- `ensure_customer_role(uuid)` remains owned by `shwe_mong_hsat_app`, SECURITY DEFINER, fixed `search_path = pg_catalog, public`; runtime EXECUTE is present and PUBLIC EXECUTE is absent.
+- The only role-membership edge involving `smh_api_runtime` found was `shwe_mong_hsat_app` as member of `smh_api_runtime`, with ADMIN OPTION true and INHERIT/SET options false. No membership grants the privileged owner role to the runtime role. Preserve and re-review this edge in any provisioning artifact; do not assume role membership is absent.
+- No custom default-privilege entry grants future application tables to `smh_api_runtime`. Existing default ACL entries observed were for `cloud_admin` sequences/tables and `neon_auth` tables, not the runtime role.
+
+### Interpretation
+
+The current live Development catalog is consistent with the intended narrow runtime boundary for the existing API endpoints. This does not establish that the grants are reproducible from a clean branch, that RLS is configured, or that the Function is currently deployed with this identity. The read-only check did not execute negative SQL probes as the runtime role and did not change any grants or role membership. Repeat the catalog capture immediately before any approved provisioning/deployment and derive the version-controlled artifact from that fresh capture.
