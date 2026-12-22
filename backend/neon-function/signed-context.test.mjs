@@ -29,6 +29,9 @@ describe("createContextSigner", () => {
     expect(() => createContextSigner({ keyId: "k1", secret: "weak", audience: "db" })).toThrow();
     expect(() => createContextSigner({ keyId: "k1", secret, audience: "db", ttlSeconds: 61 })).toThrow();
     expect(() => createContextSigner({ keyId: "k1", secret, audience: "" })).toThrow();
+    expect(() => createContextSigner({ keyId: "k1", secret, audience: "db/production" })).toThrow();
+    expect(() => createContextSigner({ keyId: "k1", secret, audience: "မြန်မာ" })).toThrow();
+    expect(() => createContextSigner({ keyId: "k1", secret, audience: "a".repeat(161) })).toThrow();
   });
 
   it("rejects invalid subjects, clocks, and nonces", () => {
