@@ -214,7 +214,7 @@ export function canTransition(order: Order, action: OrderAction): boolean {
 
 export type TransitionResult =
   | { ok: true; order: Order }
-  | { ok: false; reason: "invalid-transition"; order: Order };
+  | { ok: false; reason: "invalid-transition" | "invalid-timestamp"; order: Order };
 
 export function transitionOrder(
   order: Order,
@@ -222,6 +222,9 @@ export function transitionOrder(
   now = Date.now(),
   reason?: string,
 ): TransitionResult {
+  if (!Number.isSafeInteger(now) || now < 0 || !Number.isFinite(new Date(now).getTime())) {
+    return { ok: false, reason: "invalid-timestamp", order };
+  }
   if (!canTransition(order, action)) return { ok: false, reason: "invalid-transition", order };
   const to = TRANSITIONS[action].to;
   // Milestone 3: a rider may be assigned early (while accepted/preparing).
