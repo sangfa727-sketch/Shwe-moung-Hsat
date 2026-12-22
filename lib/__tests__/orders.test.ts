@@ -180,6 +180,16 @@ describe("transitions", () => {
     expect(transitionOrder(cancelled.order, "accept", NOW).ok).toBe(false);
   });
 
+  it("rejects invalid transition timestamps without mutating the order", () => {
+    const r = makeOrder();
+    if (!r.ok) throw new Error("order");
+    for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, -1, Number.MAX_SAFE_INTEGER + 1, 8_640_000_000_000_001]) {
+      const result = transitionOrder(r.order, "accept", invalid);
+      expect(result).toEqual({ ok: false, reason: "invalid-timestamp", order: r.order });
+    }
+    expect(transitionOrder(r.order, "accept", 0).ok).toBe(true);
+  });
+
   it("reject keeps the reason", () => {
     const r = makeOrder();
     if (!r.ok) throw new Error("order");
