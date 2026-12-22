@@ -5,7 +5,7 @@ import { formatMMK, uid } from "@/lib/logic";
 import { PAYMENT_LABELS, STATUS_LABELS, isOverdue, isValidMyanmarPhone, normalizePhone, mutateOrder } from "@/lib/order-logic";
 import {
   FAIL_REASONS, addRiderNote, allItemsPicked, amountToCollect, changeDue, dayLabel, hasPickupEvidence,
-  deliverOrder, deliveredTiming, failDelivery, isRiderOnline, mapsSearchUrl,
+  deliverOrder, deliveredTiming, failDelivery, findRiderOrder, isRiderOnline, mapsSearchUrl,
   pickedCount, pickedItemKey, pickupOrder, riderActiveDeliveries, riderDailySummaryText,
   riderDaySummary, riderEarningsByDay, riderQueue, riderStats, settlementCsv,
   settlementForDay, settlementText, togglePickedItem,
