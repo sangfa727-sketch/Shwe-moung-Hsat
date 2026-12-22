@@ -97,3 +97,18 @@ The clone was created from Development because Neon rejected manual snapshot cre
 - This document does not authorize a Development schema/privilege mutation.
 - A future Development DDL/RLS implementation requires a separate explicit approval.
 - PR #14 remains Draft / Open / Unmerged until the complete diff/security audit, exact-head CI, integration tests, and explicit merge approval are satisfied.
+
+
+## 6. Follow-up source change — transaction boundary refactor
+
+**Commit:** `c8134992109cd5bee97c7034c298f738f0b90327`  
+**Scope:** Source-only change to `backend/neon-function/index.mjs`.
+
+The authenticated profile routes now use these transaction boundaries:
+
+- `PATCH /v1/me`: profile UPDATE executes through `inTransaction` on a checked-out client.
+- `GET /v1/me`: profile bootstrap, customer-role helper call, roles read, and latest role-request read now execute sequentially through the same transaction client. The response is assembled from that transaction's results.
+
+This removes the previously identified split-connection behavior for these two routes and gives a single consistent database unit of work. Existing `inTransaction` unit tests cover successful commit, rollback on failure, preservation of the original error, and client release.
+
+**Remaining limitations:** this change does not establish a verified transaction-local identity context, does not harden `ensure_customer_role(uuid)`, and does not enable RLS. `POST /v1/role-requests` remains transactional but still lacks the future signed identity context. No database, grant, Auth, deployment, or Production changes were made. Full CI for the new commit must pass before treating this source change as verified.
