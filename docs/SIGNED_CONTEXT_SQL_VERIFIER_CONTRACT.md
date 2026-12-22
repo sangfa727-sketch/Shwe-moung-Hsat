@@ -97,6 +97,7 @@ Documented constraints from the Neon extension guide and upstream README:
 
 - In JWK-validation mode, the JWK is supplied at PostgreSQL connection startup; the JWT is then initialized with `auth.jwt_session_init(jwt)`.
 - The extension validates the JWT signature and `exp`, and requires an integer `jti`.
+- The current Neon Managed Better Auth JWT guide's example payload documents `iat`, user metadata, `id`, `sub`, integer `exp`, `iss`, and `aud`, but does not show `jti`. This is evidence of a potential incompatibility, **not proof** that every issued token omits `jti`; the actual Development token's sanitized claim set remains unverified. The same guide specifies `iss` and `aud` as the Auth URL origin.
 - Within one database backend session, each initialized token must have a strictly higher `jti` than the previous token. A normal pooled/serverless connection lifecycle must therefore be tested for monotonicity, reconnects, and backend reuse.
 - The no-JWK `request.jwt.claims` fallback is a forgeable PostgreSQL setting and is explicitly unsuitable as an identity trust boundary for this Function architecture.
 - Neon documentation says the extension is automatically installed when Neon Data API is enabled; it must not be manually installed. Enabling Data API is a separate platform/configuration change and is not authorized by this document.
