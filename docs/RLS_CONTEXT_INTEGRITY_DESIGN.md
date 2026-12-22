@@ -222,3 +222,14 @@ A follow-up review of the current Neon Managed Better Auth documentation identif
 Use a controlled, non-production test account only after the user authorizes the E2E test. Obtain the JWT in process memory, decode only the header and claim **names/types** needed for the compatibility matrix, and never print, persist, upload, or log the token or sensitive claim values. Record only sanitized outcomes: algorithm, presence/type of `jti`, presence and expected-match result for `iss`/`aud`, `sub` format, and time-claim types. Then test the pinned extension against that exact issuer contract on a disposable Development child branch only after separate approval.
 
 This clarification supersedes any inference that the OAuth Provider's random-string JTI proves the Managed session JWT has the same JTI format. No token was obtained, no Auth setting was changed, and no database, extension, Function, grant, RLS, deployment, or Production change was performed.
+
+
+### JWT verifier source-audit finding — mandatory expiration claim (2026-12-22)
+
+A focused review of `backend/neon-function/auth-utils.mjs` found that `jose.jwtVerify` validates the `exp` claim when present, but does not require a token to contain `exp` by default. The API documentation and security contract describe expiry validation, so accepting a correctly signed token with no expiration would weaken that contract.
+
+The verifier now explicitly requires `payload.exp` to be a positive safe integer after signature, issuer, audience, and EdDSA verification. A regression test constructs a correctly signed token with matching issuer/audience and UUID subject but no `exp`, and asserts rejection. This is a fail-closed source change; it does not impose an unverified token-type or `jti` requirement.
+
+Remaining token-contract evidence gaps are unchanged: no real Managed Better Auth test JWT has been inspected, and the exact presence/types of `jti`, `nbf`, `iat`, and any token-type discriminator remain unverified. Do not add speculative claim requirements. The API continues to pin issuer and audience to the configured Auth origin and EdDSA only.
+
+No live Auth, Function, database, extension, grant, RLS, deployment, or Production changes were made.
