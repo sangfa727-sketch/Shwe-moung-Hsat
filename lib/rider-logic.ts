@@ -139,10 +139,12 @@ export function deliverOrder(
   let collected = 0;
   if (order.paymentMethod === "cod") {
     collected = args.codCollected ?? order.total;
-    if (!Number.isFinite(collected) || collected < 0) {
+    // MMK is stored as whole kyat. Reject fractional/unsafe values rather than
+    // silently rounding cash records and corrupting the settlement ledger.
+    if (!Number.isSafeInteger(order.total) || order.total < 0
+      || !Number.isSafeInteger(collected) || collected < 0) {
       return { ok: false, reason: "cod-invalid", order };
     }
-    collected = Math.round(collected);
     if (collected !== order.total && !args.codNote?.trim()) {
       return { ok: false, reason: "cod-note-required", order };
     }
