@@ -84,6 +84,14 @@ describe("createOrder", () => {
     expect(makeOrder({ ward: { ...ward, deliveryMinutes: Number.NaN } })).toMatchObject({ ok: false, reason: "invalid-ward" });
   });
 
+  it("rejects malformed checkout fields and unsupported payment methods", () => {
+    const base = { customerName: "မောင်မောင်", phone: "09123456789", address: "လမ်းမ", landmark: "", note: "", paymentMethod: "cod" as const };
+    expect(makeOrder({ input: { ...base, paymentMethod: "cash" as never } }))
+      .toMatchObject({ ok: false, reason: "invalid-input" });
+    expect(makeOrder({ input: { ...base, landmark: undefined as never } }))
+      .toMatchObject({ ok: false, reason: "invalid-input" });
+  });
+
   it("rejects empty cart, bad phone, missing name/address, sold-out line", () => {
     expect(makeOrder({ cart: clearCart() })).toMatchObject({ ok: false, reason: "empty-cart" });
     const bad = makeOrder();
