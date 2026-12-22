@@ -132,3 +132,22 @@ Reviewed `.github/workflows/deploy-neon-development.yml` and the current Functio
 - Before any approved release, confirm the current main SHA, CI run SHA, deployed Function revision, runtime DB identity, and smoke-test output all match. A successful workflow run alone is not evidence of full application readiness.
 
 No workflow, Function, database, branch, grant, RLS policy, or deployment setting was changed by this review.
+
+## 9. Legacy Supabase fallback and operational data boundary audit (2026-12-22)
+
+Reviewed the current PR HEAD source for `components/App.tsx`, `lib/neon-auth.ts`, `lib/supabase.ts`, `lib/supabase-config.ts`, `lib/store.ts`, `package.json`, and the existing Supabase tests.
+
+- Neon Auth is the active identity path when both public Neon Auth/API URLs are configured. The app explicitly avoids using a Neon Auth identity as a Supabase data-layer identity.
+- A dormant legacy Supabase data path remains in the source: `components/App.tsx` still calls `getSupabase()` and enables `connected` when Neon Auth is not configured and valid Supabase URL/key environment values are present. The Supabase client implementation and `@supabase/supabase-js` dependency also remain in the repository.
+- The committed Supabase URL/key constants are blank, and no evidence in this source review shows that the current GitHub Pages build is configured with Supabase credentials. Therefore this is a latent configuration path, not evidence of an active Supabase connection.
+- In Neon Auth mode, the app's operational `AppState` remains device-local in `localStorage`; the current Neon API only handles identity/profile and role requests. The app source itself documents that this is not cross-device, multi-tenant, or authoritative server persistence.
+- The old Supabase adapter and its tests still describe a Supabase-backed operational data layer. Keeping this path creates configuration drift and a risk that a future environment-variable mistake could activate an unintended backend, contrary to the agreed Neon-only architecture.
+
+### Required disposition before production
+
+1. Keep Supabase environment variables absent from GitHub Pages and all deployment environments. Never add Supabase credentials to this repository or its Actions secrets for this project.
+2. Before enabling operational workflows, remove or hard-disable the legacy Supabase connection path and update/remove its obsolete setup guidance and tests as part of a reviewed code change. Do not simply delete the dependency while `lib/supabase.ts` still imports it.
+3. Do not describe current shop/menu/order/rider workflows as Neon-persisted: in Neon mode they remain local-device state until the corresponding Neon APIs, tenant authorization, RLS, and frontend repository integration are implemented.
+4. Preserve existing local data during any later repository cutover; do not clear localStorage or infer server ownership from local/demo markers.
+
+This was a source/configuration audit only. No Supabase or Neon credentials were read, added, or changed; no database, Function, deployment, or Production configuration was modified.
