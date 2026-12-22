@@ -100,6 +100,17 @@ describe("createOrder", () => {
       .toMatchObject({ ok: false, reason: "invalid-cart" });
   });
 
+  it("rejects corrupted shop schedule and closed-day values", () => {
+    expect(makeOrder({ shop: { ...shop, openTime: 9 as never, closeTime: "21:00" } }))
+      .toMatchObject({ ok: false, reason: "invalid-shop" });
+    expect(makeOrder({ shop: { ...shop, openTime: "09:00" as never, closeTime: undefined } }))
+      .toMatchObject({ ok: false, reason: "invalid-shop" });
+    expect(makeOrder({ shop: { ...shop, closedDays: {} as never } }))
+      .toMatchObject({ ok: false, reason: "invalid-shop" });
+    expect(makeOrder({ now: Number.NaN }))
+      .toMatchObject({ ok: false, reason: "invalid-shop" });
+  });
+
   it("rejects malformed checkout fields and unsupported payment methods", () => {
     const base = { customerName: "မောင်မောင်", phone: "09123456789", address: "လမ်းမ", landmark: "", note: "", paymentMethod: "cod" as const };
     expect(makeOrder({ input: { ...base, paymentMethod: "cash" as never } }))
