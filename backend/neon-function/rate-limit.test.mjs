@@ -21,6 +21,21 @@ describe("createRateLimiter", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "http://redis.example",
+    "https://user:password@redis.example",
+    "https://redis.example?token=leak",
+    "https://redis.example#fragment",
+    "not-a-url",
+  ])("fails closed for an unsafe Redis endpoint: %s", async (url) => {
+    const fetchImpl = vi.fn();
+    const limiter = createRateLimiter({ url, token: "secret-token", fetchImpl });
+
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest)))
+      .resolves.toEqual({ status: "unavailable" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("allows bounded isolate-local fallback only when explicitly opted in", async () => {
     const fetchImpl = vi.fn();
     const limiter = createRateLimiter({
