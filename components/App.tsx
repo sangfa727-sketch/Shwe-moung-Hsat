@@ -51,6 +51,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const connected = !authEnabled && isSupabaseConfigured() && sb !== null;
   const [state, setRawState] = useState<AppState | null>(null);
   const [storageIssue, setStorageIssue] = useState<"conflict" | "unavailable" | "invalid" | null>(null);
+  const [persistenceResult, setPersistenceResult] = useState<{ state: AppState; ok: boolean; reason?: "conflict" | "unavailable" } | null>(null);
   const storageSnapshotRef = useRef<string | null>(null);
   const storageConflictRef = useRef(false);
   const storageSaveChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -177,21 +178,32 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (!state || connected || authEnabled || storageConflictRef.current) return;
+    if (!state || connected || authEnabled) return;
     const stateToSave = state;
+    if (storageConflictRef.current) {
+      setPersistenceResult({ state: stateToSave, ok: false, reason: "conflict" });
+      return;
+    }
     storageSaveChainRef.current = storageSaveChainRef.current.then(async () => {
-      if (storageConflictRef.current) return;
+      if (storageConflictRef.current) {
+        setPersistenceResult({ state: stateToSave, ok: false, reason: "conflict" });
+        return;
+      }
       const saved = await saveStateIfUnchanged(stateToSave, storageSnapshotRef.current);
       if (saved.ok) {
         storageSnapshotRef.current = saved.snapshot;
+        setPersistenceResult({ state: stateToSave, ok: true });
       } else if (saved.reason === "conflict") {
         storageConflictRef.current = true;
         setStorageIssue("conflict");
+        setPersistenceResult({ state: stateToSave, ok: false, reason: "conflict" });
       } else {
         setStorageIssue("unavailable");
+        setPersistenceResult({ state: stateToSave, ok: false, reason: "unavailable" });
       }
     }).catch(() => {
       setStorageIssue("unavailable");
+      setPersistenceResult({ state: stateToSave, ok: false, reason: "unavailable" });
     });
   }, [state, connected, authEnabled]);
 
@@ -629,7 +641,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
           </>
         )}
         {view === "owner" && (
-          <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
+          <Owner state={state} setState={setState} showToast={showToast} persistenceResult={persistenceResult} onOrderAction={handleOrderAction}
             ownShopId={connected && profile?.role === "shop_owner" ? profile.shopId : undefined}
             ownerId={connected && profile?.role === "shop_owner" ? profile.id : undefined}
             ownerName={connected && profile?.role === "shop_owner" ? profile.name : undefined} />

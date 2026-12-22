@@ -9,6 +9,8 @@ const nextConfig = {
   output: "export",
   trailingSlash: true,
   images: { unoptimized: true },
+  // Keep static export reliable in constrained CI/container worker limits.
+  experimental: { cpus: 1 },
   ...(basePath ? { basePath, assetPrefix: basePath } : {}),
   env: { NEXT_PUBLIC_BASE_PATH: basePath },
 };

@@ -58,12 +58,13 @@ async function photoToDataUrl(file: File, maxPx = 800): Promise<string> {
  * Demo mode: every shop is previewable; connected shop_owner sees only
  * their own shop (ownShopId) — PR #5 role gating unchanged.
  */
-export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ownerId, ownerName }: {
+export function Owner({ state, setState, showToast, persistenceResult, onOrderAction, ownShopId, ownerId, ownerName }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   onOrderAction: (order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) => void;
   ownShopId?: string | null;
   /** Connected account id/name; demo mode uses the on-device demo owner. */
   ownerId?: string; ownerName?: string;
+  persistenceResult?: { state: AppState; ok: boolean; reason?: "conflict" | "unavailable" } | null;
 }) {
   const myOwnerId = ownerId || state.currentOwnerId || DEMO_OWNER_ID;
   const myOwnerName = ownerName || state.currentOwnerName || DEMO_OWNER_NAME;
@@ -107,17 +108,17 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
   }
 
   useEffect(() => {
-    if (!pendingShopSave || handledShopSaveRef.current === pendingShopSave.token) return;
-    const committed = state.shops.find((candidate) => candidate.id === pendingShopSave.expected.id);
-    if (committed && JSON.stringify(committed) === JSON.stringify(pendingShopSave.expected)) {
-      handledShopSaveRef.current = pendingShopSave.token;
+    if (!pendingShopSave || !persistenceResult || handledShopSaveRef.current === pendingShopSave.token) return;
+    const persistedShop = persistenceResult.state.shops.find((candidate) => candidate.id === pendingShopSave.expected.id);
+    if (!persistedShop || JSON.stringify(persistedShop) !== JSON.stringify(pendingShopSave.expected)) return;
+    handledShopSaveRef.current = pendingShopSave.token;
+    if (persistenceResult.ok) {
       showToast(pendingShopSave.message);
     } else {
-      handledShopSaveRef.current = pendingShopSave.token;
-      showToast("ဆိုင်အချက်အလက် မသိမ်းနိုင်ပါ — နောက်ဆုံးအချက်အလက်ကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+      showToast("ဆိုင်အချက်အလက် မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
     }
     setPendingShopSave(null);
-  }, [state.shops, pendingShopSave, showToast]);
+  }, [persistenceResult, pendingShopSave, showToast]);
 
   return (
     <div className="rise space-y-3">
@@ -279,7 +280,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
         : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်ဖွင့်ရန် အရင် လျှောက်ထားပေးပါ။" />)}
 
       {tab === "menu" && (shop && !creatingShop
-        ? <OwnerMenu state={state} setState={setState} shop={shop} showToast={showToast} />
+        ? <OwnerMenu state={state} setState={setState} shop={shop} showToast={showToast} persistenceResult={persistenceResult} />
         : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်ဖွင့်ရန် အရင် လျှောက်ထားပေးပါ။" />)}
 
       {tab === "sales" && (shop && !creatingShop
@@ -305,8 +306,9 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
 
 /* -------------------------------- Menu -------------------------------- */
 
-function OwnerMenu({ state, setState, shop, showToast }: {
+function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
   state: AppState; setState: SetState; shop: Shop; showToast: (m: string) => void;
+  persistenceResult?: { state: AppState; ok: boolean; reason?: "conflict" | "unavailable" } | null;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("အားလုံး");
@@ -334,42 +336,45 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   const soldOutCount = shopItems.filter((i) => !i.isAvailable).length;
 
   useEffect(() => {
-    if (!pendingMenuSave || handledMenuSaveRef.current === pendingMenuSave.token) return;
-    const committed = state.items.find((candidate) =>
+    if (!pendingMenuSave || !persistenceResult || handledMenuSaveRef.current === pendingMenuSave.token) return;
+    const persistedItem = persistenceResult.state.items.find((candidate) =>
       candidate.id === pendingMenuSave.expected.id && candidate.shopId === pendingMenuSave.expected.shopId);
-    if (committed && JSON.stringify(committed) === JSON.stringify(pendingMenuSave.expected)) {
-      handledMenuSaveRef.current = pendingMenuSave.token;
+    if (!persistedItem || JSON.stringify(persistedItem) !== JSON.stringify(pendingMenuSave.expected)) return;
+    handledMenuSaveRef.current = pendingMenuSave.token;
+    if (persistenceResult.ok) {
       setEditingItem(null);
       showToast(pendingMenuSave.categoryMessage
         ? `${pendingMenuSave.successMessage} — ${pendingMenuSave.categoryMessage}`
         : pendingMenuSave.successMessage);
     } else {
-      handledMenuSaveRef.current = pendingMenuSave.token;
-      showToast("Menu မသိမ်းနိုင်ပါ — အခြားနေရာမှ ပြင်ထားနိုင်သောကြောင့် နောက်ဆုံးအချက်အလက်ကို ပြန်ဖွင့်ပြီး ပြင်ပါ");
+      showToast("Menu မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
     }
     setPendingMenuSave(null);
-  }, [state.items, pendingMenuSave, shop.id, showToast]);
+  }, [persistenceResult, pendingMenuSave, showToast]);
 
   useEffect(() => {
-    if (!pendingMenuMutation || handledMenuMutationRef.current === pendingMenuMutation.token) return;
+    if (!pendingMenuMutation || !persistenceResult || handledMenuMutationRef.current === pendingMenuMutation.token) return;
+    if (!pendingMenuMutation.verify(persistenceResult.state.items)) return;
     handledMenuMutationRef.current = pendingMenuMutation.token;
-    const committed = pendingMenuMutation.verify(state.items);
-    showToast(committed
+    showToast(persistenceResult.ok
       ? pendingMenuMutation.message
-      : "Menu ပြောင်းလဲမှု မအောင်မြင်ပါ — နောက်ဆုံးအချက်အလက်ကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+      : "Menu ပြောင်းလဲမှု မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
     setPendingMenuMutation(null);
-  }, [state.items, pendingMenuMutation, showToast]);
+  }, [persistenceResult, pendingMenuMutation, showToast]);
 
   useEffect(() => {
-    if (!pendingCategoryAdd || handledCategoryAddRef.current === pendingCategoryAdd.token) return;
-    handledCategoryAddRef.current = pendingCategoryAdd.token;
-    const latestCategories = ensureShopCategories(state.shopCategories, state.shops, state.items);
+    if (!pendingCategoryAdd || !persistenceResult || handledCategoryAddRef.current === pendingCategoryAdd.token) return;
+    const latestCategories = ensureShopCategories(
+      persistenceResult.state.shopCategories, persistenceResult.state.shops, persistenceResult.state.items,
+    );
     const exists = latestCategories.some((category) => category.name === pendingCategoryAdd.name);
-    showToast(exists
-      ? "\u201c" + pendingCategoryAdd.name + "\u201d ကို Admin shared အမျိုးအစားစာရင်းတွင် အတည်ပြုပြီးပါပြီ"
-      : "\u201c" + pendingCategoryAdd.name + "\u201d အမျိုးအစား မထည့်နိုင်ပါ — နောက်ဆုံးစာရင်းကို ပြန်စစ်ပါ");
+    if (!exists) return;
+    handledCategoryAddRef.current = pendingCategoryAdd.token;
+    showToast(persistenceResult.ok
+      ? `“${pendingCategoryAdd.name}” ကို Admin shared အမျိုးအစားစာရင်းတွင် သိမ်းဆည်းပြီးပါပြီ`
+      : `“${pendingCategoryAdd.name}” အမျိုးအစား မသိမ်းနိုင်ပါ — ထပ်ကြိုးစားပါ`);
     setPendingCategoryAdd(null);
-  }, [state.shopCategories, state.shops, state.items, pendingCategoryAdd, showToast]);
+  }, [persistenceResult, pendingCategoryAdd, showToast]);
 
   function applyItems(
     update: (items: MenuItem[]) => MenuItem[],
@@ -524,6 +529,11 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           onAddCategory={(name) => {
             if (pendingCategoryAdd) {
               showToast("အမျိုးအစား ထည့်သွင်းနေပါတယ် — ခဏစောင့်ပါ");
+              return;
+            }
+            const currentCategories = ensureShopCategories(state.shopCategories, state.shops, state.items);
+            if (currentCategories.some((category) => category.name === name)) {
+              showToast(`“${name}” အမျိုးအစား ရှိပြီးသားဖြစ်ပါတယ်`);
               return;
             }
             const categoryId = uid("cat");
