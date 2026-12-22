@@ -32,6 +32,12 @@ type OwnerTab = "orders" | "menu" | "sales" | "settings";
 /** Downscale a picked photo to an on-device data URL so localStorage
  *  stays healthy: menu photos max 800px, shop cover max 1200px. */
 async function photoToDataUrl(file: File, maxPx = 800): Promise<string> {
+  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
+  const maxBytes = 10 * 1024 * 1024;
+  const maxSourcePixels = 40_000_000;
+  if (!allowedTypes.has(file.type) || file.size <= 0 || file.size > maxBytes) {
+    throw new Error("unsupported image file");
+  }
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -40,11 +46,17 @@ async function photoToDataUrl(file: File, maxPx = 800): Promise<string> {
       img.onerror = () => reject(new Error("bad image"));
       img.src = url;
     });
-    const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
+    if (!img.naturalWidth || !img.naturalHeight
+      || img.naturalWidth * img.naturalHeight > maxSourcePixels) {
+      throw new Error("image dimensions exceed limit");
+    }
+    const scale = Math.min(1, maxPx / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(img.width * scale);
-    canvas.height = Math.round(img.height * scale);
-    canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("image processing unavailable");
+    context.drawImage(img, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL("image/jpeg", 0.82);
   } finally {
     URL.revokeObjectURL(url);
@@ -846,7 +858,7 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
 
         <div>
           <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">ပုံ</span>
-          <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="ပုံရွေးရန်"
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="hidden" aria-label="ပုံရွေးရန်"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhoto(f); }} />
           <div className="flex items-center gap-3">
             {photo ? (
@@ -1119,7 +1131,7 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
             Customer ဆိုင်စာရင်းမှာ ကတ်အပြည့် ဒီပုံ ပေါ်ပါမယ်။ အလျားရှည်တဲ့ ဆိုင်/အစားအစာ ပုံ တင်ရင် အလှဆုံးပါ။
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="ဆိုင်ပုံ ရွေးရန်"
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="hidden" aria-label="ဆိုင်ပုံ ရွေးရန်"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) void onCover(f); e.target.value = ""; }} />
             <button type="button" data-testid="shop-cover-upload" onClick={() => fileRef.current?.click()}
               className="min-h-[44px] rounded-full bg-teal-soft px-5 font-bold text-teal ring-1 ring-primary/30 active:scale-[0.98]">
