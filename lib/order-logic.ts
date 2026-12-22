@@ -306,9 +306,22 @@ export function applyAutoCancel(
   orders: Order[],
   now = Date.now(),
 ): { orders: Order[]; timedOut: Order[] } {
+  if (!Number.isSafeInteger(now) || now < 0 || !Number.isFinite(new Date(now).getTime())) {
+    return { orders, timedOut: [] };
+  }
+  const identityCounts = new Map<string, number>();
+  for (const order of orders) {
+    const key = JSON.stringify([order.shopId, order.id]);
+    identityCounts.set(key, (identityCounts.get(key) ?? 0) + 1);
+  }
   const timedOut: Order[] = [];
   const next = orders.map((o) => {
-    if (o.status === "pending" && now > o.acceptDeadline) {
+    const identity = JSON.stringify([o.shopId, o.id]);
+    const validDeadline = Number.isSafeInteger(o.acceptDeadline)
+      && o.acceptDeadline >= 0
+      && Number.isFinite(new Date(o.acceptDeadline).getTime());
+    if (o.status === "pending" && identityCounts.get(identity) === 1
+      && validDeadline && Array.isArray(o.history) && now > o.acceptDeadline) {
       const cancelled: Order = {
         ...o,
         status: "cancelled",
