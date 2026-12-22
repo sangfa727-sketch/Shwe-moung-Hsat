@@ -46,8 +46,10 @@ function onlineLabel(r: Rider): string {
 
 type RiderTab = "queue" | "earnings" | "profile";
 
-export function RiderView({ state, setState, showToast, lockedRiderId }: {
+export function RiderView({ state, setState, showToast, lockedRiderId, neonReadOnly = false }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
+  /** Neon identity is live, but delivery operations are not yet backed by Neon APIs. */
+  neonReadOnly?: boolean;
   /** Connected mode: အကောင့်နဲ့ ချိတ်ထားတဲ့ rider — ပြောင်းလို့မရ။ */
   lockedRiderId?: string | null;
 }) {
@@ -57,6 +59,22 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
   const [offlineConfirm, setOfflineConfirm] = useState(false);
   const rider = state.riders.find((r) => r.id === state.currentRiderId) ?? null;
   const detail = detailId ? state.orders.find((o) => o.id === detailId) ?? null : null;
+
+  // Do not expose local demo riders or local-only delivery/settlement mutations to Neon users.
+  if (neonReadOnly) {
+    return (
+      <section role="status" data-testid="neon-rider-workflows-locked" className="card-premium rounded-[18px] p-5 space-y-3">
+        <h2 className="text-lg font-extrabold text-ink">Rider App — Backend မချိတ်ဆက်ရသေးပါ</h2>
+        <p className="text-sm leading-6 text-ink/70">
+          Rider အကောင့်အတည်ပြုခြင်း၊ Rider identity ချိတ်ဆက်ခြင်း၊ Order assignment၊ Delivery status နှင့် Settlement API များ မပြီးစီးသေးပါ။
+          လက်ရှိစက်ထဲရှိ နမူနာ Rider/Order များသည် အစစ်အမှန် ပို့ဆောင်ရေးတာဝန်များ မဟုတ်ပါ။
+        </p>
+        <p className="text-sm font-bold text-ink">
+          Rider record ကို Neon user နှင့် လုံခြုံစွာချိတ်ဆက်ပြီး API authorization ပြည့်စုံမှသာ လုပ်ငန်းဆောင်တာများကို ဖွင့်ပေးပါမည်။
+        </p>
+      </section>
+    );
+  }
 
   if (!rider) {
     return (
