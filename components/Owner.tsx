@@ -559,8 +559,8 @@ function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
               const latestCategories = ensureShopCategories(st.shopCategories, st.shops, st.items);
               const result = ensureSharedCategory(latestCategories, name, categoryId);
               // Publish a fresh snapshot even if a concurrent operation added the same
-      // category first; the acknowledgement effect will verify actual persisted state.
-      return { ...st, shopCategories: result.categories };
+              // category first; the acknowledgement effect will verify actual persisted state.
+              return { ...st, shopCategories: result.categories };
             });
           }} />
       )}
