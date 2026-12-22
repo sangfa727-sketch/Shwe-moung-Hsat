@@ -55,7 +55,14 @@ Constraints and indexes:
 - Only staff memberships may have explicit grants. Owner capabilities come from a server-side fixed owner policy, not editable grants.
 - The API validates permission keys against a server-owned allowlist.
 - Staff cannot grant permissions, manage membership, or grant a permission they do not have authority to delegate.
-- Initial catalogue should be narrow and action-oriented: `shop.profile.read`, `shop.profile.update`, `menu.read`, `menu.create`, `menu.update`, `menu.archive`, `orders.read`, `orders.accept`, `orders.prepare`, `orders.mark_ready`, `staff.read`, `staff.invite`, `staff.permissions.update`, `staff.revoke`, `reports.read`.
+- Canonical catalogue (must remain identical to `SHOP_MEMBERSHIP_PERMISSION_MODEL.md`):
+  - Shop profile/settings: `shop.profile.read`, `shop.profile.update`, `shop.hours.update`, `shop.status.update`.
+  - Menu: `menu.read`, `menu.create`, `menu.update`, `menu.archive`.
+  - Orders: `orders.read`, `orders.accept`, `orders.reject`, `orders.prepare`, `orders.mark_ready`.
+  - Staff administration: `staff.read`, `staff.invite`, `staff.permissions.manage`, `staff.suspend`, `staff.revoke`.
+  - Reports: `reports.read`.
+- `staff.permissions.manage` is the sole canonical grant-management key; do not use the deprecated alias `staff.permissions.update`.
+- Permission keys are stable API/domain actions, not UI tabs. The same server-owned allowlist must be used by grant validation, authorization checks, owner delegation rules, tests, and any optional UI presets.
 - Do not add wildcard grants.
 
 ### 2.3 `shop_membership_events` (audit history)
