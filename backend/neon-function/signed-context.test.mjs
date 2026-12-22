@@ -41,6 +41,16 @@ describe("createContextSigner", () => {
     expect(() => badClock(subject)).toThrow();
     const badNonce = createContextSigner({ keyId: "k1", secret, audience: "db", now: () => 1, nonce: () => "bad" });
     expect(() => badNonce(subject)).toThrow();
+    const uppercaseNonce = createContextSigner({
+      keyId: "k1", secret, audience: "db", now: () => 1, nonce: () => nonce.toUpperCase(),
+    });
+    const encoded = uppercaseNonce(subject).split(".")[2];
+    expect(JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"))[5]).toBe(nonce);
+    const overflowingClock = createContextSigner({
+      keyId: "k1", secret, audience: "db", now: () => Number.MAX_SAFE_INTEGER - 1,
+      nonce: () => nonce, ttlSeconds: 60,
+    });
+    expect(() => overflowingClock(subject)).toThrow("Invalid RLS context expiry");
   });
 });
 
