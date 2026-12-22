@@ -151,3 +151,16 @@ Reviewed the current PR HEAD source for `components/App.tsx`, `lib/neon-auth.ts`
 4. Preserve existing local data during any later repository cutover; do not clear localStorage or infer server ownership from local/demo markers.
 
 This was a source/configuration audit only. No Supabase or Neon credentials were read, added, or changed; no database, Function, deployment, or Production configuration was modified.
+
+## 10. Legacy Supabase activation hard-disable (2026-12-22)
+
+A minimal safety change was committed after the Section 9 source audit:
+
+- `lib/supabase-config.ts` no longer reads Supabase environment variables and `isSupabaseConfigured()` now always returns false. Stale or accidentally injected Supabase URL/key values therefore cannot activate the legacy connected data path through the existing configuration gate.
+- `lib/__tests__/supabase.test.ts` now asserts that even syntactically valid legacy credentials remain disabled.
+- `docs/SUPABASE_SETUP.md` is explicitly marked retired and warns not to follow the old setup instructions or add Supabase credentials to source, Actions secrets, Pages build variables, or deployment environments.
+- The existing Supabase adapter modules and package dependency are intentionally retained for now because App imports and legacy tests still reference them. Removing them in this same change would create avoidable regression risk. They are not an approved backend path.
+
+### Verification boundary
+
+This change hard-disables the Supabase configuration gate; it does not migrate local business data to Neon, implement operational Neon APIs, or make shop/order/rider workflows cross-device. The legacy adapter cleanup remains pending a dedicated dependency/import/test audit. CI must pass on the exact resulting PR HEAD before this change is considered verified. No credentials, database, Function, branch, deployment, or Production configuration were changed.
