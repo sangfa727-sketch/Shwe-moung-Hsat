@@ -218,6 +218,11 @@ describe("menu item helpers", () => {
     const one = bulkSetAvailable(items, "s1", false, "အသုပ်");
     expect(one.map((i) => i.isAvailable)).toEqual([true, false, true]);
   });
+  it("bulk availability and category filtering normalize legacy category whitespace", () => {
+    const legacy = { ...item, category: " အသုပ် " };
+    expect(bulkSetAvailable([legacy], "s1", false, "အသုပ်")[0].isAvailable).toBe(false);
+    expect(filterMenuItems([legacy], "s1", "", "အသုပ်")).toEqual([legacy]);
+  });
   it("filterMenuItems searches name/category and filters", () => {
     const items = [item, { ...item, id: "i2", name: "လက်ဖက်သုပ်", category: "အသုပ်" }];
     expect(filterMenuItems(items, "s1", "လက်ဖက်", "အားလုံး").map((i) => i.id)).toEqual(["i2"]);
