@@ -13,9 +13,22 @@ function request(userId, policy) {
 }
 
 describe("createRateLimiter", () => {
-  it("uses a bounded isolate-local fallback when shared-service credentials are absent", async () => {
+  it("fails closed when shared-service credentials are absent by default", async () => {
     const fetchImpl = vi.fn();
     const limiter = createRateLimiter({ url: "", token: "", fetchImpl });
+
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toEqual({ status: "unavailable" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("allows bounded isolate-local fallback only when explicitly opted in", async () => {
+    const fetchImpl = vi.fn();
+    const limiter = createRateLimiter({
+      url: "",
+      token: "",
+      fetchImpl,
+      allowLocalFallback: true,
+    });
 
     await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
       status: "ok",
@@ -40,8 +53,8 @@ describe("createRateLimiter", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it("isolates local counters by authenticated user and endpoint scope", async () => {
-    const limiter = createRateLimiter({ url: "", token: "" });
+  it("isolates opted-in local counters by authenticated user and endpoint scope", async () => {
+    const limiter = createRateLimiter({ url: "", token: "", allowLocalFallback: true });
 
     await limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest));
     await expect(limiter(request(userB, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
