@@ -42,6 +42,36 @@ describe("rider order detail isolation", () => {
   });
 });
 
+describe("rider transition timestamp validation", () => {
+  const invalidTimestamps = [
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    -1,
+    Number.MAX_SAFE_INTEGER + 1,
+    8_640_000_000_000_001,
+  ];
+
+  it.each(invalidTimestamps)("rejects invalid transition timestamp %s without mutating the order", (now) => {
+    const ready = baseOrder();
+    const assigned = assignRider(ready, riderA, NOW).order;
+    const picked = pickupOrder(assigned, NOW).order;
+    const failed = failDelivery(assigned, "မပို့နိုင်ပါ", NOW).order;
+
+    expect(assignRider(ready, riderA, now)).toMatchObject({ ok: false, reason: "invalid-timestamp", order: ready });
+    expect(unassignRider(assigned, now)).toMatchObject({ ok: false, reason: "invalid-timestamp", order: assigned });
+    expect(pickupOrder(assigned, now)).toMatchObject({ ok: false, reason: "invalid-timestamp", order: assigned });
+    expect(deliverOrder(picked, {}, now)).toMatchObject({ ok: false, reason: "invalid-timestamp", order: picked });
+    expect(failDelivery(assigned, "မပို့နိုင်ပါ", now)).toMatchObject({ ok: false, reason: "invalid-timestamp", order: assigned });
+    expect(adminCancelFailed(failed, "ပယ်ဖျက်ရန်", now)).toMatchObject({ ok: false, reason: "invalid-timestamp", order: failed });
+  });
+
+  it("accepts a valid epoch timestamp at the lower bound", () => {
+    const result = assignRider(baseOrder(), riderA, 0);
+    expect(result.ok).toBe(true);
+    expect(result.order.assignedAt).toBe(0);
+  });
+});
+
 describe("assignment rules", () => {
   it("assigns an active rider to a ready order -> assigned with snapshot", () => {
     const r = assignRider(baseOrder(), riderA, NOW);
