@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { isSupabaseConfigured } from "../supabase-config";
 import {
-  authErrorMessage, mergeRemoteSlice, syncStateDiff,
+  authErrorMessage, syncStateDiff,
 } from "../supabase";
 import {
-  isAllowedTransition, itemFromRow, itemToRow, orderFromRow, orderToRow,
+  isAllowedTransition, itemFromRow, itemToRow, mergeRemoteSlice, orderFromRow, orderToRow,
   profileFromRow, shopFromRow, shopToRow, visibleTabs, wardFromRow, wardToRow,
   type Profile,
 } from "../supabase-domain";
