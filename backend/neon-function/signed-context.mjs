@@ -3,6 +3,7 @@ import { inTransaction } from "./http-utils.mjs";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const KEY_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+const AUDIENCE_PATTERN = /^[A-Za-z0-9._:-]{1,160}$/;
 const MAX_TTL_SECONDS = 60;
 
 function decodeSecret(secret) {
@@ -27,7 +28,7 @@ export function createContextSigner({
   if (typeof keyId !== "string" || !KEY_ID_PATTERN.test(keyId)) {
     throw new Error("Invalid RLS context key ID");
   }
-  if (typeof audience !== "string" || audience.length < 1 || audience.length > 160) {
+  if (typeof audience !== "string" || !AUDIENCE_PATTERN.test(audience)) {
     throw new Error("Invalid RLS context audience");
   }
   if (!Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > MAX_TTL_SECONDS) {
@@ -49,8 +50,8 @@ export function createContextSigner({
       throw new Error("Invalid RLS context nonce");
     }
 
-    // The payload is a fixed-order JSON array. Sign the exact encoded bytes;
-    // the database verifier must validate this same byte-level contract.
+    // The payload is a fixed-order JSON array. The restricted audience alphabet
+    // keeps its JSON representation unambiguous for the database verifier.
     const payload = Buffer.from(JSON.stringify([
       1, subject.toLowerCase(), issuedAt, expiresAt, audience, requestNonce,
     ]), "utf8").toString("base64url");
