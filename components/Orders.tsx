@@ -1085,8 +1085,11 @@ export function AdminOrders({ state, setState, showToast }: {
   const activeCount = state.orders.filter(isActiveOrder).length;
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
-  const assignable = orders.filter((o) => canAssignRider(o));
-  const activeRiders = state.riders.filter(isRiderOnline);
+  // Bulk assignment uses Order IDs only, so ambiguous duplicate IDs must never be selectable.
+  const assignable = orders.filter((o) =>
+    canAssignRider(o) && state.orders.filter((candidate) => candidate.id === o.id).length === 1);
+  const activeRiders = state.riders.filter((rider) =>
+    isRiderOnline(rider) && findUniqueRider(state.riders, rider.id) === rider);
 
   const statusChips: [AdminStatusFilter, string][] = [
     ["all", "အားလုံး"],
@@ -1104,14 +1107,27 @@ export function AdminOrders({ state, setState, showToast }: {
   const extraFilters = (wardId !== "all" ? 1 : 0) + (shopId !== "all" ? 1 : 0) + (datePreset !== "all" ? 1 : 0);
 
   function doBulkAssign() {
-    const rider = findUniqueRider(state.riders, bulkRiderId);
-    if (!rider) { showToast("Rider အရင် ရွေးပေးပါ"); return; }
-    if (selected.length === 0) { showToast("Order အရင် ရွေးပေးပါ"); return; }
-    const r = bulkAssignRider(state.orders, selected, rider);
-    setState((st) => (st ? { ...st, orders: r.orders } : st));
+    if (!findUniqueRider(state.riders, bulkRiderId)) {
+      showToast("Rider အရင် ရွေးပေးပါ");
+      return;
+    }
+    const visibleSelected = selected.filter((id) => assignable.some((order) => order.id === id));
+    if (visibleSelected.length === 0) {
+      showToast("လက်ရှိစာရင်းထဲက Order အရင် ရွေးပေးပါ");
+      return;
+    }
+    // Re-resolve the rider and recompute against the latest state to avoid overwriting
+    // concurrent order/rider changes with a stale render snapshot.
+    setState((st) => {
+      if (!st) return st;
+      const latestRider = findUniqueRider(st.riders, bulkRiderId);
+      if (!latestRider || !isRiderOnline(latestRider)) return st;
+      const result = bulkAssignRider(st.orders, visibleSelected, latestRider);
+      return result.assigned > 0 ? { ...st, orders: result.orders } : st;
+    });
     setSelected([]);
     setBulkMode(false);
-    showToast(`${rider.name} ကို order ${r.assigned} ခု ပေးပြီးပါပြီ${r.skipped.length ? ` · မပေးနိုင်တာ ${r.skipped.length} ခု` : ""}`);
+    showToast("နောက်ဆုံးအခြေအနေကို ပြန်စစ်ပြီး ခန့်အပ်နိုင်တဲ့ Order များကိုသာ ပြင်ဆင်ထားပါတယ်။");
   }
 
   return (
@@ -1143,7 +1159,7 @@ export function AdminOrders({ state, setState, showToast }: {
           <div className="flex flex-wrap gap-1.5">
             {assignable.map((o) => (
               <Chip key={o.id} testId={`bulk-order-${o.id}`} active={selected.includes(o.id)}
-                onClick={() => setSelected(selected.includes(o.id) ? selected.filter((x) => x !== o.id) : [...selected, o.id])}>
+                onClick={() => setSelected((current) => current.includes(o.id) ? current.filter((x) => x !== o.id) : [...current, o.id])}>
                 {o.code} · {o.shopName}
               </Chip>
             ))}
