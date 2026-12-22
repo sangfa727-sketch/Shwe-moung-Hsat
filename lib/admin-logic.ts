@@ -162,18 +162,30 @@ export function filterByDateRange(orders: Order[], fromTs: number | null, toTs: 
   });
 }
 
+/** Resolve a Rider only when its ID is unique; malformed duplicate identities fail closed. */
+export function findUniqueRider(riders: Rider[], riderId: string): Rider | undefined {
+  if (!riderId?.trim()) return undefined;
+  const matches = riders.filter((rider) => rider.id === riderId);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 export interface BulkAssignResult { orders: Order[]; assigned: number; skipped: string[] }
 
-/** Assign one rider to many orders; ineligible ones are skipped by code. */
+/** Assign one rider to many orders; ambiguous order IDs and ineligible rows fail closed. */
 export function bulkAssignRider(
   orders: Order[], orderIds: string[], rider: Rider, now = Date.now(),
 ): BulkAssignResult {
   let assigned = 0;
   const skipped: string[] = [];
   const idSet = new Set(orderIds);
+  const counts = new Map<string, number>();
+  for (const order of orders) counts.set(order.id, (counts.get(order.id) ?? 0) + 1);
   const next = orders.map((o) => {
     if (!idSet.has(o.id)) return o;
-    if (!canAssignRider(o) || o.riderId === rider.id) { skipped.push(o.code); return o; }
+    if (counts.get(o.id) !== 1 || !canAssignRider(o) || o.riderId === rider.id) {
+      skipped.push(o.code);
+      return o;
+    }
     const r = assignRider(o, rider, now);
     if (!r.ok) { skipped.push(o.code); return o; }
     assigned += 1;
