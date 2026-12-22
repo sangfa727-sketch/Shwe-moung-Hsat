@@ -199,3 +199,8 @@ Treat `pg_session_jwt` as the leading candidate for a controlled prototype, **no
 - Least-privilege execution grants for extension functions and protection against falling back to user-settable claims.
 
 If the actual Managed Better Auth token does not satisfy the extension's JTI contract, do not patch around it by trusting unsigned claims or weakening validation. Evaluate an upstream-supported compatibility change or a separate vetted verifier architecture. No extension installation, GUC configuration, DDL, grants, RLS, Function configuration, deployment, or Production change is authorized or performed by this design note.
+
+
+### Upstream test-suite compatibility note
+
+A read-only review of upstream `tests/pg_session_jwt.rs` confirms that its JTI fixtures are integer sequences (`1`, `2`, `3`) and that the negative test rejects a lower JTI after a higher one. The test harness deliberately runs tests single-threaded to avoid concurrent update failures. This reinforces that a normal Better Auth random-string `jti` is not accepted by the inspected implementation as-is. It also means backend/thread affinity and pool reuse must be tested explicitly; the extension's JTI state is backend-local, not a durable global replay ledger. These upstream tests do not establish issuer/audience enforcement, JWKS rotation behavior, or safe startup-key custody for this application's driver.
