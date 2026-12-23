@@ -130,14 +130,32 @@ describe("Neon Function fetch integration", () => {
   });
 
   it("fails closed when the shared rate limiter is unavailable", async () => {
-    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
     state.rateResult = { status: "unavailable" };
     const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
     expect(response.status).toBe(503);
   });
 
   it("returns profile data through a committed transaction for an authenticated user", async () => {
-    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
     const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -149,7 +167,16 @@ describe("Neon Function fetch integration", () => {
   });
 
   it("returns 429 with Retry-After when the authenticated user exceeds the limit", async () => {
-    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
     state.rateResult = { status: "ok", allowed: false, limit: 60, remaining: 0, retryAfterSeconds: 17 };
     const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
     expect(response.status).toBe(429);
@@ -160,7 +187,16 @@ describe("Neon Function fetch integration", () => {
   });
 
   it("validates and persists profile PATCH within a committed transaction", async () => {
-    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
     const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -173,7 +209,16 @@ describe("Neon Function fetch integration", () => {
   });
 
   it("rejects invalid profile PATCH payloads without opening a transaction", async () => {
-    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
     const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -184,7 +229,16 @@ describe("Neon Function fetch integration", () => {
   });
 
   it("rolls back and releases the client when a profile update fails", async () => {
-    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
     state.failProfileUpdate = true;
     const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
       method: "PATCH",
@@ -198,7 +252,16 @@ describe("Neon Function fetch integration", () => {
   });
 
   it("does not expose the retired public role-request endpoint", async () => {
-    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
     const response = await fetchHandler(new Request("https://api.example.test/v1/role-requests", {
       method: "POST",
       headers: { "content-type": "application/json" },
