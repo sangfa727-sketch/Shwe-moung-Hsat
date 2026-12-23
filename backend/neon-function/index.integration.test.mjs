@@ -52,6 +52,7 @@ describe("Neon Function fetch integration", () => {
     });
     state.clientQuery.mockImplementation(async (sql) => {
       if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+      if (sql.includes("set_config('request.jwt.claims'")) return { rows: [] };
       if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
       if (sql.includes("INSERT INTO public.profiles")) return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Test", phone: null }], rowCount: 1 };
       if (sql.includes("UPDATE public.profiles")) {
