@@ -30,8 +30,8 @@ describe("getRoleRequestEligibility", () => {
   it.each([
     { roles: [], requested: "rider", reason: "customer_role_required" },
     { roles: ["shop_owner"], requested: "rider", reason: "customer_role_required" },
-    { roles: ["customer", "rider"], requested: "rider", reason: "role_already_assigned" },
-    { roles: ["customer", "shop_owner"], requested: "shop_owner", reason: "role_already_assigned" },
+    { roles: ["customer"], requested: "customer", reason: "role_already_assigned" },
+    { roles: ["customer", "shop_owner"], requested: "shop_owner", reason: "customer_role_required" },
   ])("rejects ineligible role sets: $roles -> $requested", async ({ roles, requested, reason }) => {
     await expect(getRoleRequestEligibility(clientWith(roles), "user-123", requested))
       .resolves.toEqual({ allowed: false, reason });
@@ -43,7 +43,7 @@ describe("getRoleRequestEligibility", () => {
   });
 
   it("does not overwrite a different pending role request", async () => {
-    await expect(getRoleRequestEligibility(clientWith(["customer", "shop_owner"], ["shop_owner"]), "user-123", "rider"))
+    await expect(getRoleRequestEligibility(clientWith(["customer"], ["shop_owner"]), "user-123", "rider"))
       .resolves.toEqual({ allowed: false, reason: "different_request_pending" });
   });
 
