@@ -915,8 +915,14 @@ export function AdminRiders({ state, setState, showToast }: {
   function upsertRider(rider: Rider) {
     setState((st) => {
       if (!st) return st;
-      const exists = st.riders.some((r) => r.id === rider.id);
-      return { ...st, riders: exists ? st.riders.map((r) => (r.id === rider.id ? rider : r)) : [...st.riders, rider] };
+      const matches = st.riders.filter((candidate) => candidate.id === rider.id);
+      if (matches.length > 1) return st;
+      return {
+        ...st,
+        riders: matches.length === 1
+          ? st.riders.map((candidate) => candidate === matches[0] ? rider : candidate)
+          : [...st.riders, rider],
+      };
     });
   }
 
@@ -936,11 +942,12 @@ export function AdminRiders({ state, setState, showToast }: {
       {state.riders.length === 0 && (
         <EmptyState title="Rider မရှိသေးပါ" body="“Rider ထည့်ရန်” ကို နှိပ်ပြီး ပထမဆုံး rider ထည့်လိုက်ပါ။" />
       )}
-      {state.riders.map((rider) => {
+      {state.riders.map((rider, index) => {
+        const unique = findUniqueRider(state.riders, rider.id) === rider;
         const active = riderActiveDeliveries(state.orders, rider.id);
         const summary = riderDaySummary(state.orders, rider.id, now);
         return (
-          <article key={rider.id} className="card-premium rounded-[16px] p-3" data-testid={`admin-rider-${rider.id}`}>
+          <article key={`${rider.id}:${index}`} className="card-premium rounded-[16px] p-3" data-testid={`admin-rider-${rider.id}-${index}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h4 className="font-extrabold leading-normal">
@@ -955,13 +962,17 @@ export function AdminRiders({ state, setState, showToast }: {
                   {!rider.isActive ? "နားထားသည် (Admin)" : rider.isOnline === false ? "Offline (rider ကိုယ်တိုင်)" : "Online · ပို့ဆောင်နေသည်"}
                 </p>
               </div>
-              <Toggle
-                label={`${rider.name} ပို့ဆောင်/နား`} on={rider.isActive}
-                onChange={(v) => {
-                  upsertRider({ ...rider, isActive: v });
-                  showToast(v ? `${rider.name} ပြန်ပို့ဆောင်ပါပြီ` : `${rider.name} နားထားပြီးပါပြီ`);
-                }}
-              />
+              {unique ? (
+                <Toggle
+                  label={`${rider.name} ပို့ဆောင်/နား`} on={rider.isActive}
+                  onChange={(v) => {
+                    upsertRider({ ...rider, isActive: v });
+                    showToast(v ? `${rider.name} ပြန်ပို့ဆောင်ပါပြီ` : `${rider.name} နားထားပြီးပါပြီ`);
+                  }}
+                />
+              ) : (
+                <span className="rounded-full bg-danger-soft px-3 py-2 text-xs font-bold text-danger">ID ထပ်နေသည်</span>
+              )}
             </div>
             {!summary.isComplete && <p role="alert" data-testid={`admin-rider-summary-incomplete-${rider.id}`} className="mt-2 text-xs font-semibold text-danger">Order ငွေစာရင်း စစ်ဆေးရန်လိုသည်။</p>}
             <div className="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -981,16 +992,22 @@ export function AdminRiders({ state, setState, showToast }: {
                 {active.map((o) => `${o.code} (${STATUS_LABELS[o.status]}, ${formatClock(o.etaDeadline)} အတွင်း)`).join(" · ")}
               </p>
             )}
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" data-testid={`admin-rider-edit-${rider.id}`} onClick={() => setEditing(rider)}
-                className="min-h-[44px] rounded-full bg-teal-soft font-bold text-teal ring-1 ring-primary/30 active:scale-[0.98]">ပြင်ရန်</button>
-              <button type="button" data-testid={`admin-rider-delete-${rider.id}`}
-                onClick={() => {
-                  if (active.length > 0) { showToast("ပို့နေဆဲ order ရှိနေလို့ ဒီ rider ကို ဖျက်လို့မရပါ"); return; }
-                  setDeleteId(rider.id);
-                }}
-                className="min-h-[44px] rounded-full bg-danger-soft font-bold text-danger ring-1 ring-danger/20 active:scale-[0.98]">ဖျက်ရန်</button>
-            </div>
+            {unique ? (
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button type="button" data-testid={`admin-rider-edit-${rider.id}`} onClick={() => setEditing(rider)}
+                  className="min-h-[44px] rounded-full bg-teal-soft font-bold text-teal ring-1 ring-primary/30 active:scale-[0.98]">ပြင်ရန်</button>
+                <button type="button" data-testid={`admin-rider-delete-${rider.id}`}
+                  onClick={() => {
+                    if (active.length > 0) { showToast("ပို့နေဆဲ order ရှိနေလို့ ဒီ rider ကို ဖျက်လို့မရပါ"); return; }
+                    setDeleteId(rider.id);
+                  }}
+                  className="min-h-[44px] rounded-full bg-danger-soft font-bold text-danger ring-1 ring-danger/20 active:scale-[0.98]">ဖျက်ရန်</button>
+              </div>
+            ) : (
+              <p role="alert" className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+                Rider ID တူညီသော မှတ်တမ်းများရှိနေသောကြောင့် ပြင်ဆင်ခြင်း၊ ရပ်နားခြင်းနှင့် ဖျက်ခြင်းကို ပိတ်ထားပါတယ်။ Admin စစ်ဆေးရန်လိုပါတယ်။
+              </p>
+            )}
           </article>
         );
       })}
@@ -1011,13 +1028,24 @@ export function AdminRiders({ state, setState, showToast }: {
           title="Rider ဖျက်မလား?" body="ဒီ rider ကို စာရင်းကနေ ဖျက်လိုက်ပါမယ်။ ပို့ပြီးသား order မှတ်တမ်းတွေကတော့ ကျန်နေပါမယ်။"
           confirmLabel="ဖျက်မယ်" onCancel={() => setDeleteId(null)}
           onConfirm={() => {
-            setState((st) => (st ? {
-              ...st,
-              riders: st.riders.filter((r) => r.id !== deleteId),
-              currentRiderId: st.currentRiderId === deleteId ? null : st.currentRiderId,
-            } : st));
+            const target = findUniqueRider(state.riders, deleteId);
+            if (!target) {
+              setDeleteId(null);
+              showToast("Rider ID မထူးခြားတော့ပါ — Admin ပြန်စစ်ရန်လိုပါတယ်");
+              return;
+            }
+            setState((st) => {
+              if (!st) return st;
+              const latest = findUniqueRider(st.riders, deleteId);
+              if (!latest) return st;
+              return {
+                ...st,
+                riders: st.riders.filter((candidate) => candidate !== latest),
+                currentRiderId: st.currentRiderId === deleteId ? null : st.currentRiderId,
+              };
+            });
             setDeleteId(null);
-            showToast("Rider ဖျက်ပြီးပါပြီ");
+            showToast("Rider ဖျဖျပြီးပါပြီ");
           }}
         />
       )}
