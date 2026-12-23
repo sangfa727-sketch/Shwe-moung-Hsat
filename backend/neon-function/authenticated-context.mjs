@@ -20,6 +20,7 @@ export async function inAuthenticatedTransaction(pool, user, callback, {
     throw new Error("Verified JWT claims and transaction callback are required");
   }
   if (typeof claims.sub !== "string" || !UUID_PATTERN.test(claims.sub)
+    || typeof user.id !== "string" || user.id.toLowerCase() !== claims.sub.toLowerCase()
     || typeof claims.iss !== "string" || !claims.iss
     || !(typeof claims.aud === "string"
       || (Array.isArray(claims.aud) && claims.aud.length > 0
