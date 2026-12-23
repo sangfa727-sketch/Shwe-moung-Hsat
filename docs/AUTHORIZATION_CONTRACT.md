@@ -29,7 +29,7 @@ Keep one authenticated user identity. Do not create separate accounts or databas
 
 Shop Owner and Shop Staff are not sufficient authorization facts by themselves. The API must resolve the exact shop membership and its state. One user may own multiple shops and may be staff in another shop. Membership and permissions in one shop never carry into another.
 
-Customer and Rider identities may coexist with shop memberships. A user may have multiple logical roles without receiving an indiscriminate union of every shop's permissions.
+An account has exactly one active application role. Customer, Shop Owner, Rider, Staff, Admin, and Super Admin roles are mutually exclusive; no multi-role combination is valid. Shop-scoped membership and permissions must not be represented by adding a second global role.
 
 ## 3. Shop membership lifecycle
 
@@ -100,18 +100,13 @@ Rules:
 
 ## 7. Role request, approval, and provisioning
 
-Public registration may create only a Customer identity. Shop Owner and Rider onboarding creates pending applications, not operational privileges.
+Public self-registration creates a Customer account only. There is no self-service Shop Owner or Rider role application.
 
-Required lifecycle:
-1. Authenticated user submits a validated application.
-2. API stores it as pending; no elevated role or membership is granted.
-3. Authorized reviewer approves/rejects it with an audit record.
-4. Approval transactionally provisions the role and required resource/membership.
-5. If provisioning fails, approval rolls back or remains retryable and non-active. Never leave an approved request without its required authorization resource.
-6. Rejection grants nothing. Reapplication follows explicit policy.
-7. Concurrent/duplicate approvals are idempotent and cannot create duplicate resources or memberships.
+Shop Owner onboarding is externally recruited: Admin selects the candidate and provides Shop App access; the candidate signs up with their own email; Admin verifies the exact authenticated account UUID and explicitly approves it. Approval must atomically replace the Customer role with the single Shop Owner role and establish the approved shop ownership/membership. Before approval, the candidate has no Shop operational access.
 
-Owner approval must explicitly define whether it creates a new shop or attaches an existing shop. Rider approval must define the rider profile and verification/assignment prerequisites.
+Rider onboarding is externally recruited and provisioned by Admin; there is no public Rider application. Shop Staff are hired outside the app and have no public signup or role application. Any future Staff access must be a separate controlled, shop-scoped least-privilege membership process.
+
+Approval must be idempotent and transactionally coupled to required resource provisioning. If provisioning fails, role replacement rolls back or remains inactive. Admin actor, target account UUID, reason, timestamp, and outcome must be audited.
 
 ## 8. Admin and Super Admin trust boundary
 
@@ -132,7 +127,7 @@ Owner approval must explicitly define whether it creates a new shop or attaches 
 | Rider App | Rider | Verified rider identity plus order/zone assignment and action permission |
 | Internal Admin Control Panel | Admin, Super Admin | Explicit platform-admin policy and action-specific checks |
 
-A user may be eligible for multiple shells. Shell selection never changes server-side authority. Hiding a route is not API authorization.
+A user is eligible for exactly one app shell according to the single active role. Shell selection never changes server-side authority. Hiding a route is not API authorization.
 
 ## 10. Required security tests before operational API enablement
 
@@ -158,8 +153,10 @@ Before schema work, produce a reviewed schema proposal and migration plan with b
 
 ## 12. Current known gaps
 
-- Persisted role constraint and API role parser currently support Customer, Shop Owner, Rider, and Admin only.
-- Shop Staff and Super Admin are not implemented in persistence/API.
+- Persisted role constraint and API role parser currently support Customer, Shop Owner, Rider, and Admin only, and the parser still assumes Customer is a permanent base role.
+- The current schema/parser do not yet enforce exactly one active role per account; Shop Staff and Super Admin are not implemented in persistence/API.
+- The API still exposes the legacy self-service `POST /v1/role-requests` route and frontend role-request UI; both contradict the approved single-role onboarding policy.
+- `GET /v1/me` currently invokes `ensure_customer_role`; this must be changed so it cannot re-add Customer after an Admin-provisioned role transition.
 - No shop membership or per-shop permission persistence/API exists.
 - No admin approval/provisioning workflow exists.
 - Operational Neon APIs and tenant-aware RLS are not enabled.
@@ -179,7 +176,7 @@ Admin is a constrained operational role. An Admin may perform only the following
 
 | Capability | Allowed scope | Required controls |
 |---|---|---|
-| `platform.role_requests.review` | Review Shop Owner/Rider applications | Review decision + actor/reason audit; approval provisions only the approved target resource |
+| `platform.shops.review` | Review Admin-selected Shop Owner onboarding and shop approval | Exact account UUID + shop binding; single-role replacement; actor/reason audit |
 | `platform.shops.review` | Review shop applications | Pending-only state transition; approval must atomically establish the matching active owner membership |
 | `platform.shops.suspend` | Suspend/resume a shop | Reason required; cannot bypass policy or erase history |
 | `platform.orders.read` | Operational order support | Minimized customer PII; no unrestricted export |
@@ -226,11 +223,11 @@ Super Admin does not receive a general-purpose SQL console or permission to bypa
 | Admin account/role governance | No | No | No | No | No | Controlled only |
 | Security policy / break-glass | No | No | No | No | No | Controlled, audited only |
 
-A platform role never implies a shop membership. A shop membership never implies platform authority. A user with multiple roles must pass the policy for the exact target resource and action; permissions must not be unioned across unrelated scopes.
+A platform role never implies a shop membership. A shop membership never implies platform authority. Each account has exactly one global application role; shop-specific permissions are separate scoped grants and never create a second global role.
 
 ## 14. Route-level API enforcement contract
 
-The paths below are target route families, not currently implemented endpoints. The only implemented Neon API routes remain `/health`, `GET/PATCH /v1/me`, and `POST /v1/role-requests`. Do not enable a route until its matching authorization helper, RLS policy, integration tests, and frontend data contract are complete.
+The paths below are target route families, not currently implemented endpoints. The currently implemented Neon API still includes the legacy `POST /v1/role-requests` endpoint, which conflicts with the approved single-role policy and must be removed before release. Do not enable any Admin provisioning route until its matching authorization helper, RLS policy, integration tests, and frontend data contract are complete.
 
 | API family (target) | Allowed principal | Mandatory server-side authorization |
 |---|---|---|
