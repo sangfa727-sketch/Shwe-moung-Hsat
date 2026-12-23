@@ -219,7 +219,7 @@ export function isValidStoredStateShape(value: unknown): value is AppState {
       hasString(entry, "description") && hasFiniteNumber(entry, "prepMinutes") &&
       typeof entry.isOpen === "boolean" &&
       (entry.menuCategories === undefined || (Array.isArray(entry.menuCategories) && entry.menuCategories.every((x) => typeof x === "string"))) &&
-      (entry.closedDays === undefined || (Array.isArray(entry.closedDays) && entry.closedDays.every((x) => Number.isInteger(x))))) return false;
+      (entry.closedDays === undefined || (Array.isArray(entry.closedDays) && entry.closedDays.every((x) => Number.isInteger(x)))))) return false;
 
   if (!candidate.items.every((entry) => isRecord(entry) &&
       hasString(entry, "id") && hasString(entry, "shopId") &&
@@ -227,7 +227,7 @@ export function isValidStoredStateShape(value: unknown): value is AppState {
       hasString(entry, "category") && hasString(entry, "description") &&
       typeof entry.isAvailable === "boolean" &&
       (entry.options === undefined || (Array.isArray(entry.options) && entry.options.every((x) => typeof x === "string"))) &&
-      (entry.optionPrices === undefined || isRecord(entry.optionPrices))) return false;
+      (entry.optionPrices === undefined || isRecord(entry.optionPrices)))) return false;
 
   if (!isRecord(candidate.cart) ||
       !(candidate.cart.shopId === null || typeof candidate.cart.shopId === "string") ||
