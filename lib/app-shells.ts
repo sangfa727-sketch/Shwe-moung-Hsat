@@ -15,16 +15,16 @@ export type LogicalRole =
 
 export type AppShell = "customer" | "shop" | "rider" | "internal_admin";
 
-/** Only these roles may be selected during public account registration. */
-export const PUBLIC_SIGNUP_ROLES = ["customer", "shop_owner", "rider"] as const;
+/** Public self-registration is limited to Customer accounts. */
+export const PUBLIC_SIGNUP_ROLES = ["customer"] as const;
 export type PublicSignupRole = (typeof PUBLIC_SIGNUP_ROLES)[number];
 
 /** Staff is provisioned by a Shop Owner; privileged roles are provisioned internally. */
 export const ROLE_PROVISIONING: Readonly<Record<LogicalRole, "public_signup" | "shop_invitation" | "internal">> = {
   customer: "public_signup",
-  shop_owner: "public_signup",
+  shop_owner: "internal",
   shop_staff: "shop_invitation",
-  rider: "public_signup",
+  rider: "internal",
   admin: "internal",
   super_admin: "internal",
 };
@@ -54,16 +54,16 @@ export function availableShells(roles: readonly LogicalRole[]): AppShell[] {
   return [...shells];
 }
 
-/** Public signup never exposes Staff, Admin or Super Admin. */
+/** Public signup exposes Customer only; every other role is controlled provisioning. */
 export function isPublicSignupRole(value: string): value is PublicSignupRole {
   return (PUBLIC_SIGNUP_ROLES as readonly string[]).includes(value);
 }
 
 
 /**
- * Parse roles returned by the trusted API without silently downgrading unknown
- * or malformed assignments to Customer. The persisted schema currently supports
- * only four roles; new roles must be added through a coordinated backend rollout.
+ * Parse the single active role returned by the trusted API. Missing, duplicate,
+ * multi-role, unknown, or malformed assignments fail closed; never infer Customer
+ * as a permanent base role for non-Customer accounts.
  */
 export type PersistedAppRole = Extract<LogicalRole, "customer" | "shop_owner" | "rider" | "admin">;
 
@@ -79,6 +79,10 @@ export function parsePersistedRoles(value: unknown): PersistedAppRole[] {
     throw new Error("No active application role is assigned");
   }
 
+  if (value.length !== 1) {
+    throw new Error("Exactly one active application role must be assigned");
+  }
+
   const roles: PersistedAppRole[] = [];
   for (const candidate of value) {
     if (typeof candidate !== "string"
@@ -89,21 +93,18 @@ export function parsePersistedRoles(value: unknown): PersistedAppRole[] {
     if (!roles.includes(role)) roles.push(role);
   }
 
-  if (!roles.includes("customer")) {
-    throw new Error("Customer base role is missing");
-  }
   return roles;
 }
 
 
-/** Resolve app-route access from every persisted role, not a single display role. */
+/** Resolve app-route access only from one valid active application role. */
 export function hasAppContextRole(
   roles: readonly string[],
   appContext: "customer" | "shop_owner" | "rider",
 ): boolean {
-  if (appContext === "customer") return roles.includes("customer");
-  if (appContext === "shop_owner") {
-    return roles.includes("shop_owner") || roles.includes("shop_staff");
-  }
-  return roles.includes("rider");
+  if (roles.length !== 1) return false;
+  const [role] = roles;
+  if (appContext === "customer") return role === "customer";
+  if (appContext === "shop_owner") return role === "shop_owner";
+  return role === "rider";
 }
