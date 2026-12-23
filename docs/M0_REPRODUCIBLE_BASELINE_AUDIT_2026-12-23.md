@@ -57,6 +57,23 @@ No runtime CRUD privileges were returned for operational tables such as shops, m
 
 **Finding M0-03 — table-level SELECT is broader than column-level SELECT.** The runtime role can SELECT all columns and all rows from `profiles`, `role_requests`, and `user_roles` at the database privilege layer. The current API parameterizes queries and filters by the verified subject where appropriate, but RLS is disabled. Consider narrowing column-level SELECT and adding verified-subject RLS before expanding any business API. No privilege change was performed.
 
+### 4.1 Supplementary ACL, ownership, and default-privilege inventory
+
+A second read-only catalog pass expanded relation ACLs, column ACLs, default ACLs, and function ACLs. It confirmed:
+
+- All sampled `public` application relations in the inventory are owned by `shwe_mong_hsat_app`.
+- The runtime role has relation-level privileges only on `profiles`, `role_requests`, and `user_roles`; no runtime relation-level grants were returned for the other application tables or inspected sequences.
+- The runtime's column-level INSERT/UPDATE grants are exactly those enumerated above. No column-level SELECT grants were found; SELECT is table-level.
+- No PUBLIC relation ACL entries were returned for the inspected `public` and `neon_auth` relations.
+- The eight inspected `neon_auth` tables (`account`, `invitation`, `jwks`, `member`, `organization`, `project_config`, `session`, `user`, and `verification`) are owned by `neon_auth`; `shwe_mong_hsat_app` has SELECT and REFERENCES with grant option on those tables. This is provisioning-owner authority, not a grant to `smh_api_runtime`.
+- Default ACL entries include `neon_auth` owner defaults granting SELECT and REFERENCES with grant option to `shwe_mong_hsat_app`; `cloud_admin` defaults in `public` grant table/sequence privileges with grant option to `neon_superuser`. No default ACL entry for `smh_api_runtime` or PUBLIC was returned.
+- The inspected pgcrypto functions in `public` show PostgreSQL's default PUBLIC EXECUTE ACL, owned by `cloud_admin`. These are extension functions, not the application helper. `ensure_customer_role(uuid)` remains separately ACL-restricted to the application owner and runtime role, with no PUBLIC EXECUTE entry.
+- The inventory query returned 171 relation-ACL rows, 18 column-ACL rows, and 49 combined default/function ACL rows; no result set was truncated.
+
+**Finding M0-04 — bootstrap-owner and Auth-schema grants require explicit governance.** The application/bootstrap owner has grant-option access to Neon Auth tables and membership in privileged roles as separately documented. Keep this credential out of the Function runtime, capture the provisioning authority in a reviewed runbook, and avoid broadening it. No ACL changes were performed.
+
+**Interpretation caution:** the relation ACL query expands default owner privileges for relations whose ACL is NULL. Owner privileges in that output are not evidence of explicit GRANT statements. The findings above distinguish explicit runtime/Auth grants from owner rights and platform default ACLs.
+
 ## 5. RLS and operational boundary
 
 The previously verified Development state remains:
