@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, MenuItem, Order, Shop, Ward } from "@/lib/types";
 import {
   addToCart, cartTotals, clearCart, etaMinutes, formatMMK,
@@ -11,10 +11,12 @@ import {
   sortShops, type ShopSort,
 } from "@/lib/customer-logic";
 import { CustomerProfileView, FavouriteButton, toggleFavouriteInState } from "./Customer";
-import { acceptWithPrep } from "@/lib/owner-logic";
-import { loadState, saveState } from "@/lib/store";
+import { applyOrderActionToOrders } from "@/lib/order-action-logic";
+import { findUniqueOrder } from "@/lib/order-logic";
+import { loadStateWithSnapshot, saveStateIfUnchanged, STATE_STORAGE_KEY } from "@/lib/store";
+import { seedState } from "@/lib/seed";
 import {
-  applyAutoCancel, isActiveOrder, isUnassignedReady, reorderToCart, replaceOrder, transitionOrder,
+  applyAutoCancel, AUTO_CANCEL_REASON, isActiveOrder, isUnassignedReady, reorderToCart,
   type OrderAction,
 } from "@/lib/order-logic";
 import { riderActiveDeliveries } from "@/lib/rider-logic";
@@ -23,7 +25,11 @@ import { Checkout, CustomerOrders } from "./Orders";
 import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen } from "./Auth";
+import { isNeonOperationalWorkflowReadOnly } from "@/lib/neon-operational-capabilities";
+import { assertNeonProfileSessionIdentity } from "@/lib/neon-session-identity";
+import { hasAppContextRole } from "@/lib/app-shells";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
+import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, type NeonAppProfile } from "@/lib/neon-auth";
 import {
   fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
@@ -37,17 +43,83 @@ import {
 
 type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider" | "profile";
 
-export default function App() {
+export type AppContext = "customer" | "shop_owner" | "rider";
+
+export default function App({ appContext = "customer" }: { appContext?: AppContext }) {
   const sb = getSupabase();
-  const connected = isSupabaseConfigured() && sb !== null;
+  const authEnabled = isNeonAuthConfigured();
+  // Neon Auth identities must never be reused as Supabase data-layer identities.
+  // Until Neon operational APIs are ready, Neon mode stays read-only/demo for business workflows.
+  const connected = !authEnabled && isSupabaseConfigured() && sb !== null;
   const [state, setRawState] = useState<AppState | null>(null);
+  const [storageIssue, setStorageIssue] = useState<"conflict" | "unavailable" | "invalid" | null>(null);
+  const [persistenceResult, setPersistenceResult] = useState<{ state: AppState; ok: boolean; reason?: "conflict" | "unavailable" } | null>(null);
+  const storageSnapshotRef = useRef<string | null>(null);
+  const storageConflictRef = useRef(false);
+  const storageSaveChainRef = useRef<Promise<void>>(Promise.resolve());
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [authChecked, setAuthChecked] = useState(!connected);
+  const [neonProfile, setNeonProfile] = useState<NeonAppProfile | null>(null);
+  const neonProfileRef = useRef<NeonAppProfile | null>(null);
+  neonProfileRef.current = neonProfile;
+  const [neonSessionActive, setNeonSessionActive] = useState(false);
+  const [profileRetryKey, setProfileRetryKey] = useState(0);
+  const [authChecked, setAuthChecked] = useState<boolean>(!connected && !authEnabled);
   const [guest, setGuest] = useState(false);
   const [remoteError, setRemoteError] = useState("");
   const profileRef = useRef<Profile | null>(null);
   profileRef.current = profile;
+  // Prevent duplicate mismatch handling when the auth callback and session observer race.
+  const rejectedRoleSessionRef = useRef<string | null>(null);
   const syncChain = useRef<Promise<void>>(Promise.resolve());
+  const handleNeonProfile = useCallback((remote: NeonAppProfile | null, errorMessage?: string, sessionPresent = Boolean(remote), sessionUserId?: string) => {
+    setNeonSessionActive(sessionPresent);
+    // A profile/API failure must not turn a valid Better Auth session into a signed-out state.
+    // Keep any previously loaded profile and expose an explicit retry path instead.
+    if (!remote && errorMessage && sessionPresent) {
+      // Never retain a profile from a previous account after a cross-account session switch.
+      if (neonProfileRef.current?.id !== sessionUserId) {
+        setNeonProfile(null);
+        setProfile(null);
+      }
+      setRemoteError(errorMessage);
+      setAuthChecked(true);
+      return;
+    }
+    const hasExactlyOneRole = Boolean(remote && remote.roles.length === 1);
+    const hasCurrentAppRole = Boolean(remote && hasExactlyOneRole && hasAppContextRole(remote.roles, appContext));
+    if (remote && !hasCurrentAppRole) {
+      // A route is not an authorization boundary: reject mismatched role sessions.
+      // The auth callback and session observer can report the same session concurrently.
+      setNeonSessionActive(false);
+      setNeonProfile(null);
+      setProfile(null);
+      setGuest(false);
+      setRemoteError("");
+      setAuthChecked(true);
+      const rejectionKey = remote.id + ":" + appContext;
+      if (rejectedRoleSessionRef.current !== rejectionKey) {
+        rejectedRoleSessionRef.current = rejectionKey;
+        showToast("ဤ App သို့ ဝင်ခွင့်မရှိပါ — သင့် Account Role နှင့် ကိုက်ညီသော App ကို အသုံးပြုပါ");
+        void neonAuth.signOut().then((result) => {
+          if (result.error) showToast("Role မကိုက်ညီသည့် Session ကို အလိုအလျောက်ထွက်မရပါ — Sign out ကို ပြန်လုပ်ပါ");
+        }).catch(() => {
+          showToast("Role မကိုက်ညီသည့် Session ကို အလိုအလျောက်ထွက်မရပါ — Sign out ကို ပြန်လုပ်ပါ");
+        });
+      }
+      return;
+    }
+    if (remote) rejectedRoleSessionRef.current = null;
+    else if (!errorMessage) rejectedRoleSessionRef.current = null;
+    setNeonProfile(remote);
+    setProfile(remote ? {
+      id: remote.id, role: remote.role, name: remote.name, phone: remote.phone,
+      shopId: remote.shopId, riderId: remote.riderId,
+    } : null);
+    setRemoteError(errorMessage || "");
+    setAuthChecked(true);
+    if (!remote) setGuest(false);
+    if (errorMessage) showToast(errorMessage);
+  }, [appContext]);
 
   // Connected mode: state အပြောင်းအလဲတိုင်းကို Supabase ဆီ diff sync ပို့တယ်။
   // Demo mode မှာတော့ အရင်အတိုင်း စက်ထဲမှာပဲ သိမ်းတယ်။
@@ -72,20 +144,76 @@ export default function App() {
     });
   };
   const [view, setView] = useState<View>("home");
+  const pendingOrderActionLockRef = useRef(false);
+  const [pendingOrderAction, setPendingOrderAction] = useState<{
+    orderId: string; shopId: string; action: OrderAction; reason?: string; prepExtraMinutes?: number;
+    phase: "queued" | "committing"; baselineHistoryLength?: number; expectedHistoryStatus?: string;
+  } | null>(null);
   const [shopDetailId, setShopDetailId] = useState<string | null>(null);
   const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const initial = loadState();
+    // Neon Auth mode must never hydrate another account's legacy device-local data.
+    // Keep existing localStorage untouched until a user-scoped backend store exists.
+    const loaded = authEnabled
+      ? { state: seedState(), snapshot: null, canPersist: true }
+      : loadStateWithSnapshot();
+    storageSnapshotRef.current = loaded.snapshot;
+    if (!loaded.canPersist) {
+      storageConflictRef.current = true;
+      setStorageIssue("invalid");
+    }
     // Connected mode: remote data မရောက်ခင် demo data ကို အစစ်လို မပြပါ။
     setRawState(connected
-      ? { ...initial, shops: [], items: [], orders: [], riders: [], cart: clearCart() }
-      : initial);
+      ? { ...loaded.state, shops: [], items: [], orders: [], riders: [], cart: clearCart() }
+      : loaded.state);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { if (state && !connected) saveState(state); }, [state, connected]);
+  useEffect(() => {
+    if (!state || connected || authEnabled) return;
+    const stateToSave = state;
+    if (storageConflictRef.current) {
+      setPersistenceResult({ state: stateToSave, ok: false, reason: "conflict" });
+      return;
+    }
+    storageSaveChainRef.current = storageSaveChainRef.current.then(async () => {
+      if (storageConflictRef.current) {
+        setPersistenceResult({ state: stateToSave, ok: false, reason: "conflict" });
+        return;
+      }
+      const saved = await saveStateIfUnchanged(stateToSave, storageSnapshotRef.current);
+      if (saved.ok) {
+        storageSnapshotRef.current = saved.snapshot;
+        setPersistenceResult({ state: stateToSave, ok: true });
+      } else if (saved.reason === "conflict") {
+        storageConflictRef.current = true;
+        setStorageIssue("conflict");
+        setPersistenceResult({ state: stateToSave, ok: false, reason: "conflict" });
+      } else {
+        setStorageIssue("unavailable");
+        setPersistenceResult({ state: stateToSave, ok: false, reason: "unavailable" });
+      }
+    }).catch(() => {
+      setStorageIssue("unavailable");
+      setPersistenceResult({ state: stateToSave, ok: false, reason: "unavailable" });
+    });
+  }, [state, connected, authEnabled]);
+
+  // Another same-origin tab changed or cleared the persisted snapshot.
+  // Do not hydrate over in-memory edits or silently overwrite the other tab.
+  useEffect(() => {
+    if (connected || authEnabled) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STATE_STORAGE_KEY && event.key !== null) return;
+      if (event.newValue === storageSnapshotRef.current) return;
+      storageConflictRef.current = true;
+      setStorageIssue("conflict");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [connected, authEnabled]);
 
   // Connected mode: session/profile ဖတ်၊ remote data ဖတ်၊ realtime နားထောင်။
   useEffect(() => {
@@ -143,15 +271,41 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
+  // Notify only after an auto-cancel has been committed to React state.
+  // The ref tracks status transitions so initial/historical cancelled orders
+  // do not generate a misleading notification.
+  const previousOrderStatuses = useRef<Map<string, { status: string; endReason?: string }> | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    const previous = previousOrderStatuses.current;
+    const current = new Map(state.orders.map((order) => [
+      `${order.shopId}:${order.id}`, { status: order.status, endReason: order.endReason },
+    ]));
+    if (previous) {
+      const newlyTimedOut = state.orders.filter((order) =>
+        previous.get(`${order.shopId}:${order.id}`)?.status === "pending"
+        && order.status === "cancelled"
+        && order.endReason === AUTO_CANCEL_REASON
+      );
+      if (newlyTimedOut.length === 1) {
+        showToast(`Order ${newlyTimedOut[0].code} ကို ဆိုင်လက်မခံလို့ ပယ်လိုက်ပါပြီ`);
+      } else if (newlyTimedOut.length > 1) {
+        showToast(`Order ${newlyTimedOut.length} ခုကို ဆိုင်လက်မခံလို့ အလိုအလျောက် ပယ်လိုက်ပါပြီ`);
+      }
+    }
+    previousOrderStatuses.current = current;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.orders]);
+
   // Auto-cancel pending orders the shop did not accept in time.
+  // Keep the state updater pure; notification is handled after commit above.
   useEffect(() => {
     const tick = () => {
+      const now = Date.now();
       setState((st) => {
         if (!st) return st;
-        const { orders, timedOut } = applyAutoCancel(st.orders);
-        if (timedOut.length === 0) return st;
-        showToast(`Order ${timedOut[0].code} ကို ဆိုင်လက်မခံလို့ ပယ်လိုက်ပါပြီ`);
-        return { ...st, orders };
+        const { orders, timedOut } = applyAutoCancel(st.orders, now);
+        return timedOut.length === 0 ? st : { ...st, orders };
       });
     };
     tick();
@@ -166,19 +320,48 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(""), 2600);
   }
 
-  if (connected && sb && authChecked && !profile && !guest) {
+  if (authEnabled && authChecked && neonSessionActive && !profile && !guest) {
     return (
-      <AuthScreen sb={sb} showToast={showToast}
-        onDone={() => setGuest(false)}
-        onGuest={() => setGuest(true)} />
+      <>
+        <NeonSessionBridge appContext={appContext} onProfile={handleNeonProfile} retryKey={profileRetryKey} />
+        <div className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] flex-col justify-center px-4 py-8">
+          <section className="card-premium space-y-3 rounded-[18px] p-5" data-testid="neon-profile-recovery">
+            <h1 className="text-lg font-extrabold">Account Session ရှိနေပါသည်</h1>
+            <p role="alert" className="text-sm leading-relaxed text-ink/70">{remoteError || "Profile ကို ဖတ်မရသေးပါ။"} Session ကို မထွက်စေဘဲ ပြန်လည်ချိတ်ဆက်နိုင်ပါသည်။</p>
+            <PrimaryBtn testId="neon-profile-retry" onClick={() => setProfileRetryKey((value) => value + 1)}>ပြန်ကြိုးစားရန်</PrimaryBtn>
+            <button type="button" data-testid="neon-profile-signout" onClick={() => {
+              void neonAuth.signOut().then((result) => {
+                if (result.error) { showToast("အကောင့်ထွက်မရပါ — ပြန်ကြိုးစားပါ"); return; }
+                handleNeonProfile(null, undefined, false);
+              }).catch(() => showToast("အကောင့်ထွက်မရပါ — ပြန်ကြိုးစားပါ"));
+            }} className="min-h-[46px] w-full rounded-full bg-teal-soft px-5 text-sm font-extrabold text-teal ring-1 ring-primary/30">အကောင့်ထွက်ရန်</button>
+          </section>
+        </div>
+      </>
     );
   }
 
-  if (!state || (connected && !authChecked)) {
-    return <SplashScreen />;
+  if (authEnabled && authChecked && !profile && !guest) {
+    return (
+      <>
+      <NeonSessionBridge appContext={appContext} onProfile={handleNeonProfile} retryKey={profileRetryKey} />
+      <AuthScreen appContext={appContext} showToast={showToast}
+        onDone={(remote: NeonAppProfile) => handleNeonProfile(remote)}
+        onGuest={() => setGuest(true)} />
+      </>
+    );
   }
 
-  const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0];
+  if (!state || (connected && !authChecked) || (authEnabled && !authChecked)) {
+    return <><NeonSessionBridge appContext={appContext} onProfile={handleNeonProfile} retryKey={profileRetryKey} /><SplashScreen /></>;
+  }
+
+  const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0] ?? {
+    id: "",
+    name: "ရပ်ကွက် မသတ်မှတ်ရသေး",
+    deliveryFee: 0,
+    deliveryMinutes: 0,
+  };
   const cartShop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, cartShop, selectedWard);
   const pendingCount = state.orders.filter((o) => o.status === "pending").length;
@@ -186,25 +369,75 @@ export default function App() {
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
-  const tabs = visibleTabs(connected, profile);
+  // Neon Auth currently provides identity/profile only; do not expose legacy
+  // Supabase-backed Owner/Admin/Rider/Order operations in Neon mode.
+  const tabs = authEnabled
+    ? { home: true, cart: true, orders: false, owner: false, admin: false, rider: false }
+    : visibleTabs(connected, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
 
   function handleOrderAction(order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) {
-    const result = action === "accept"
-      ? acceptWithPrep(order, prepExtraMinutes ?? 0)
-      : transitionOrder(order, action, Date.now(), reason);
-    if (!result.ok) { showToast("ဒီအခြေအနေမှာ ဒီလုပ်ဆောင်ချက် လုပ်လို့မရပါ"); return; }
-    setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, result.order) } : st));
-    showToast(
-      action === "accept" ? `Order ${order.code} ကို လက်ခံပြီးပါပြီ${prepExtraMinutes ? ` (ပြင်ဆင် +${prepExtraMinutes} မိနစ်)` : ""}`
-      : action === "reject" ? `Order ${order.code} ကို ငြင်းပြီးပါပြီ`
-      : action === "preparing" ? "ပြင်ဆင်နေပြီလို့ မှတ်ပြီးပါပြီ"
-      : action === "ready" ? "အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ"
-      : `Order ${order.code} ကို ပယ်ပြီးပါပြီ`,
-    );
+    // This component currently processes one action at a time; guard synchronously
+    // so rapid clicks cannot overwrite the single pending-action slot.
+    if (pendingOrderActionLockRef.current) {
+      showToast("ယခင် Order လုပ်ဆောင်ချက်ကို စစ်ဆေးနေပါတယ် — ခဏစောင့်ပေးပါ");
+      return;
+    }
+    pendingOrderActionLockRef.current = true;
+    // The order object supplies identity only. Apply transitions to latest state.
+    setPendingOrderAction({ orderId: order.id, shopId: order.shopId, action, reason, prepExtraMinutes, phase: "queued" });
   }
+
+  useEffect(() => {
+    if (!pendingOrderAction || !state) return;
+    const request = pendingOrderAction;
+
+    if (request.phase === "queued") {
+      const current = findUniqueOrder(state.orders, request.orderId, request.shopId);
+      const baselineHistoryLength = current?.history.length ?? -1;
+      const expectedHistoryStatus = request.action === "accept" ? "accepted"
+        : request.action === "reject" ? "rejected"
+        : request.action === "preparing" ? "preparing"
+        : request.action === "ready" ? "ready"
+        : "cancelled";
+      // Capture time outside the updater; React may invoke a pure updater more than once.
+      const now = Date.now();
+      setPendingOrderAction({ ...request, phase: "committing", baselineHistoryLength, expectedHistoryStatus });
+      setState((latest) => {
+        if (!latest) return latest;
+        const applied = applyOrderActionToOrders(latest.orders, request, now);
+        return applied.result.ok ? { ...latest, orders: applied.orders } : latest;
+      });
+      return;
+    }
+
+    const current = findUniqueOrder(state.orders, request.orderId, request.shopId);
+    const committed = Boolean(current && (request.baselineHistoryLength ?? -1) >= 0
+      && current.history.slice(request.baselineHistoryLength ?? -1)
+        .some((event) => event.status === request.expectedHistoryStatus));
+
+    if (!committed) {
+      showToast(current
+        ? "Order အခြေအနေ သို့မဟုတ် လက်ခံချိန် ပြောင်းလဲသွားပါပြီ — လုပ်ဆောင်ချက် မပြုလုပ်နိုင်ပါ"
+        : "Order ကို နောက်ဆုံးစာရင်းထဲမှာ မတွေ့တော့ပါ — ပြန်လည်စစ်ဆေးပါ");
+      pendingOrderActionLockRef.current = false;
+      setPendingOrderAction(null);
+      return;
+    }
+
+    const code = current!.code;
+    showToast(
+      request.action === "accept" ? "Order " + code + " ကို လက်ခံပြီးပါပြီ" + (request.prepExtraMinutes ? " (ပြင်ဆင် +" + request.prepExtraMinutes + " မိနစ်)" : "")
+      : request.action === "reject" ? "Order " + code + " ကို ငြင်းပြီးပါပြီ"
+      : request.action === "preparing" ? "ပြင်ဆင်နေပြီလို့ မှတ်ပြီးပါပြီ"
+      : request.action === "ready" ? "အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ"
+      : "Order " + code + " ကို ပယ်ပြီးပါပြီ",
+    );
+    pendingOrderActionLockRef.current = false;
+    setPendingOrderAction(null);
+  }, [pendingOrderAction, state]);
 
   function handleReorder(order: Order) {
     const result = reorderToCart(order, state!.cart, state!.shops, state!.items);
@@ -227,6 +460,8 @@ export default function App() {
 
   const cartBarVisible = totals.itemCount > 0 && view === "home";
   return (
+    <>
+    <NeonSessionBridge appContext={appContext} onProfile={handleNeonProfile} retryKey={profileRetryKey} />
     <div className={`app-column mx-auto min-h-dvh w-full max-w-[440px] ${cartBarVisible ? "pb-52" : "pb-28"}`}>
       <header className="glass-header sticky top-0 z-30 text-ink">
         <div className="px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -245,7 +480,7 @@ export default function App() {
                 <p className="mt-0.5 whitespace-nowrap text-[11px] font-semibold leading-snug text-ink/70">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
-            {connected && !profile && (
+            {authEnabled && !profile && (
               <button type="button" data-testid="nav-signin" onClick={() => setGuest(false)}
                 className="glass-chip flex min-h-[44px] shrink-0 items-center rounded-full px-4 text-sm font-extrabold text-teal transition active:scale-[0.97]">
                 ဝင်ရန်
@@ -277,6 +512,21 @@ export default function App() {
       </header>
 
       <main className="px-3.5 pt-3">
+        {storageIssue === "conflict" && (
+          <p role="alert" data-testid="storage-conflict" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
+            အခြား Tab တစ်ခုက Data ကို ပြောင်းလဲသိမ်းဆည်းထားပါတယ်။ ဒီ Tab မှာ ဆက်မပြင်ပါနှင့်။ မသိမ်းရသေးသော ပြောင်းလဲမှုများကို လိုအပ်ပါက မှတ်သားပြီး နောက်ဆုံး Data ကို ရယူရန် Page ကို Reload လုပ်ပါ။
+          </p>
+        )}
+        {storageIssue === "unavailable" && (
+          <p role="alert" data-testid="storage-unavailable" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
+            စက်ထဲတွင် Data သိမ်းဆည်းမရပါ။ Storage နေရာလွတ်နှင့် Browser Permission ကို စစ်ဆေးပါ။ လက်ရှိပြောင်းလဲမှုများကို သိမ်းပြီးပြီဟု မယူဆပါနှင့်။
+          </p>
+        )}
+        {storageIssue === "invalid" && (
+          <p role="alert" data-testid="storage-invalid" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
+            စက်ထဲရှိ ယခင် Data ကို မှန်ကန်စွာဖတ်မရပါ။ မူရင်း Data ကို မဖျက်မိစေရန် သိမ်းဆည်းမှုကို ယာယီပိတ်ထားပါတယ်။ ဆက်မပြင်မီ Data Recovery စစ်ဆေးရန်လိုအပ်ပါတယ်။
+          </p>
+        )}
         {remoteError && (
           <p role="alert" data-testid="remote-error" className="mb-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger ring-1 ring-danger/20">
             {remoteError}
@@ -294,7 +544,10 @@ export default function App() {
           <CartView state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
             onBrowse={() => { setView("home"); setShopDetailId(null); }}
             onCheckout={() => {
-              if (connected && !profile) { setGuest(false); showToast("Order တင်ဖို့ အကောင့်ဝင်ပေးပါ"); return; }
+              if (authEnabled) {
+                showToast("Order စနစ်ကို Neon Backend နဲ့ မချိတ်ဆက်ရသေးပါ — လောလောဆယ် Demo ကြည့်ရှုနိုင်ပါတယ်");
+                return;
+              }
               setView("checkout");
             }} />
         )}
@@ -315,25 +568,66 @@ export default function App() {
             onBrowse={() => { setView("home"); setShopDetailId(null); }} />
         )}
         {view === "profile" && (
-          <CustomerProfileView state={state} setState={setState} showToast={showToast}
-            connected={connected}
-            onOpenShop={(id) => { setView("home"); setShopDetailId(id); }}
-            onBrowseOrders={() => setView("orders")} />
+          <>
+            <CustomerProfileView state={state} setState={setState} showToast={showToast} connected={connected} authEnabled={authEnabled}
+              serverProfile={neonProfile}
+              onSaveProfile={authEnabled ? async (input) => {
+                await saveNeonProfile(input);
+                setNeonProfile((current) => current ? { ...current, name: input.name, phone: input.phone } : current);
+              } : undefined}
+              onSignOut={authEnabled ? async () => {
+                try {
+                  const result = await neonAuth.signOut();
+                  if (result.error) throw result.error;
+                  setNeonSessionActive(false);
+                  setProfile(null);
+                  setNeonProfile(null);
+                  setGuest(false);
+                  setView("home");
+                  setAuthChecked(true);
+                  showToast("အကောင့်ထွက်ပြီးပါပြီ");
+                } catch {
+                  showToast("အကောင့်ထွက်မရပါ — အင်တာနက်ချိတ်ဆက်မှုကို စစ်ပြီး ပြန်ကြိုးစားပါ");
+                }
+              } : undefined}
+              onOpenShop={(id) => { setView("home"); setShopDetailId(id); }} onBrowseOrders={() => {
+                if (authEnabled) {
+                  showToast("Neon Order History API မပြီးသေးပါ — Demo Order များကို အစစ်အဖြစ် မပြသပါ");
+                  return;
+                }
+                setView("orders");
+              }} />
+          </>
         )}
         {view === "owner" && (
-          <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
+          <Owner state={state} setState={setState} showToast={showToast} persistenceResult={persistenceResult} onOrderAction={handleOrderAction}
             ownShopId={connected && profile?.role === "shop_owner" ? profile.shopId : undefined}
             ownerId={connected && profile?.role === "shop_owner" ? profile.id : undefined}
-            ownerName={connected && profile?.role === "shop_owner" ? profile.name : undefined} />
+            ownerName={connected && profile?.role === "shop_owner" ? profile.name : undefined}
+            neonReadOnly={authEnabled && isNeonOperationalWorkflowReadOnly("shopManagement")} />
         )}
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
             connected={connected} profile={profile}
-            onSignOut={connected && sb ? () => { void sb.auth.signOut(); setView("home"); } : undefined} />
+            onSignOut={authEnabled ? async () => {
+              try {
+                const result = await neonAuth.signOut();
+                if (result.error) throw result.error;
+                setNeonSessionActive(false);
+                setProfile(null);
+                setNeonProfile(null);
+                setGuest(false);
+                setView("home");
+                setAuthChecked(true);
+              } catch {
+                showToast("အကောင့်ထွက်မရပါ — အင်တာနက်ချိတ်ဆက်မှုကို စစ်ပြီး ပြန်ကြိုးစားပါ");
+              }
+            } : undefined} />
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
-            lockedRiderId={connected && profile?.role === "rider" ? profile.riderId : null} />
+            lockedRiderId={connected && profile?.role === "rider" ? profile.riderId : null}
+            neonReadOnly={authEnabled && isNeonOperationalWorkflowReadOnly("riderDelivery")} />
         )}
       </main>
 
@@ -392,7 +686,40 @@ export default function App() {
         </div>
       )}
     </div>
+    </>
   );
+}
+
+/** Keeps BetterAuthReactAdapter session state reactive, including cross-tab sign-out. */
+function NeonSessionBridge({ appContext, onProfile, retryKey }: {
+  appContext: AppContext;
+  onProfile: (profile: NeonAppProfile | null, errorMessage?: string, sessionPresent?: boolean, sessionUserId?: string) => void;
+  retryKey: number;
+}) {
+  const { data: session, isPending, error } = neonAuth.useSession();
+
+  useEffect(() => {
+    if (isPending) return;
+    let alive = true;
+    if (error) {
+      // A session lookup error is not proof that the user signed out; preserve the session flow and retry.
+      onProfile(null, "Neon Auth session ကို အတည်မပြုနိုင်ပါ — ပြန်ကြိုးစားပေးပါ", true, session?.user?.id);
+      return () => { alive = false; };
+    }
+    if (!session?.user) {
+      onProfile(null, undefined, false);
+      return () => { alive = false; };
+    }
+    void loadNeonProfile(appContext).then((remote) => {
+      assertNeonProfileSessionIdentity(remote.id, session.user.id);
+      if (alive) onProfile(remote, undefined, true, session.user.id);
+    }).catch(() => {
+      if (alive) onProfile(null, "Neon Profile ကို ပြန်ဖတ်မရပါ — အင်တာနက်နှင့် API ကို စစ်ပါ", true, session.user.id);
+    });
+    return () => { alive = false; };
+  }, [session, isPending, error, onProfile, retryKey]);
+
+  return null;
 }
 
 /* ------------------------------ Home ------------------------------ */
@@ -423,6 +750,15 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
     () => searchMenuItems(visibleShops, state.items, search),
     [visibleShops, state.items, search],
   );
+
+  if (state.wards.length === 0) {
+    return (
+      <EmptyState
+        title="ပို့ဆောင်မည့် ရပ်ကွက်များ မသတ်မှတ်ရသေးပါ"
+        body="ဆိုင်များနှင့် Order စနစ်ကို အသုံးပြုနိုင်ရန် Admin မှ ပို့ဆောင်ရေးရပ်ကွက်များကို အရင်သတ်မှတ်ပေးရန် လိုအပ်ပါသည်။"
+      />
+    );
+  }
 
   const filtered = visibleShops.filter((s) => {
     if (!shopMatchesCategory(s, state.items, category)) return false;
@@ -575,7 +911,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
                 <span className="absolute right-2.5 top-2.5">
                   <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
                     active={isFavourite(customer, shop.id)}
-                    onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
+                    onToggle={() => toggleFavouriteInState(setState, shop, showToast, isNeonAuthConfigured())} />
                 </span>
               </article>
             );
@@ -604,7 +940,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
             </button>
             <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
               active={isFavourite(customer, shop.id)}
-              onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
+              onToggle={() => toggleFavouriteInState(setState, shop, showToast, isNeonAuthConfigured())} />
             </div>
           );
         })}
@@ -652,12 +988,27 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
     if (result.ok) {
       setState((s) => (s ? { ...s, cart: result.cart } : s));
       showToast(`${item.name} ကို ခြင်းထဲ ထည့်ပြီးပါပြီ`);
-    } else if (result.reason === "other-shop") {
-      setPendingOtherShop({ item, qty, option, note });
-    } else if (result.reason === "sold-out") {
-      showToast("ဒီအစားအစာ ကုန်နေပါတယ်");
     } else {
-      showToast("ဆိုင် ပိတ်ထားပါတယ်");
+      switch (result.reason) {
+        case "other-shop":
+          setPendingOtherShop({ item, qty, option, note });
+          break;
+        case "sold-out":
+          showToast("ဒီအစားအစာ ကုန်နေပါတယ်");
+          break;
+        case "shop-closed":
+          showToast("ဆိုင် ပိတ်ထားပါတယ်");
+          break;
+        case "invalid-item":
+          showToast("အစားအစာအချက်အလက် မမှန်ကန်ပါ — ဆိုင်ကို အသိပေးပါ");
+          break;
+        case "invalid-quantity":
+          showToast("အရေအတွက် မမှန်ကန်ပါ — ပြန်ရွေးချယ်ပါ");
+          break;
+        case "invalid-option":
+          showToast("ရွေးချယ်ထားသော Option မမှန်ကန်ပါ — ပြန်ရွေးချယ်ပါ");
+          break;
+      }
     }
   }
 
@@ -703,7 +1054,7 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
               </span>
               <FavouriteButton shopName={shop.name} testId={`fav-${shop.id}`}
                 active={isFavourite(customer, shop.id)}
-                onToggle={() => toggleFavouriteInState(setState, shop, showToast)} />
+                onToggle={() => toggleFavouriteInState(setState, shop, showToast, isNeonAuthConfigured())} />
             </span>
           </div>
           {shop.description && <p className="mt-0.5 truncate text-[13px] text-ink/65">{shop.description}</p>}
@@ -821,6 +1172,27 @@ function ShopDetail({ state, setState, shopId, selectedWard, onBack, showToast }
             if (result.ok) {
               setState((s) => (s ? { ...s, cart: result.cart } : s));
               showToast(`${item.name} ကို ခြင်းထဲ ထည့်ပြီးပါပြီ`);
+            } else {
+              switch (result.reason) {
+                case "other-shop":
+                  showToast("ခြင်းထဲမှာ တခြားဆိုင်က ပစ္စည်း ရှိနေပါတယ်");
+                  break;
+                case "sold-out":
+                  showToast("ဒီအစားအစာ ကုန်သွားပါပြီ");
+                  break;
+                case "shop-closed":
+                  showToast("ဆိုင် ပိတ်သွားပါပြီ");
+                  break;
+                case "invalid-item":
+                  showToast("အစားအစာအချက်အလက် မမှန်ကန်ပါ — ဆိုင်ကို အသိပေးပါ");
+                  break;
+                case "invalid-quantity":
+                  showToast("အရေအတွက် မမှန်ကန်ပါ — ပြန်ရွေးချယ်ပါ");
+                  break;
+                case "invalid-option":
+                  showToast("ရွေးချယ်ထားသော Option မမှန်ကန်ပါ — ပြန်ရွေးချယ်ပါ");
+                  break;
+              }
             }
           }}
         />
@@ -904,6 +1276,19 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [editKey, setEditKey] = useState<string | null>(null);
+
+  if (state.wards.length === 0) {
+    return (
+      <div className="rise space-y-3">
+        <EmptyState
+          title="ပို့ဆောင်မည့် ရပ်ကွက်များ မသတ်မှတ်ရသေးပါ"
+          body="ရပ်ကွက်နှင့် ပို့ဆောင်ခများ သတ်မှတ်ပြီးမှ Order ဆက်လက်တင်နိုင်ပါမည်။ ခြင်းထဲရှိ အချက်အလက်များကို မဖျက်ထားပါ။"
+        />
+        <PrimaryBtn onClick={onBrowse}>ဆိုင်များ ကြည့်ရန်</PrimaryBtn>
+      </div>
+    );
+  }
+
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
 

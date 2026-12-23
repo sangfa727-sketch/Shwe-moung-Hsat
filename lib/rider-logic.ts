@@ -1,5 +1,6 @@
 import type { Order, OrderItem, Rider } from "./types";
 import { formatMMK } from "./logic";
+import { mutateOrder, type OrderMutationResult } from "./order-logic";
 
 /**
  * Milestone 3 — rider delivery + settlement (pure logic, unit-tested).
@@ -13,8 +14,9 @@ import { formatMMK } from "./logic";
  *   accepted/preparing --ready--> ready (no rider) | assigned (early rider)
  *   ready --assign--> assigned --pickup--> picked_up --deliver--> delivered
  *   assigned|picked_up --fail(reason)--> delivery_failed
- *   delivery_failed --reassign/retry--> assigned | --admin cancel--> cancelled
- *   reassign/unassign are allowed any time before pickup.
+ *   delivery_failed (proven pre-pickup only) --reassign/retry--> assigned
+ *   delivery_failed (post-pickup or ambiguous) remains blocked until custody is reconciled.
+ *   Admin cancellation is limited to proven pre-pickup failures in this interim local model.
  */
 
 export const FAIL_REASONS = [
@@ -35,18 +37,45 @@ export type RiderFailReason =
   | "rider-offline"
   | "reason-required"
   | "cod-note-required"
-  | "cod-invalid";
+  | "cod-invalid"
+  | "invalid-timestamp";
+
+/** Accept only non-negative safe Unix-millisecond timestamps within the JS Date range. */
+function isValidRiderTimestamp(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 &&
+    Number.isFinite(new Date(value).getTime());
+}
 
 const ASSIGNABLE: Order["status"][] = [
-  "accepted", "preparing", "ready", "assigned", "delivery_failed",
+  "accepted", "preparing", "ready", "assigned",
 ];
 
-/** Admin may assign/reassign an active rider before pickup. */
+/** Pickup evidence is sticky: a timestamp OR an immutable history event is enough. */
+export function hasPickupEvidence(order: Order): boolean {
+  return order.pickedUpAt !== undefined ||
+    order.history.some((event) => event.status === "picked_up");
+}
+
+/**
+ * A failed delivery may be retried only when the event history positively
+ * establishes an assignment but contains no pickup evidence. Ambiguous or
+ * incomplete legacy records fail closed until custody is reconciled.
+ */
+function isSafePrePickupFailure(order: Order): boolean {
+  return order.status === "delivery_failed" &&
+    Boolean(order.riderId) &&
+    !hasPickupEvidence(order) &&
+    order.history.some((event) => event.status === "assigned");
+}
+
+/** Admin may assign/reassign only before pickup or after a proven pre-pickup failure. */
 export function canAssignRider(order: Order): boolean {
-  return ASSIGNABLE.includes(order.status);
+  if (hasPickupEvidence(order)) return false;
+  return ASSIGNABLE.includes(order.status) || isSafePrePickupFailure(order);
 }
 
 export function assignRider(order: Order, rider: Rider, now = Date.now()): RiderResult {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   if (!canAssignRider(order)) return { ok: false, reason: "invalid-transition", order };
   if (!rider.isActive) return { ok: false, reason: "rider-inactive", order };
   if (!isRiderOnline(rider)) return { ok: false, reason: "rider-offline", order };
@@ -68,6 +97,7 @@ export function assignRider(order: Order, rider: Rider, now = Date.now()): Rider
 
 /** Remove the rider before pickup; order returns to ready / preparing. */
 export function unassignRider(order: Order, now = Date.now()): RiderResult {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   if (!canAssignRider(order) || !order.riderId) {
     return { ok: false, reason: "invalid-transition", order };
   }
@@ -90,7 +120,8 @@ export function unassignRider(order: Order, now = Date.now()): RiderResult {
 
 /** Rider picked the food up from the shop — only from "assigned". */
 export function pickupOrder(order: Order, now = Date.now()): RiderResult {
-  if (order.status !== "assigned" || !order.riderId) {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
+  if (order.status !== "assigned" || !order.riderId || hasPickupEvidence(order)) {
     return { ok: false, reason: "invalid-transition", order };
   }
   return {
@@ -116,13 +147,16 @@ export function deliverOrder(
   now = Date.now(),
 ): RiderResult {
   if (order.status !== "picked_up") return { ok: false, reason: "invalid-transition", order };
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   let collected = 0;
   if (order.paymentMethod === "cod") {
     collected = args.codCollected ?? order.total;
-    if (!Number.isFinite(collected) || collected < 0) {
+    // MMK is stored as whole kyat. Reject fractional/unsafe values rather than
+    // silently rounding cash records and corrupting the settlement ledger.
+    if (!Number.isSafeInteger(order.total) || order.total < 0
+      || !Number.isSafeInteger(collected) || collected < 0) {
       return { ok: false, reason: "cod-invalid", order };
     }
-    collected = Math.round(collected);
     if (collected !== order.total && !args.codNote?.trim()) {
       return { ok: false, reason: "cod-note-required", order };
     }
@@ -142,6 +176,7 @@ export function deliverOrder(
 
 /** Rider could not deliver — order returns to admin attention. */
 export function failDelivery(order: Order, reason: string, now = Date.now()): RiderResult {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
   if (order.status !== "assigned" && order.status !== "picked_up") {
     return { ok: false, reason: "invalid-transition", order };
   }
@@ -160,7 +195,9 @@ export function failDelivery(order: Order, reason: string, now = Date.now()): Ri
 
 /** Admin cancels a failed delivery (with reason shown to the customer). */
 export function adminCancelFailed(order: Order, reason: string, now = Date.now()): RiderResult {
-  if (order.status !== "delivery_failed") {
+  if (!isValidRiderTimestamp(now)) return { ok: false, reason: "invalid-timestamp", order };
+  if (order.status !== "delivery_failed" || hasPickupEvidence(order) ||
+      !order.riderId || !order.history.some((event) => event.status === "assigned")) {
     return { ok: false, reason: "invalid-transition", order };
   }
   if (!reason.trim()) return { ok: false, reason: "reason-required", order };
@@ -198,20 +235,65 @@ export function sameLocalDay(a: number, b: number): boolean {
 
 export interface RiderDaySummary {
   deliveries: number;
-  codCollected: number;   // cash to hand in
-  deliveryFees: number;   // fee total (ownership not decided)
+  codCollected: number;
+  deliveryFees: number;
+  isComplete: boolean;
+  issues: string[];
+}
+
+function summarizeRiderDay(orders: Order[], riderId: string, dayTs: number): RiderDaySummary {
+  const issues: string[] = [];
+  if (!Array.isArray(orders)) issues.push("Order စာရင်းပုံစံ မမှန်ပါ");
+  if (typeof riderId !== "string" || !riderId.trim()) issues.push("Rider ID မရှိပါ");
+  if (!Number.isFinite(dayTs) || !Number.isFinite(new Date(dayTs).getTime())) issues.push("ရက်စွဲ မမှန်ပါ");
+  const done = Array.isArray(orders) ? orders.filter((raw) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      issues.push("Order မှတ်တမ်းပုံစံ မမှန်ပါ");
+      return false;
+    }
+    const o = raw as Order;
+    return o.riderId === riderId && o.status === "delivered";
+  }) : [];
+  let deliveries = 0;
+  let codCollected = 0;
+  let deliveryFees = 0;
+  const addSafe = (a: number, b: unknown) => {
+    if (!Number.isSafeInteger(b) || (b as number) < 0) return null;
+    const sum = a + (b as number);
+    return Number.isSafeInteger(sum) ? sum : null;
+  };
+  const seen = new Set<string>();
+  for (const o of done) {
+    if (!Number.isFinite(o.deliveredAt) || !Number.isFinite(new Date(o.deliveredAt as number).getTime())) {
+      issues.push(`${o.id || "Order"}: ပို့ပြီးရက်စွဲ မမှန်ပါ`);
+      continue;
+    }
+    if (!sameLocalDay(o.deliveredAt as number, dayTs)) continue;
+    if (typeof o.id !== "string" || !o.id.trim() || seen.has(o.id)) {
+      issues.push("Order ID မရှိပါ သို့မဟုတ် ထပ်နေပါသည်");
+      continue;
+    }
+    seen.add(o.id);
+    if (o.paymentMethod !== "cod" && o.paymentMethod !== "kbzpay" && o.paymentMethod !== "wave") {
+      issues.push(`${o.id}: Payment method မမှန်ပါ`);
+      continue;
+    }
+    const fee = addSafe(deliveryFees, o.deliveryFee);
+    const cod = o.paymentMethod === "cod" ? addSafe(codCollected, o.codCollected) : codCollected;
+    if (fee === null) issues.push(`${o.id}: ပို့ဆောင်ခ မမှန်ပါ သို့မဟုတ် overflow ဖြစ်နေပါသည်`);
+    if (cod === null) issues.push(`${o.id}: COD ကောက်ခံငွေ မရှိပါ သို့မဟုတ် မမှန်ပါ`);
+    if (fee === null || cod === null) continue;
+    deliveryFees = fee;
+    codCollected = cod;
+    deliveries += 1;
+  }
+  return { deliveries: issues.length ? 0 : deliveries, codCollected: issues.length ? 0 : codCollected,
+    deliveryFees: issues.length ? 0 : deliveryFees, isComplete: issues.length === 0, issues };
 }
 
 /** A rider's delivered work on one local day (default today). */
 export function riderDaySummary(orders: Order[], riderId: string, dayTs = Date.now()): RiderDaySummary {
-  const done = orders.filter(
-    (o) => o.riderId === riderId && o.status === "delivered" && o.deliveredAt !== undefined && sameLocalDay(o.deliveredAt, dayTs),
-  );
-  return {
-    deliveries: done.length,
-    codCollected: done.reduce((a, o) => a + (o.codCollected ?? 0), 0),
-    deliveryFees: done.reduce((a, o) => a + o.deliveryFee, 0),
-  };
+  return summarizeRiderDay(orders, riderId, dayTs);
 }
 
 /** Amount the rider must collect at the door (0 if already paid manually). */
@@ -221,8 +303,13 @@ export function amountToCollect(order: Order): number {
 
 /** Delivered on time vs the promised ETA, honestly. */
 export function deliveredTiming(order: Order): { onTime: boolean; minutes: number } | null {
-  if (order.status !== "delivered" || order.deliveredAt === undefined) return null;
-  const diffMin = Math.round((order.deliveredAt - order.etaDeadline) / 60_000);
+  if (order.status !== "delivered"
+    || !Number.isFinite(order.deliveredAt)
+    || !Number.isFinite(order.etaDeadline)
+    || !Number.isFinite(new Date(order.deliveredAt as number).getTime())
+    || !Number.isFinite(new Date(order.etaDeadline).getTime())) return null;
+  const diffMin = Math.round(((order.deliveredAt as number) - order.etaDeadline) / 60_000);
+  if (!Number.isFinite(diffMin)) return null;
   return { onTime: diffMin <= 0, minutes: Math.abs(diffMin) };
 }
 
@@ -251,9 +338,17 @@ export interface RiderSettlement {
   codToHandIn: number;
 }
 
+export interface SettlementIssue {
+  orderId: string;
+  reason: string;
+}
+
 export interface Settlement {
   dayTs: number;
   commissionPercent: number | null;
+  /** False means figures are withheld because at least one source record is unsafe. */
+  isComplete: boolean;
+  issues: SettlementIssue[];
   shops: ShopSettlement[];
   riders: RiderSettlement[];
   totals: {
@@ -278,28 +373,113 @@ export function settlementForDay(
   dayTs: number,
   commissionPercent: number | null,
 ): Settlement {
-  const done = orders.filter(
-    (o) => o.status === "delivered" && o.deliveredAt !== undefined && sameLocalDay(o.deliveredAt, dayTs),
-  );
-  const rate =
-    commissionPercent !== null && Number.isFinite(commissionPercent) && commissionPercent >= 0
-      ? commissionPercent
-      : null;
+  const issues: SettlementIssue[] = [];
+  const invalid = (orderId: string, reason: string) => issues.push({ orderId, reason });
+  const validDay = Number.isFinite(dayTs) && Number.isFinite(new Date(dayTs).getTime());
+  if (!validDay) invalid("", "Settlement ရက်စွဲ မမှန်ပါ");
+  const rateValid = commissionPercent === null ||
+    (Number.isFinite(commissionPercent) && commissionPercent >= 0 && commissionPercent <= 100);
+  if (!rateValid) invalid("", "Commission rate သည် 0–100% အတွင်း မရှိပါ");
 
+  const sourceOrders: Order[] = [];
+  if (!Array.isArray(orders)) invalid("", "Order စာရင်းပုံစံ မမှန်ပါ");
+  else {
+    for (const raw of orders as unknown[]) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        invalid("(unknown order)", "Order မှတ်တမ်းပုံစံ မမှန်ပါ");
+        continue;
+      }
+      sourceOrders.push(raw as Order);
+    }
+  }
+  const delivered = sourceOrders.filter((o) => o.status === "delivered");
+  const done: Order[] = [];
+  const seenOrderIds = new Set<string>();
+  for (const o of delivered) {
+    if (!Number.isFinite(o.deliveredAt) || !Number.isFinite(new Date(o.deliveredAt as number).getTime())) {
+      invalid(typeof o.id === "string" ? o.id : "", "ပို့ပြီးရက်စွဲ မရှိပါ သို့မဟုတ် မမှန်ပါ");
+      continue;
+    }
+    if (validDay && sameLocalDay(o.deliveredAt as number, dayTs)) done.push(o);
+  }
+
+  const safeMoney = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+  for (const o of done) {
+    const id = typeof o.id === "string" && o.id.trim() ? o.id : "(unknown order)";
+    if (id !== "(unknown order)" && seenOrderIds.has(id)) invalid(id, "Delivered Order ID ထပ်နေပါသည်");
+    if (id !== "(unknown order)") seenOrderIds.add(id);
+    if (typeof o.shopId !== "string" || !o.shopId.trim()) invalid(id, "Shop ID မရှိပါ");
+    if (typeof o.shopName !== "string" || !o.shopName.trim()) invalid(id, "Shop အမည် မရှိပါ");
+    if (!safeMoney(o.subtotal)) invalid(id, "အစားအစာတန်ဖိုးသည် safe whole-kyat amount မဟုတ်ပါ");
+    if (!safeMoney(o.deliveryFee)) invalid(id, "ပို့ဆောင်ခသည် safe whole-kyat amount မဟုတ်ပါ");
+    if (!safeMoney(o.total)) invalid(id, "Order total သည် safe whole-kyat amount မဟုတ်ပါ");
+    if (o.paymentMethod !== "cod" && o.paymentMethod !== "kbzpay" && o.paymentMethod !== "wave") {
+      invalid(id, "Payment method မသိရှိသော တန်ဖိုးဖြစ်နေပါသည်");
+    }
+    if (o.paymentMethod === "cod" && !safeMoney(o.codCollected)) {
+      invalid(id, "COD ကောက်ခံငွေ မရှိပါ သို့မဟုတ် safe whole-kyat amount မဟုတ်ပါ");
+    }
+    if (o.riderId !== undefined && (typeof o.riderId !== "string" || !o.riderId.trim())) {
+      invalid(id, "Rider ID သတ်မှတ်ချက် မမှန်ပါ");
+    }
+    if (o.riderName !== undefined && (typeof o.riderName !== "string" || !o.riderName.trim())) {
+      invalid(id, "Rider အမည် သတ်မှတ်ချက် မမှန်ပါ");
+    }
+  }
+
+  const empty = (): Settlement => ({
+    dayTs, commissionPercent: rateValid ? commissionPercent : null, isComplete: false, issues,
+    shops: [], riders: [],
+    totals: { ordersDelivered: 0, itemsSubtotal: 0, deliveryFees: 0, codCollected: 0,
+      kbzpayAmount: 0, waveAmount: 0, commission: null },
+  });
+  if (issues.length) return empty();
+
+  const addSafe = (a: number, b: number): number | null => {
+    const sum = a + b;
+    return Number.isSafeInteger(sum) && sum >= 0 ? sum : null;
+  };
+  const calculateCommission = (subtotal: number, rate: number): number | null => {
+    // Use integer arithmetic so a large subtotal never loses precision in subtotal * rate.
+    const [coefficient, exponentText] = String(rate).toLowerCase().split("e");
+    const [whole, fraction = ""] = coefficient.split(".");
+    const exponent = exponentText === undefined ? 0 : Number(exponentText);
+    const scale = fraction.length - exponent;
+    let numerator = BigInt(`${whole}${fraction}`);
+    let denominator = 100n;
+    if (scale > 0) denominator *= 10n ** BigInt(scale);
+    else if (scale < 0) numerator *= 10n ** BigInt(-scale);
+    const rounded = (BigInt(subtotal) * numerator + denominator / 2n) / denominator;
+    return rounded <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(rounded) : null;
+  };
   const shopMap = new Map<string, ShopSettlement>();
   const riderMap = new Map<string, RiderSettlement>();
   for (const o of done) {
-    const shop = shopMap.get(o.shopId) ?? {
+    const existingShop = shopMap.get(o.shopId);
+    if (existingShop && existingShop.shopName !== o.shopName) {
+      invalid(o.id, "Shop ID တစ်ခုတွင် Shop အမည် မတူညီသော မှတ်တမ်းများ ရှိနေပါသည်");
+      continue;
+    }
+    const shop = existingShop ?? {
       shopId: o.shopId, shopName: o.shopName, ordersDelivered: 0,
       itemsSubtotal: 0, deliveryFees: 0, codCollected: 0,
       kbzpayAmount: 0, waveAmount: 0, commission: null, subtotalAfterCommission: null,
     };
     shop.ordersDelivered += 1;
-    shop.itemsSubtotal += o.subtotal;
-    shop.deliveryFees += o.deliveryFee;
-    if (o.paymentMethod === "cod") shop.codCollected += o.codCollected ?? 0;
-    else if (o.paymentMethod === "kbzpay") shop.kbzpayAmount += o.total;
-    else shop.waveAmount += o.total;
+    const nextSubtotal = addSafe(shop.itemsSubtotal, o.subtotal);
+    const nextFees = addSafe(shop.deliveryFees, o.deliveryFee);
+    const nextCod = addSafe(shop.codCollected, o.paymentMethod === "cod" ? o.codCollected as number : 0);
+    const nextKbz = addSafe(shop.kbzpayAmount, o.paymentMethod === "kbzpay" ? o.total : 0);
+    const nextWave = addSafe(shop.waveAmount, o.paymentMethod === "wave" ? o.total : 0);
+    if ([nextSubtotal, nextFees, nextCod, nextKbz, nextWave].some((v) => v === null)) {
+      invalid(o.id, "Shop စုစုပေါင်း ငွေပမာဏ safe integer limit ကျော်နေပါသည်");
+      continue;
+    }
+    shop.itemsSubtotal = nextSubtotal as number;
+    shop.deliveryFees = nextFees as number;
+    shop.codCollected = nextCod as number;
+    shop.kbzpayAmount = nextKbz as number;
+    shop.waveAmount = nextWave as number;
     shopMap.set(o.shopId, shop);
 
     if (o.riderId) {
@@ -307,37 +487,50 @@ export function settlementForDay(
         riderId: o.riderId, riderName: o.riderName ?? o.riderId,
         deliveries: 0, deliveryFees: 0, codToHandIn: 0,
       };
+      const riderFees = addSafe(rider.deliveryFees, o.deliveryFee);
+      const riderCod = addSafe(rider.codToHandIn, o.paymentMethod === "cod" ? o.codCollected as number : 0);
+      if (riderFees === null || riderCod === null) {
+        invalid(o.id, "Rider စုစုပေါင်း ငွေပမာဏ safe integer limit ကျော်နေပါသည်");
+        continue;
+      }
       rider.deliveries += 1;
-      rider.deliveryFees += o.deliveryFee;
-      rider.codToHandIn += o.codCollected ?? 0;
+      rider.deliveryFees = riderFees;
+      rider.codToHandIn = riderCod;
       riderMap.set(o.riderId, rider);
     }
   }
+  if (issues.length) return empty();
 
   const shops = [...shopMap.values()].sort((a, b) => b.itemsSubtotal - a.itemsSubtotal);
   for (const shop of shops) {
-    if (rate !== null) {
-      shop.commission = Math.round((shop.itemsSubtotal * rate) / 100);
-      shop.subtotalAfterCommission = shop.itemsSubtotal - shop.commission;
+    if (commissionPercent !== null) {
+      const commission = calculateCommission(shop.itemsSubtotal, commissionPercent);
+      if (commission === null || commission < 0 || commission > shop.itemsSubtotal) {
+        invalid(shop.shopId, "Commission တွက်ချက်မှုသည် safe integer range ပြင်ပရောက်နေပါသည်");
+        continue;
+      }
+      shop.commission = commission;
+      shop.subtotalAfterCommission = shop.itemsSubtotal - commission;
     }
   }
   const riders = [...riderMap.values()].sort((a, b) => b.deliveries - a.deliveries);
-
-  return {
-    dayTs,
-    commissionPercent: rate,
-    shops,
-    riders,
-    totals: {
-      ordersDelivered: done.length,
-      itemsSubtotal: shops.reduce((a, s) => a + s.itemsSubtotal, 0),
-      deliveryFees: shops.reduce((a, s) => a + s.deliveryFees, 0),
-      codCollected: shops.reduce((a, s) => a + s.codCollected, 0),
-      kbzpayAmount: shops.reduce((a, s) => a + s.kbzpayAmount, 0),
-      waveAmount: shops.reduce((a, s) => a + s.waveAmount, 0),
-      commission: rate === null ? null : shops.reduce((a, s) => a + (s.commission ?? 0), 0),
-    },
-  };
+  const totalKeys = ["itemsSubtotal", "deliveryFees", "codCollected", "kbzpayAmount", "waveAmount"] as const;
+  const totals = { ordersDelivered: done.length, itemsSubtotal: 0, deliveryFees: 0, codCollected: 0,
+    kbzpayAmount: 0, waveAmount: 0, commission: commissionPercent === null ? null : 0 };
+  for (const shop of shops) {
+    for (const key of totalKeys) {
+      const sum = addSafe(totals[key], shop[key]);
+      if (sum === null) invalid(shop.shopId, "နေ့စဉ်စုစုပေါင်းသည် safe integer limit ကျော်နေပါသည်");
+      else totals[key] = sum;
+    }
+    if (commissionPercent !== null) {
+      const sum = addSafe(totals.commission as number, shop.commission ?? 0);
+      if (sum === null) invalid(shop.shopId, "Commission စုစုပေါင်းသည် safe integer limit ကျော်နေပါသည်");
+      else totals.commission = sum;
+    }
+  }
+  if (issues.length) return empty();
+  return { dayTs, commissionPercent, isComplete: true, issues: [], shops, riders, totals };
 }
 
 export function dayLabel(dayTs: number): string {
@@ -347,6 +540,9 @@ export function dayLabel(dayTs: number): string {
 
 /** Plain-text settlement for copy/share. Figures match settlementForDay. */
 export function settlementText(s: Settlement): string {
+  if (!s.isComplete) {
+    return `Big Big — ငွေရှင်းတမ်း ${dayLabel(s.dayTs)}\nစာရင်းမပြည့်စုံပါ — ငွေကြေးပမာဏများကို မတွက်/မထုတ်ပေးပါ။\n${s.issues.map((x) => `${x.orderId || "Report"}: ${x.reason}`).join("\n")}`;
+  }
   const lines: string[] = [
     `Big Big — ငွေရှင်းတမ်း ${dayLabel(s.dayTs)}`,
     s.commissionPercent === null
@@ -385,6 +581,10 @@ function csvCell(v: string | number): string {
 
 /** CSV settlement (UTF-8 BOM so Excel shows Burmese correctly). */
 export function settlementCsv(s: Settlement): string {
+  if (!s.isComplete) {
+    const rows = [["settlement_status", "incomplete"], ["order_id", "reason"], ...s.issues.map((x) => [x.orderId, x.reason])];
+    return "\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  }
   const rows: (string | number)[][] = [
     [`Big Big settlement ${dayLabel(s.dayTs)}`],
     [`commission_percent`, s.commissionPercent === null ? "not_set" : s.commissionPercent],
@@ -416,22 +616,60 @@ export interface RiderQueue {
   pickup: Order[];
   /** Picked up, on the way to the customer. */
   delivering: Order[];
+  /** Failed after pickup; food custody may still remain with this rider. */
+  custodyAttention: Order[];
   /** Delivered today, latest first. */
   doneToday: Order[];
+  /** Rows withheld because this rider has non-unique order IDs across shops. */
+  ambiguousOrderCount: number;
+}
+
+/** Resolve a rider detail only within that rider's assignments. Duplicate IDs fail closed. */
+export function findRiderOrder(orders: Order[], riderId: string, orderId: string): Order | undefined {
+  if (!riderId || !orderId) return undefined;
+  const matches = orders.filter((order) => order.id === orderId && order.riderId === riderId);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Revalidate rider ownership against the latest order snapshot before any rider-side mutation. */
+export function mutateRiderOrder(
+  orders: Order[], riderId: string, orderId: string, shopId: string,
+  update: (current: Order) => Order | null,
+): OrderMutationResult {
+  if (!riderId?.trim()) return { ok: false, reason: "rejected", orders };
+  return mutateOrder(orders, orderId, shopId, (current) => {
+    if (current.riderId !== riderId) return null;
+    const updated = update(current);
+    return updated?.riderId === riderId ? updated : null;
+  });
 }
 
 /** The rider's work queue, each group sorted by promised ETA deadline. */
 export function riderQueue(orders: Order[], riderId: string, now = Date.now()): RiderQueue {
-  const mine = orders.filter((o) => o.riderId === riderId);
+  const mine = riderId ? orders.filter((o) => o.riderId === riderId) : [];
+  const idCounts = new Map<string, number>();
+  for (const order of mine) {
+    if (typeof order.id === "string" && order.id) {
+      idCounts.set(order.id, (idCounts.get(order.id) ?? 0) + 1);
+    }
+  }
+  // An ID collision makes detail resolution ambiguous, even when the rows belong
+  // to different shops or appear in different queue sections. Hide every match.
+  const ambiguousIds = new Set([...idCounts].filter(([, count]) => count > 1).map(([id]) => id));
+  const safeMine = mine.filter((order) => typeof order.id === "string" && order.id && !ambiguousIds.has(order.id));
   const byEta = (a: Order, b: Order) => a.etaDeadline - b.etaDeadline;
   return {
-    pickup: mine
+    pickup: safeMine
       .filter((o) => ["accepted", "preparing", "ready", "assigned"].includes(o.status))
       .sort(byEta),
-    delivering: mine.filter((o) => o.status === "picked_up").sort(byEta),
-    doneToday: mine
+    delivering: safeMine.filter((o) => o.status === "picked_up").sort(byEta),
+    custodyAttention: safeMine
+      .filter((o) => o.status === "delivery_failed" && hasPickupEvidence(o))
+      .sort(byEta),
+    doneToday: safeMine
       .filter((o) => o.status === "delivered" && o.deliveredAt !== undefined && sameLocalDay(o.deliveredAt, now))
       .sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0)),
+    ambiguousOrderCount: mine.filter((order) => typeof order.id !== "string" || !order.id || ambiguousIds.has(order.id)).length,
   };
 }
 
@@ -441,34 +679,53 @@ export interface RiderStats {
   deliveryFees: number;
   onTime: number;
   late: number;
-  /** 0-100, null when nothing delivered in the window (never invented). */
   onTimePercent: number | null;
+  isComplete: boolean;
+  issues: string[];
 }
 
 /** Delivered-work stats over the last `days` local days including today. */
 export function riderStats(orders: Order[], riderId: string, now = Date.now(), days = 1): RiderStats {
+  const invalid = !Number.isFinite(now) || !Number.isFinite(new Date(now).getTime()) ||
+    !Number.isSafeInteger(days) || days < 1 || days > 366;
+  if (invalid) return { deliveries: 0, codCollected: 0, deliveryFees: 0, onTime: 0, late: 0,
+    onTimePercent: null, isComplete: false, issues: ["ရက်စွဲ သို့မဟုတ် ရက်အရေအတွက် မမှန်ပါ"] };
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - (days - 1));
-  const done = orders.filter(
-    (o) => o.riderId === riderId && o.status === "delivered" &&
-      o.deliveredAt !== undefined && o.deliveredAt >= start.getTime(),
-  );
-  const onTime = done.filter((o) => (o.deliveredAt ?? 0) <= o.etaDeadline).length;
-  return {
-    deliveries: done.length,
-    codCollected: done.reduce((a, o) => a + (o.codCollected ?? 0), 0),
-    deliveryFees: done.reduce((a, o) => a + o.deliveryFee, 0),
-    onTime,
-    late: done.length - onTime,
-    onTimePercent: done.length === 0 ? null : Math.round((onTime / done.length) * 100),
-  };
+  const end = new Date(now);
+  end.setHours(23, 59, 59, 999);
+  const windowOrders = Array.isArray(orders) ? orders.filter((o) => o && typeof o === "object" &&
+    o.riderId === riderId && o.status === "delivered" &&
+    (!Number.isFinite(o.deliveredAt) || ((o.deliveredAt as number) >= start.getTime() && (o.deliveredAt as number) <= end.getTime()))) : orders;
+  const summaries = new Map<number, RiderDaySummary>();
+  for (let i = 0; i < days; i++) {
+    const d = new Date(start);
+    d.setDate(d.getDate() + i);
+    summaries.set(d.getTime(), summarizeRiderDay(windowOrders, riderId, d.getTime()));
+  }
+  const issues = [...summaries.values()].flatMap((x) => x.issues);
+  const deliveries = [...summaries.values()].reduce((sum, x) => sum + x.deliveries, 0);
+  const codCollected = [...summaries.values()].reduce((sum, x) => sum + x.codCollected, 0);
+  const deliveryFees = [...summaries.values()].reduce((sum, x) => sum + x.deliveryFees, 0);
+  if (![deliveries, codCollected, deliveryFees].every(Number.isSafeInteger)) issues.push("Rider စုစုပေါင်းသည် safe integer limit ကျော်နေပါသည်");
+  const done = Array.isArray(windowOrders) ? windowOrders.filter((o) => o && typeof o === "object" && o.status === "delivered") : [];
+  for (const o of done) {
+    if (!Number.isFinite(o.etaDeadline)) issues.push(`${o.id || "Order"}: ETA deadline မမှန်ပါ`);
+  }
+  const onTime = done.filter((o) => Number.isFinite(o.deliveredAt) && Number.isFinite(o.etaDeadline) && (o.deliveredAt as number) <= o.etaDeadline).length;
+  const complete = issues.length === 0;
+  return { deliveries: complete ? deliveries : 0, codCollected: complete ? codCollected : 0,
+    deliveryFees: complete ? deliveryFees : 0, onTime: complete ? onTime : 0,
+    late: complete ? deliveries - onTime : 0,
+    onTimePercent: !complete || deliveries === 0 ? null : Math.round((onTime / deliveries) * 100),
+    isComplete: complete, issues };
 }
 
 /** Per-day delivered summary for the last `days` days, oldest first. */
 export function riderEarningsByDay(
   orders: Order[], riderId: string, now = Date.now(), days = 7,
-): { dayTs: number; deliveries: number; codCollected: number; deliveryFees: number }[] {
+): (RiderDaySummary & { dayTs: number })[] {
   const out = [];
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(now);
@@ -523,6 +780,11 @@ export function mapsSearchUrl(parts: (string | undefined)[]): string {
 export function riderDailySummaryText(
   riderName: string, stats: RiderStats, dayTs: number, codHandedIn: boolean,
 ): string {
+  if (!stats.isComplete) return [
+    `Big Big — Rider နေ့စဉ်အကျဉ်း ${dayLabel(dayTs)}`,
+    "စာရင်းမပြည့်စုံပါ — ငွေကြေးပမာဏများကို မထုတ်ပေးပါ။",
+    ...stats.issues,
+  ].join("\n");
   return [
     `Big Big — Rider နေ့စဉ်အကျဉ်း ${dayLabel(dayTs)}`,
     `Rider: ${riderName}`,

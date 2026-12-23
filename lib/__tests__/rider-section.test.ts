@@ -5,7 +5,7 @@ import {
   mapsSearchUrl, pickedCount, pickedItemKey, riderDailySummaryText,
   riderEarningsByDay, riderQueue, riderStats, togglePickedItem,
 } from "../rider-logic";
-import { demoRiders, seedState } from "../seed";
+import { demoRiders, demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 
 const NOW = new Date("2026-12-19T12:00:00").getTime();
@@ -48,10 +48,11 @@ describe("online / offline (Section 3)", () => {
     const state = seedState();
     const old = {
       ...state, schemaVersion: 5,
-      riders: state.riders.map((r) => ({ ...r, isOnline: undefined })),
+      riders: state.riders.map((r) => ({ ...r, isDemo: false, isOnline: undefined })),
+      orders: state.orders.map((o) => ({ ...o, isDemo: false })),
     };
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.riders[0].isOnline).toBe(true);
     expect(migrated.riders[2].isOnline).toBe(false); // admin-inactive demo rider
     expect(migrated.orders.length).toBe(state.orders.length);
@@ -67,11 +68,20 @@ describe("rider queue groups", () => {
       order({ id: "done", status: "delivered", deliveredAt: NOW - 30 * min, codCollected: 11500 }),
       order({ id: "done-yesterday", status: "delivered", deliveredAt: NOW - 26 * 60 * min }),
       order({ id: "other-rider", riderId: riderB.id }),
-      order({ id: "failed", status: "delivery_failed" }),
+      order({ id: "failed-pre-pickup", status: "delivery_failed" }),
+      order({
+        id: "failed-post-pickup", status: "delivery_failed", pickedUpAt: NOW - 2 * min,
+        history: [
+          { status: "assigned", at: NOW - 6 * min },
+          { status: "picked_up", at: NOW - 2 * min },
+          { status: "delivery_failed", at: NOW - min },
+        ],
+      }),
     ];
     const q = riderQueue(orders, riderA.id, NOW);
     expect(q.pickup.map((o) => o.id)).toEqual(["early-pickup", "late-pickup"]);
     expect(q.delivering.map((o) => o.id)).toEqual(["delivering"]);
+    expect(q.custodyAttention.map((o) => o.id)).toEqual(["failed-post-pickup"]);
     expect(q.doneToday.map((o) => o.id)).toEqual(["done"]);
   });
 });

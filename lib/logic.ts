@@ -10,7 +10,7 @@ export function lineKey(line: Pick<CartLine, "itemId" | "option" | "note">): str
 
 export type AddResult =
   | { ok: true; cart: Cart }
-  | { ok: false; reason: "other-shop" | "sold-out" | "shop-closed"; cart: Cart };
+  | { ok: false; reason: "other-shop" | "sold-out" | "shop-closed" | "invalid-item" | "invalid-quantity" | "invalid-option"; cart: Cart };
 
 /** Extra MMK for a chosen option (Section 1; 0 when unset/unknown). */
 export function optionDelta(item: MenuItem, option?: string): number {
@@ -76,19 +76,42 @@ export function isShopOpenNow(shop: Shop, now = Date.now()): boolean {
 export function addToCart(cart: Cart, shop: Shop, item: MenuItem, qty = 1, option?: string, note?: string): AddResult {
   if (!isShopOpenNow(shop)) return { ok: false, reason: "shop-closed", cart };
   if (!item.isAvailable) return { ok: false, reason: "sold-out", cart };
+  if (item.shopId !== shop.id || !Number.isSafeInteger(item.price) || item.price < 0) {
+    return { ok: false, reason: "invalid-item", cart };
+  }
+  if (!Number.isSafeInteger(qty) || qty < 1) return { ok: false, reason: "invalid-quantity", cart };
+  if (option !== undefined && !(item.options ?? []).includes(option)) {
+    return { ok: false, reason: "invalid-option", cart };
+  }
   if (cart.shopId && cart.shopId !== shop.id && cart.lines.length > 0) {
     return { ok: false, reason: "other-shop", cart };
+  }
+  const unitPrice = unitPriceWithOption(item, option);
+  if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) {
+    return { ok: false, reason: "invalid-item", cart };
+  }
+  if (!Number.isSafeInteger(unitPrice * qty)) {
+    return { ok: false, reason: "invalid-quantity", cart };
   }
   const cleanNote = note?.trim() || undefined;
   const key = lineKey({ itemId: item.id, option, note: cleanNote });
   const lines = cart.lines.map((l) => ({ ...l }));
   const existing = lines.find((l) => lineKey(l) === key);
-  if (existing) existing.qty += qty;
-  else lines.push({ itemId: item.id, option, qty, note: cleanNote });
+  if (existing) {
+    const combinedQty = existing.qty + qty;
+    if (!Number.isSafeInteger(existing.qty) || existing.qty < 1
+      || !Number.isSafeInteger(combinedQty) || !Number.isSafeInteger(unitPrice * combinedQty)) {
+      return { ok: false, reason: "invalid-quantity", cart };
+    }
+    existing.qty = combinedQty;
+  } else {
+    lines.push({ itemId: item.id, option, qty, note: cleanNote });
+  }
   return { ok: true, cart: { shopId: shop.id, lines } };
 }
 
 export function setLineQty(cart: Cart, key: string, qty: number): Cart {
+  if (!Number.isSafeInteger(qty) || qty < 0) return cart;
   const lines = cart.lines
     .map((l) => (lineKey(l) === key ? { ...l, qty } : l))
     .filter((l) => l.qty > 0);
@@ -105,12 +128,31 @@ export function updateCartLine(
 ): Cart {
   const lines: CartLine[] = [];
   for (const l of cart.lines) {
-    const next = lineKey(l) === key
-      ? { ...l, option: patch.option, note: patch.note?.trim() || undefined }
+    const isTarget = lineKey(l) === key;
+    const next = isTarget
+      ? {
+          ...l,
+          // Omitted patch fields mean "leave unchanged"; an explicitly
+          // present undefined option means the user cleared the option.
+          ...(Object.prototype.hasOwnProperty.call(patch, "option")
+            ? { option: patch.option }
+            : {}),
+          ...(Object.prototype.hasOwnProperty.call(patch, "note")
+            ? { note: patch.note?.trim() || undefined }
+            : {}),
+        }
       : { ...l };
     const dup = lines.find((x) => lineKey(x) === lineKey(next));
-    if (dup) dup.qty += next.qty;
-    else lines.push(next);
+    if (dup) {
+      const combinedQty = dup.qty + next.qty;
+      if (!Number.isSafeInteger(dup.qty) || dup.qty < 1
+        || !Number.isSafeInteger(next.qty) || next.qty < 1
+        || !Number.isSafeInteger(combinedQty)) return cart;
+      dup.qty = combinedQty;
+    } else {
+      if (!Number.isSafeInteger(next.qty) || next.qty < 1) return cart;
+      lines.push(next);
+    }
   }
   return { shopId: lines.length ? cart.shopId : null, lines };
 }

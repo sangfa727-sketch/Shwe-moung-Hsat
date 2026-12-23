@@ -1,9 +1,9 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { AppState, SavedAddress, Shop } from "@/lib/types";
 import { formatMMK, isShopOpenNow } from "@/lib/logic";
 import {
-  defaultAddress, deleteAddress, ensureCustomer, isFavourite,
+  defaultAddress, deleteAddress, ensureCustomer, isAddressWardValid, isFavourite,
   recentlyOrderedShops, setDefaultAddress, shopClosedLabel,
   toggleFavourite, upsertAddress,
 } from "@/lib/customer-logic";
@@ -32,22 +32,25 @@ export function FavouriteButton({ active, onToggle, testId, shopName }: {
 }
 
 export function toggleFavouriteInState(
-  setState: SetState, shop: Shop, showToast: (m: string) => void,
+  setState: SetState, shop: Shop, showToast: (m: string) => void, authEnabled = false,
 ) {
-  let added = false;
+  // Keep the React state updater pure: it may be invoked more than once
+  // in development/concurrent rendering, so do not derive toast side effects
+  // from a variable mutated inside the updater.
   setState((s) => {
     if (!s) return s;
     const customer = ensureCustomer(s.customer);
-    added = !isFavourite(customer, shop.id);
     return { ...s, customer: toggleFavourite(customer, shop.id) };
   });
-  showToast(added ? `${shop.name} ကို အကြိုက်ဆုံး ထည့်ပြီးပါပြီ` : `${shop.name} ကို အကြိုက်ဆုံးက ဖယ်ပြီးပါပြီ`);
+  showToast(authEnabled
+    ? "အကြိုက်ဆုံးစာရင်းကို လက်ရှိ Session အတွင်း ပြင်ဆင်ပြီးပါပြီ"
+    : "အကြိုက်ဆုံးစာရင်းကို ပြင်ဆင်ပြီးပါပြီ");
 }
 
 /* ------------------------- Address manager ------------------------- */
 
-export function AddressManager({ state, setState, showToast }: {
-  state: AppState; setState: SetState; showToast: (m: string) => void;
+export function AddressManager({ state, setState, showToast, authEnabled }: {
+  state: AppState; setState: SetState; showToast: (m: string) => void; authEnabled: boolean;
 }) {
   const customer = ensureCustomer(state.customer);
   const [editing, setEditing] = useState<SavedAddress | "new" | null>(null);
@@ -73,6 +76,7 @@ export function AddressManager({ state, setState, showToast }: {
 
   function save() {
     if (!address.trim()) { setError("လိပ်စာ ထည့်ပေးပါ"); return; }
+    if (!isAddressWardValid(wardId, state.wards)) { setError("မှန်ကန်သော ရပ်ကွက်တစ်ခု ရွေးပေးပါ"); return; }
     setState((s) => (s ? {
       ...s,
       customer: upsertAddress(ensureCustomer(s.customer), {
@@ -81,7 +85,7 @@ export function AddressManager({ state, setState, showToast }: {
       }),
     } : s));
     setEditing(null);
-    showToast("လိပ်စာ သိမ်းပြီးပါပြီ");
+    showToast(authEnabled ? "လိပ်စာကို လက်ရှိ Session အတွင်း ယာယီထည့်ထားပါတယ်" : "လိပ်စာ သိမ်းပြီးပါပြီ");
   }
 
   return (
@@ -93,9 +97,11 @@ export function AddressManager({ state, setState, showToast }: {
           + လိပ်စာ ထည့်ရန်
         </button>
       </div>
-      {customer.addresses.length === 0 && (
+      {(authEnabled || customer.addresses.length === 0) && (
         <p className="rounded-2xl bg-white/70 px-4 py-3 text-sm leading-relaxed text-ink/65 ring-1 ring-primary/20">
-          လိပ်စာ သိမ်းထားရင် နောက်တစ်ခါ order တင်တဲ့အခါ အလိုအလျောက် ဖြည့်ပေးပါမယ်။
+          {authEnabled
+            ? "ဒီလိပ်စာကို လက်ရှိအသုံးပြုနေတဲ့ Session အတွင်းသာ ယာယီသိမ်းထားပါတယ်။ Server သိမ်းဆည်းမှု မရသေးတဲ့အတွက် ထွက်လိုက်ခြင်း သို့မဟုတ် စာမျက်နှာပြန်ဖွင့်ခြင်းနောက်မှာ ပျောက်သွားနိုင်ပါတယ်။"
+            : "လိပ်စာ သိမ်းထားရင် နောက်တစ်ခါ order တင်တဲ့အခါ အလိုအလျောက် ဖြည့်ပေးပါမယ်။"}
         </p>
       )}
       {customer.addresses.map((a) => {
@@ -111,7 +117,7 @@ export function AddressManager({ state, setState, showToast }: {
                   )}
                 </p>
                 <p className="mt-0.5 text-sm leading-relaxed text-ink/65">
-                  {a.address}{a.landmark ? ` (${a.landmark})` : ""} · {ward?.name ?? ""}
+                  {a.address}{a.landmark ? ` (${a.landmark})` : ""} · {ward?.name ?? "ရပ်ကွက် မရှိတော့ပါ — ပြင်ရန်လိုအပ်"}
                   {ward ? ` · ပို့ခ ${formatMMK(ward.deliveryFee)}` : ""}
                 </p>
               </div>
@@ -177,7 +183,7 @@ export function AddressManager({ state, setState, showToast }: {
           onConfirm={() => {
             setState((s) => (s ? { ...s, customer: deleteAddress(ensureCustomer(s.customer), deleteId) } : s));
             setDeleteId(null);
-            showToast("လိပ်စာ ဖျက်ပြီးပါပြီ");
+            showToast(authEnabled ? "လိပ်စာကို လက်ရှိ Session မှ ဖယ်ရှားပြီးပါပြီ" : "လိပ်စာ ဖျက်ပြီးပါပြီ");
           }} />
       )}
     </section>
@@ -186,31 +192,60 @@ export function AddressManager({ state, setState, showToast }: {
 
 /* --------------------------- Profile view --------------------------- */
 
-export function CustomerProfileView({ state, setState, showToast, connected, onOpenShop, onBrowseOrders }: {
+export function CustomerProfileView({ state, setState, showToast, connected, authEnabled, serverProfile, onSaveProfile, onSignOut, onOpenShop, onBrowseOrders }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
-  connected: boolean; onOpenShop: (id: string) => void; onBrowseOrders: () => void;
+  connected: boolean; authEnabled: boolean;
+  serverProfile?: {
+    name: string; phone: string; roles?: readonly string[];
+  } | null;
+  onSaveProfile?: (input: { name: string; phone: string }) => Promise<void>;
+  onSignOut?: () => void; onOpenShop: (id: string) => void; onBrowseOrders: () => void;
 }) {
   const customer = ensureCustomer(state.customer);
-  const [name, setName] = useState(customer.name);
-  const [phone, setPhone] = useState(customer.phone);
+  const [name, setName] = useState(authEnabled && serverProfile ? serverProfile.name : customer.name);
+  const [phone, setPhone] = useState(authEnabled && serverProfile ? serverProfile.phone : customer.phone);
   const [error, setError] = useState("");
+  useEffect(() => {
+    if (!authEnabled || !serverProfile) return;
+    setName(serverProfile.name);
+    setPhone(serverProfile.phone);
+    setError("");
+  }, [authEnabled, serverProfile?.name, serverProfile?.phone]);
+  const [saving, setSaving] = useState(false);
   const favourites = customer.favouriteShopIds
     .map((id) => state.shops.find((s) => s.id === id))
     .filter((s): s is Shop => !!s && isShopApproved(s));
   const recent = recentlyOrderedShops(state.orders, state.shops);
   const def = defaultAddress(customer);
 
-  function saveProfile() {
-    if (phone.trim() && !isValidMyanmarPhone(phone)) {
+  async function saveProfile() {
+    if (saving) return;
+    if (!name.trim() || name.trim().length > 120) {
+      setError("နာမည်ကို ဖြည့်ပါ (အများဆုံး ၁၂၀ လုံး)");
+      return;
+    }
+    if ((authEnabled || phone.trim()) && !isValidMyanmarPhone(phone)) {
       setError("ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)");
       return;
     }
     setError("");
-    setState((s) => (s ? {
-      ...s,
-      customer: { ...ensureCustomer(s.customer), name: name.trim(), phone: phone.trim() ? normalizePhone(phone) : "" },
-    } : s));
-    showToast("ကိုယ်ရေး အချက်အလက် သိမ်းပြီးပါပြီ");
+    setSaving(true);
+    const normalizedPhone = phone.trim() ? normalizePhone(phone) : "";
+    try {
+      if (onSaveProfile) await onSaveProfile({ name: name.trim(), phone: normalizedPhone });
+      // Neon profile data is server-owned; do not copy PII into shared device-local state.
+      if (!authEnabled) {
+        setState((s) => (s ? {
+          ...s,
+          customer: { ...ensureCustomer(s.customer), name: name.trim(), phone: normalizedPhone },
+        } : s));
+      }
+      showToast("ကိုယ်ရေး အချက်အလက် သိမ်းပြီးပါပြီ");
+    } catch {
+      setError("ကိုယ်ရေးအချက်အလက် သိမ်းမရပါ — အင်တာနက်ချိတ်ဆက်မှုကို စစ်ပြီး ပြန်ကြိုးစားပါ");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -219,26 +254,28 @@ export function CustomerProfileView({ state, setState, showToast, connected, onO
         <span className="primary-grad h-5 w-1 rounded-full" aria-hidden />ကိုယ်ရေး
       </h2>
       <p className="rounded-2xl bg-teal px-4 py-3 text-sm leading-relaxed text-white/85" data-testid="profile-mode-note">
-        {connected
-          ? "အကောင့်နဲ့ ချိတ်ထားပါတယ်။ အကြိုက်ဆုံး ဆိုင်နဲ့ လိပ်စာတွေက ဒီစက်ထဲမှာ သိမ်းထားပါတယ်။"
-          : "နမူနာ demo အခြေအနေပါ — အကြိုက်ဆုံး ဆိုင်၊ လိပ်စာနဲ့ ကိုယ်ရေး အချက်အလက်တွေက ဒီစက်ထဲမှာပဲ သိမ်းထားပါတယ်။"}
+        {authEnabled
+          ? "Neon အကောင့်နဲ့ ချိတ်ထားပါတယ်။ နာမည်နဲ့ ဖုန်းကို Server မှာ သိမ်းထားပါတယ်။ အကြိုက်ဆုံးဆိုင်နဲ့ လိပ်စာတွေကို Server မှာ မသိမ်းရသေးတဲ့အတွက် လက်ရှိ Session အတွင်းသာ ယာယီရှိနေပြီး ထွက်လိုက်ခြင်း သို့မဟုတ် စာမျက်နှာပြန်ဖွင့်ခြင်းနောက်မှာ ပျောက်သွားနိုင်ပါတယ်။"
+          : connected
+            ? "အကောင့်နဲ့ ချိတ်ထားပါတယ်။ အကြိုက်ဆုံး ဆိုင်နဲ့ လိပ်စာတွေက ဒီစက်ထဲမှာ သိမ်းထားပါတယ်။"
+            : "နမူနာ demo အခြေအနေပါ — အကြိုက်ဆုံး ဆိုင်၊ လိပ်စာနဲ့ ကိုယ်ရေး အချက်အလက်တွေက ဒီစက်ထဲမှာပဲ သိမ်းထားပါတယ်။"}
       </p>
 
       <section className="card-premium space-y-3 rounded-[18px] p-4" aria-label="နာမည်နှင့် ဖုန်း">
         <Field label="နာမည်">
-          <input data-testid="profile-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="သင့်နာမည်" autoComplete="name" />
+          <input data-testid="profile-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="သင့်နာမည်" autoComplete="name" maxLength={120} />
         </Field>
         <Field label="ဖုန်းနံပါတ်">
           <input data-testid="profile-phone" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} placeholder="09123456789" inputMode="tel" autoComplete="tel" />
         </Field>
         {error && <p role="alert" className="text-sm font-semibold text-danger">{error}</p>}
-        <PrimaryBtn testId="profile-save" onClick={saveProfile}>သိမ်းမယ်</PrimaryBtn>
+        <PrimaryBtn testId="profile-save" onClick={() => void saveProfile()}>{saving ? "သိမ်းဆည်းနေသည်…" : "သိမ်းမယ်"}</PrimaryBtn>
         {def && (
           <p className="text-sm text-ink/60">အဓိက လိပ်စာ · <b className="text-ink">{def.label}</b> — {def.address}</p>
         )}
       </section>
 
-      <AddressManager state={state} setState={setState} showToast={showToast} />
+      <AddressManager state={state} setState={setState} showToast={showToast} authEnabled={authEnabled} />
 
       <section className="space-y-2" aria-label="အကြိုက်ဆုံး ဆိုင်များ">
         <h3 className="text-[15px] font-extrabold tracking-tight">♥ အကြိုက်ဆုံး ဆိုင်များ</h3>
@@ -277,6 +314,12 @@ export function CustomerProfileView({ state, setState, showToast, connected, onO
       )}
 
       <PrimaryBtn testId="profile-orders" onClick={onBrowseOrders}>မှာထားသော Order များ ကြည့်ရန်</PrimaryBtn>
+      {onSignOut && (
+        <button type="button" data-testid="profile-sign-out" onClick={onSignOut}
+          className="min-h-[46px] w-full rounded-full bg-danger-soft px-5 text-sm font-extrabold text-danger ring-1 ring-danger/25 transition active:scale-[0.98]">
+          အကောင့်ထွက်ရန်
+        </button>
+      )}
     </div>
   );
 }

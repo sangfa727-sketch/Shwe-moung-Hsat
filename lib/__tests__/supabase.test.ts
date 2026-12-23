@@ -1,23 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
 import { isSupabaseConfigured } from "../supabase-config";
 import {
-  authErrorMessage, isAllowedTransition, itemFromRow, itemToRow,
-  mergeRemoteSlice, orderFromRow, orderToRow, profileFromRow, shopFromRow,
-  shopToRow, syncStateDiff, visibleTabs, wardFromRow, wardToRow,
-  type Profile,
+  authErrorMessage, syncStateDiff,
 } from "../supabase";
-import { seedState } from "../seed";
+import {
+  isAllowedTransition, itemFromRow, itemToRow, mergeRemoteSlice, orderFromRow, orderToRow,
+  profileFromRow, shopFromRow, shopToRow, visibleTabs, wardFromRow, wardToRow,
+  type Profile,
+} from "../supabase-domain";
+import { demoSeedState as seedState } from "../seed";
 import type { Order } from "../types";
 
 describe("config detection", () => {
   it("empty config = demo mode", () => {
     expect(isSupabaseConfigured({ url: "", anonKey: "" })).toBe(false);
   });
-  it("valid url + key = connected", () => {
+  it("valid legacy Supabase credentials never activate the retired backend", () => {
     expect(isSupabaseConfigured({
       url: "https://abcdefgh.supabase.co",
       anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.anon-key-value",
-    })).toBe(true);
+    })).toBe(false);
   });
   it("rejects non-supabase url and short key", () => {
     expect(isSupabaseConfigured({ url: "https://example.com", anonKey: "x".repeat(30) })).toBe(false);
@@ -95,7 +97,7 @@ describe("row mapping round-trips", () => {
   });
   it("order with items, rider, COD", () => {
     const order: Order = {
-      id: "o1", code: "SMH-1", shopId: "shop-shwe", shopName: "ဆိုင်",
+      id: "o1", code: "SMH-1", customerUserId: "user-1", shopId: "shop-shwe", shopName: "ဆိုင်",
       customerName: "မောင်", phone: "09123456789", wardId: "ward-1",
       wardName: "ရပ်ကွက် (၁)", address: "a", landmark: "l", note: "",
       paymentMethod: "cod",
@@ -108,7 +110,8 @@ describe("row mapping round-trips", () => {
       assignedAt: 1700001000000, deliveredAt: 1700002000000, codCollected: 10000,
     };
     const row = orderToRow(order, "user-1");
-    expect(row.customer_id).toBe("user-1");
+    expect(row.customer_user_id).toBe("user-1");
+    expect(row).not.toHaveProperty("customer_id");
     const back = orderFromRow(row, [{
       order_id: "o1", item_id: "item-1", name: "ဟင်း", option: "အစပ်နည်း",
       unit_price: 4500, qty: 2,
@@ -155,7 +158,7 @@ describe("syncStateDiff with mocked client", () => {
     id: "user-1", role: "customer", name: "n", phone: "", shopId: null, riderId: null,
   };
 
-  it("new order inserts order + items with customer_id", async () => {
+  it("new order inserts order + items with customer_user_id", async () => {
     const { calls, client } = mockClient();
     const prev = seedState();
     const order: Order = {
@@ -165,7 +168,8 @@ describe("syncStateDiff with mocked client", () => {
     await syncStateDiff(client, prev, next, { profile });
     const orderInsert = calls.find((c) => c.table === "orders" && c.op === "insert");
     expect(orderInsert).toBeTruthy();
-    expect((orderInsert!.payload as Record<string, unknown>).customer_id).toBe("user-1");
+    expect((orderInsert!.payload as Record<string, unknown>).customer_user_id).toBe("user-1");
+    expect(orderInsert!.payload).not.toHaveProperty("customer_id");
     expect(calls.some((c) => c.table === "order_items" && c.op === "insert")).toBe(true);
   });
 

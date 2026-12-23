@@ -149,6 +149,8 @@ export interface OrderStatusEvent {
 
 export interface Order {
   id: string;
+  /** Authenticated account that owns this order; absent only in legacy/demo snapshots. */
+  customerUserId?: string;
   code: string;
   shopId: string;
   shopName: string; // snapshot

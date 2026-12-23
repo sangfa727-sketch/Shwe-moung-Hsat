@@ -1,24 +1,25 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, Order, OrderStatus, PaymentMethod, Shop, Ward } from "@/lib/types";
 import { cartTotals, formatMMK, unitPriceWithOption } from "@/lib/logic";
 import {
   PAYMENT_LABELS, STATUS_LABELS, createOrder, filterOrders, isActiveOrder,
-  isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, replaceOrder, type OrderAction,
+  isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, mutateOrder, findUniqueOrder, type OrderAction,
 } from "@/lib/order-logic";
 import {
   adminCancelFailed, assignRider, canAssignRider, deliveredTiming, isRiderOnline, unassignRider,
 } from "@/lib/rider-logic";
 import {
   OWNER_GROUP_LABELS, PREP_EXTRA_CHOICES, acceptSecondsLeft, formatCountdown,
-  groupOwnerOrders, orderSummaryText,
+  findOwnerOrder, groupOwnerOrders, orderSummaryText,
 } from "@/lib/owner-logic";
 import {
-  adminCancelOrder, bulkAssignRider, canAdminCancel, filterByDateRange, groupAdminOrders,
+  adminCancelOrder, bulkAssignRider, canAdminCancel, filterByDateRange, findUniqueRider, groupAdminOrders,
 } from "@/lib/admin-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, copyToClipboard, inputCls } from "./ui";
 import {
-  defaultAddress, ensureCustomer, etaMinutesLeft, groupCustomerOrders, upsertAddress,
+  defaultAddress, ensureCustomer, etaMinutesLeft, groupCustomerOrders, isAddressWardValid,
+  shouldResetAddressForWardChange, upsertAddress,
 } from "@/lib/customer-logic";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
@@ -144,9 +145,9 @@ export function OrderTimeline({ order }: { order: Order }) {
 }
 
 export function OrderCard({
-  order, now, children, defaultOpen, showCustomer,
+  order, now, children, defaultOpen, showCustomer, testIdSuffix,
 }: {
-  order: Order; now: number; children?: React.ReactNode; defaultOpen?: boolean; showCustomer?: boolean;
+  order: Order; now: number; children?: React.ReactNode; defaultOpen?: boolean; showCustomer?: boolean; testIdSuffix?: string;
 }) {
   const [open, setOpen] = useState(!!defaultOpen);
   const overdue = isOverdue(order, now);
@@ -154,7 +155,7 @@ export function OrderCard({
   return (
     <article
       className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-danger/60" : ""}`}
-      data-testid={`order-${order.id}`}
+      data-testid={`order-${order.id}${testIdSuffix ? `-${testIdSuffix}` : ""}`}
     >
       <button
         type="button"
@@ -189,11 +190,13 @@ export function OrderCard({
                 Rider · {order.riderName}{order.riderPhone ? ` · ${order.riderPhone}` : ""}
               </p>
             )}
-            {order.status === "delivered" && order.deliveredAt && (
+            {order.status === "delivered" && (
               <p className="mt-1 text-sm font-semibold text-success">
-                ပို့ပြီး {formatClock(order.deliveredAt)}
+                {Number.isFinite(order.deliveredAt) && Number.isFinite(new Date(order.deliveredAt as number).getTime())
+                  ? `ပို့ပြီး ${formatClock(order.deliveredAt as number)}`
+                  : "ပို့ပြီးအချိန် မှတ်တမ်းမရှိပါ — စစ်ဆေးရန်"}
                 {order.riderName ? ` · ${order.riderName}` : ""}
-                {order.paymentMethod === "cod" ? ` · COD ကောက်ထား ${formatMMK(order.codCollected ?? 0)}` : ""}
+                {order.paymentMethod === "cod" ? ` · COD ကောက်ခံငွေ ${Number.isSafeInteger(order.codCollected) && (order.codCollected as number) >= 0 ? formatMMK(order.codCollected as number) : "မှတ်တမ်းမရှိ — စစ်ဆေးရန်"}` : ""}
               </p>
             )}
             {isActiveOrder(order) && (
@@ -258,23 +261,25 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
   const customer = ensureCustomer(state.customer);
   const savedDefault = defaultAddress(customer);
+  const savedDefaultWardValid = !!savedDefault && isAddressWardValid(savedDefault.wardId, state.wards);
+  const usableDefault = savedDefaultWardValid ? savedDefault : undefined;
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone);
-  const [address, setAddress] = useState(savedDefault?.address ?? "");
-  const [landmark, setLandmark] = useState(savedDefault?.landmark ?? "");
-  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(savedDefault?.id ?? null);
-  const [saveAddress, setSaveAddress] = useState(!savedDefault);
+  const [address, setAddress] = useState(usableDefault?.address ?? "");
+  const [landmark, setLandmark] = useState(usableDefault?.landmark ?? "");
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(usableDefault?.id ?? null);
+  const [saveAddress, setSaveAddress] = useState(!usableDefault);
   const [addressLabel, setAddressLabel] = useState("အိမ်");
   const [note, setNote] = useState("");
   const [payment, setPayment] = useState<PaymentMethod>("cod");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   // Prefill the default address's ward once, so fee/total match it.
   useEffect(() => {
-    if (savedDefault && savedDefault.wardId !== selectedWard.id &&
-        state.wards.some((w) => w.id === savedDefault.wardId)) {
-      setState((st) => (st ? { ...st, selectedWardId: savedDefault.wardId } : st));
+    if (usableDefault && usableDefault.wardId !== selectedWard.id) {
+      setState((st) => (st ? { ...st, selectedWardId: usableDefault.wardId } : st));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -289,7 +294,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
   }
 
   function submit() {
-    if (submitting) return; // duplicate-submit guard
+    if (submittingRef.current) return; // synchronous guard closes same-tick double taps
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.name = "နာမည် ထည့်ပေးပါ";
     if (!isValidMyanmarPhone(phone)) errs.phone = "ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)";
@@ -297,6 +302,10 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
+    // Lock before building the order: React state updates are asynchronous,
+    // so a ref is required to block two clicks in the same event/render turn.
+    submittingRef.current = true;
+    setSubmitting(true);
     const result = createOrder({
       cart: state.cart,
       items: state.items,
@@ -307,6 +316,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
       existingOrderCount: state.orders.length,
     });
     if (!result.ok) {
+      submittingRef.current = false;
       setSubmitting(false);
       showToast(
         result.reason === "shop-closed" ? "ဆိုင် ပိတ်သွားပါပြီ"
@@ -316,7 +326,6 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
       );
       return;
     }
-    setSubmitting(true);
     // Remember profile (and the address, if asked) for next time.
     setState((st) => {
       if (!st) return st;
@@ -373,12 +382,17 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
         )}
       </section>
 
+      {savedDefault && !savedDefaultWardValid && (
+        <p role="alert" data-testid="checkout-stale-default-address" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+          အဓိက သိမ်းထားသော လိပ်စာ၏ ရပ်ကွက်ကို မတွေ့တော့ပါ။ မှန်ကန်သော ရပ်ကွက်နှင့် လိပ်စာအသစ်ကို ရွေးပေးပါ။
+        </p>
+      )}
       <section className="space-y-3 card-premium rounded-[18px] p-4" aria-label="ပို့ရမည့်သူ အချက်အလက်">
         {customer.addresses.length > 0 && (
           <div>
             <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">သိမ်းထားသော လိပ်စာ ရွေးရန်</span>
             <div className="flex flex-wrap gap-2">
-              {customer.addresses.map((a) => (
+              {customer.addresses.map((a) => isAddressWardValid(a.wardId, state.wards) ? (
                 <Chip key={a.id} testId={`co-saved-${a.id}`} active={selectedAddressId === a.id}
                   onClick={() => {
                     setSelectedAddressId(a.id);
@@ -389,6 +403,10 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
                   }}>
                   {a.label}{a.isDefault ? " · အဓိက" : ""}
                 </Chip>
+              ) : (
+                <span key={a.id} data-testid={`co-saved-invalid-${a.id}`} className="rounded-full bg-danger-soft px-3.5 py-2 text-[13px] font-semibold text-danger">
+                  {a.label} · ရပ်ကွက် မရှိတော့ပါ — Address ပြင်ရန်လိုအပ်
+                </span>
               ))}
               <Chip testId="co-saved-new" active={selectedAddressId === null}
                 onClick={() => { setSelectedAddressId(null); setAddress(""); setLandmark(""); setSaveAddress(true); }}>
@@ -410,7 +428,15 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
           <div className="flex flex-wrap gap-2">
             {state.wards.map((w) => (
               <Chip key={w.id} testId={`co-ward-${w.id}`} active={w.id === selectedWard.id}
-                onClick={() => { setSelectedAddressId(null); setState((s) => (s ? { ...s, selectedWardId: w.id } : s)); }}>
+                onClick={() => {
+                  if (shouldResetAddressForWardChange(selectedWard.id, w.id)) {
+                    // An address from another Ward must not be submitted with a new delivery fee/ETA.
+                    setSelectedAddressId(null);
+                    setAddress("");
+                    setLandmark("");
+                  }
+                  setState((s) => (s ? { ...s, selectedWardId: w.id } : s));
+                }}>
                 {w.name} · {formatMMK(w.deliveryFee)}
               </Chip>
             ))}
@@ -491,10 +517,10 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
   onBrowse: () => void;
 }) {
   const now = useNow(15000);
-  const [cancelId, setCancelId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{ id: string; shopId: string } | null>(null);
   const [showAllDone, setShowAllDone] = useState(false);
   const groups = useMemo(() => groupCustomerOrders(state.orders), [state.orders]);
-  const cancelOrder = state.orders.find((o) => o.id === cancelId);
+  const cancelOrder = cancelTarget ? findUniqueOrder(state.orders, cancelTarget.id, cancelTarget.shopId) : undefined;
   const total = groups.active.length + groups.done.length + groups.ended.length;
 
   async function copySummary(order: Order) {
@@ -513,7 +539,7 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
         )}
         <div className="flex flex-wrap gap-2">
           {order.status === "pending" && (
-            <button type="button" data-testid={`order-cancel-${order.id}`} onClick={() => setCancelId(order.id)}
+            <button type="button" data-testid={`order-cancel-${order.id}`} onClick={() => setCancelTarget({ id: order.id, shopId: order.shopId })}
               className="min-h-[48px] flex-1 rounded-full bg-danger-soft px-4 font-bold text-danger ring-1 ring-danger/25 active:scale-[0.98]">
               Order ပယ်ရန်
             </button>
@@ -549,7 +575,7 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
           const left = etaMinutesLeft(order, now);
           const prominent = prominentFirst && idx === 0;
           return (
-            <div key={order.id} className={prominent ? "rounded-[18px] ring-2 ring-primary/70" : ""}>
+            <div key={`${order.shopId}:${order.id}:${idx}`} className={prominent ? "rounded-[18px] ring-2 ring-primary/70" : ""}>
               {prominent && (
                 <p className={`rounded-t-[18px] px-4 py-2.5 text-sm font-extrabold ${left < 0 ? "bg-danger text-white" : "bg-teal text-primary-pale"}`}
                   data-testid="active-order-banner" role="status">
@@ -559,7 +585,7 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
                     : `သတ်မှတ်ချိန်ထက် ${-left} မိနစ် ကျော်နေပါတယ်`}
                 </p>
               )}
-              <OrderCard order={order} now={now} defaultOpen={order.id === focusOrderId || prominent}>
+              <OrderCard order={order} now={now} defaultOpen={order.id === focusOrderId || prominent} testIdSuffix={String(idx)}>
                 {actions(order)}
               </OrderCard>
             </div>
@@ -592,13 +618,18 @@ export function CustomerOrders({ state, focusOrderId, showToast, onCancel, onReo
       )}
       {section("ပယ်ပြီး / ငြင်းပြီး", groups.ended)}
 
+      {cancelTarget && !cancelOrder && (
+        <p role="alert" data-testid="order-cancel-ambiguous" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+          Order အမှတ်အသားကို တစ်ခုတည်းအဖြစ် မသတ်မှတ်နိုင်ပါ။ လုံခြုံရေးအတွက် ပယ်ဖျက်မှုကို ရပ်ထားပါတယ်။
+        </p>
+      )}
       {cancelOrder && (
         <ConfirmDialog
           title="Order ပယ်မလား?"
           body={`${cancelOrder.code} ကို ပယ်လိုက်ပါမယ်။ ဆိုင်လက်ခံပြီးရင် ပယ်လို့မရတော့ပါ။`}
           confirmLabel="ပယ်မယ်"
-          onCancel={() => setCancelId(null)}
-          onConfirm={() => { setCancelId(null); onCancel(cancelOrder); }}
+          onCancel={() => setCancelTarget(null)}
+          onConfirm={() => { setCancelTarget(null); onCancel(cancelOrder); }}
         />
       )}
     </div>
@@ -630,7 +661,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
 
   const groups = useMemo(() => groupOwnerOrders(state.orders, shop.id), [state.orders, shop.id]);
   const pendingCount = groups.find((g) => g.group === "new")?.orders.length ?? 0;
-  const detail = state.orders.find((o) => o.id === detailId && o.shopId === shop.id);
+  const detail = detailId ? findOwnerOrder(state.orders, shop.id, detailId) : undefined;
 
   async function copySummary(order: Order) {
     const ok = await copyToClipboard(orderSummaryText(order));
@@ -639,7 +670,8 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
 
   function primaryAction(order: Order) {
     if (order.status === "pending") {
-      const extra = prepExtra[order.id] ?? 0;
+      const orderKey = `${order.shopId}:${order.id}`;
+      const extra = prepExtra[orderKey] ?? 0;
       return (
         <div className="space-y-2">
           <div className="flex items-center gap-1.5" aria-label="ပြင်ဆင်ချိန် ထပ်တိုးရန်">
@@ -647,7 +679,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
             {PREP_EXTRA_CHOICES.map((m) => (
               <button key={m} type="button" data-testid={`prep-extra-${order.id}-${m}`}
                 aria-pressed={extra === m}
-                onClick={() => setPrepExtra((p) => ({ ...p, [order.id]: m }))}
+                onClick={() => setPrepExtra((p) => ({ ...p, [orderKey]: m }))}
                 className={`min-h-[44px] rounded-full px-3 text-[13px] font-extrabold transition active:scale-[0.97] ${extra === m ? "primary-grad text-primary-ink shadow-primary ring-1 ring-primary/60" : "bg-white/85 text-ink/65 ring-1 ring-primary/25"}`}>
                 {m === 0 ? "ပုံမှန်" : `+${m} မိနစ်`}
               </button>
@@ -715,13 +747,13 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
     }
   }
 
-  function orderCard(order: Order) {
+  function orderCard(order: Order, index: number) {
     const overdue = isOverdue(order, now);
     const left = acceptSecondsLeft(order, now);
     return (
-      <article key={order.id} data-testid={`order-${order.id}`}
+      <article key={`${shop.id}:${order.id}:${index}`} data-testid={`order-${order.id}-${index}`}
         className={`card-premium overflow-hidden rounded-[16px] ${overdue ? "ring-2 ring-danger/60" : ""}`}>
-        <button type="button" data-testid={`owner-order-open-${order.id}`}
+        <button type="button" data-testid={`owner-order-open-${order.id}-${index}`}
           onClick={() => setDetailId(order.id)}
           className="block w-full p-3 text-left active:bg-primary-soft/40" aria-label={`${order.code} အသေးစိတ် ကြည့်ရန်`}>
           <div className="flex items-start justify-between gap-3">
@@ -785,7 +817,7 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
               {OWNER_GROUP_LABELS[group]}
               <span className="rounded-full bg-teal px-2 py-0.5 text-[11px] font-extrabold text-primary-pale">{orders.length}</span>
             </h3>
-            {visible.map(orderCard)}
+            {visible.map((order, index) => orderCard(order, index))}
             {group === "done" && orders.length > 5 && (
               <button type="button" data-testid="owner-done-more" onClick={() => setShowAllDone(!showAllDone)}
                 className="min-h-[44px] w-full rounded-full bg-white/85 text-sm font-extrabold text-teal shadow-sm ring-1 ring-primary/30 active:scale-[0.98]">
@@ -872,10 +904,14 @@ export function OwnerOrders({ state, shop, onAction, showToast }: {
               </button>
               <button type="button" data-testid="reject-confirm"
                 onClick={() => {
-                  const order = state.orders.find((o) => o.id === rejectId);
+                  const order = findOwnerOrder(state.orders, shop.id, rejectId);
                   setRejectId(null);
                   setDetailId(null);
-                  if (order) onAction(order, "reject", rejectReason);
+                  if (!order) {
+                    showToast("Order ကို တစ်ခုတည်းအဖြစ် မသတ်မှတ်နိုင်ပါ — လုပ်ဆောင်ချက်ကို ရပ်ထားပါတယ်");
+                    return;
+                  }
+                  onAction(order, "reject", rejectReason);
                 }}
                 className="min-h-[48px] rounded-2xl bg-danger font-extrabold text-white shadow active:scale-[0.98]">
                 ငြင်းမယ်
@@ -899,40 +935,66 @@ export function AssignControls({ state, setState, showToast, order }: {
   const [selectedRiderId, setSelectedRiderId] = useState<string>(order.riderId ?? "");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
-  const activeRiders = state.riders.filter(isRiderOnline);
+  const activeRiders = state.riders.filter((rider) => isRiderOnline(rider) && findUniqueRider(state.riders, rider.id) === rider);
 
+  if (!findUniqueOrder(state.orders, order.id, order.shopId)) {
+    return (
+      <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger" role="alert"
+        data-testid={`assign-ambiguous-${order.shopId}-${order.id}`}>
+        Order အမှတ်အသား မရှင်းလင်းပါ။ လုံခြုံရေးအတွက် Rider ခန့်အပ်မှုကို ပိတ်ထားပါတယ်။
+      </p>
+    );
+  }
   if (!canAssignRider(order)) return null;
 
-  function apply(next: Order, msg: string) {
-    setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, next) } : st));
-    showToast(msg);
+  function apply(update: (current: Order, currentState: AppState) => Order | null) {
+    // Preflight against the latest rendered snapshot so stale/invalid actions
+    // receive explicit feedback. The functional update below still revalidates
+    // against React's latest queued state before committing.
+    const preflight = mutateOrder(state.orders, order.id, order.shopId, (current) => update(current, state));
+    if (!preflight.ok) {
+      showToast("Order အခြေအနေ ပြောင်းလဲသွားပါပြီ — ပြန်စစ်ပြီး ထပ်လုပ်ပေးပါ");
+      return;
+    }
+    setState((st) => {
+      if (!st) return st;
+      const result = mutateOrder(st.orders, order.id, order.shopId, (current) => update(current, st));
+      return result.ok ? { ...st, orders: result.orders } : st;
+    });
   }
 
   function doAssign() {
-    const rider = state.riders.find((r) => r.id === selectedRiderId);
+    const rider = findUniqueRider(state.riders, selectedRiderId);
     if (!rider) { showToast("Rider အရင် ရွေးပေးပါ"); return; }
-    const r = assignRider(order, rider);
-    if (!r.ok) {
-      showToast(r.reason === "rider-inactive" ? "နားထားတဲ့ rider ကို order ပေးလို့မရပါ" : r.reason === "rider-offline" ? "Offline ဖြစ်နေတဲ့ rider ကို order ပေးလို့မရပါ" : "ဒီအခြေအနေမှာ rider ပေးလို့မရပါ");
-      return;
-    }
-    apply(r.order, order.status === "delivery_failed"
-      ? `${rider.name} ကို ပြန်ပို့ခိုင်းပြီးပါပြီ`
-      : order.riderId ? `Rider ကို ${rider.name} သို့ ပြောင်းပေးပြီးပါပြီ` : `${rider.name} ကို order ပေးပြီးပါပြီ`);
+    apply((current, latestState) => {
+      const latestRider = findUniqueRider(latestState.riders, rider.id);
+      if (!latestRider) return null;
+      const result = assignRider(current, latestRider);
+      return result.ok ? result.order : null;
+    });
   }
 
   function doUnassign() {
-    const r = unassignRider(order);
-    if (!r.ok) { showToast("Rider ဖြုတ်လို့မရပါ — ယူပြီးသားဖြစ်နိုင်ပါတယ်"); return; }
-    setSelectedRiderId("");
-    apply(r.order, "Rider ဖြုတ်ပြီးပါပြီ — တခြား rider ပေးလို့ရပါတယ်");
+    apply((current) => {
+      const result = unassignRider(current);
+      return result.ok ? result.order : null;
+    });
   }
 
   function doAdminCancel() {
-    const r = adminCancelFailed(order, cancelReason);
-    if (!r.ok) { showToast("ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ"); return; }
-    setCancelOpen(false);
-    apply(r.order, `Order ${order.code} ကို ပယ်ပြီးပါပြီ`);
+    if (!cancelReason.trim()) {
+      showToast("ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ");
+      return;
+    }
+    const validation = adminCancelFailed(order, cancelReason);
+    if (!validation.ok) {
+      showToast("ဒီ order ကို ပယ်လို့မရပါ — Pickup/Custody အခြေအနေကို စစ်ပါ");
+      return;
+    }
+    apply((current) => {
+      const result = adminCancelFailed(current, cancelReason);
+      return result.ok ? result.order : null;
+    });
   }
 
   return (
@@ -1044,8 +1106,11 @@ export function AdminOrders({ state, setState, showToast }: {
   const activeCount = state.orders.filter(isActiveOrder).length;
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
-  const assignable = orders.filter((o) => canAssignRider(o));
-  const activeRiders = state.riders.filter(isRiderOnline);
+  // Bulk assignment uses Order IDs only, so ambiguous duplicate IDs must never be selectable.
+  const assignable = orders.filter((o) =>
+    canAssignRider(o) && state.orders.filter((candidate) => candidate.id === o.id).length === 1);
+  const activeRiders = state.riders.filter((rider) =>
+    isRiderOnline(rider) && findUniqueRider(state.riders, rider.id) === rider);
 
   const statusChips: [AdminStatusFilter, string][] = [
     ["all", "အားလုံး"],
@@ -1063,14 +1128,27 @@ export function AdminOrders({ state, setState, showToast }: {
   const extraFilters = (wardId !== "all" ? 1 : 0) + (shopId !== "all" ? 1 : 0) + (datePreset !== "all" ? 1 : 0);
 
   function doBulkAssign() {
-    const rider = state.riders.find((r) => r.id === bulkRiderId);
-    if (!rider) { showToast("Rider အရင် ရွေးပေးပါ"); return; }
-    if (selected.length === 0) { showToast("Order အရင် ရွေးပေးပါ"); return; }
-    const r = bulkAssignRider(state.orders, selected, rider);
-    setState((st) => (st ? { ...st, orders: r.orders } : st));
+    if (!findUniqueRider(state.riders, bulkRiderId)) {
+      showToast("Rider အရင် ရွေးပေးပါ");
+      return;
+    }
+    const visibleSelected = selected.filter((id) => assignable.some((order) => order.id === id));
+    if (visibleSelected.length === 0) {
+      showToast("လက်ရှိစာရင်းထဲက Order အရင် ရွေးပေးပါ");
+      return;
+    }
+    // Re-resolve the rider and recompute against the latest state to avoid overwriting
+    // concurrent order/rider changes with a stale render snapshot.
+    setState((st) => {
+      if (!st) return st;
+      const latestRider = findUniqueRider(st.riders, bulkRiderId);
+      if (!latestRider || !isRiderOnline(latestRider)) return st;
+      const result = bulkAssignRider(st.orders, visibleSelected, latestRider);
+      return result.assigned > 0 ? { ...st, orders: result.orders } : st;
+    });
     setSelected([]);
     setBulkMode(false);
-    showToast(`${rider.name} ကို order ${r.assigned} ခု ပေးပြီးပါပြီ${r.skipped.length ? ` · မပေးနိုင်တာ ${r.skipped.length} ခု` : ""}`);
+    showToast("နောက်ဆုံးအခြေအနေကို ပြန်စစ်ပြီး ခန့်အပ်နိုင်တဲ့ Order များကိုသာ ပြင်ဆင်ထားပါတယ်။");
   }
 
   return (
@@ -1102,7 +1180,7 @@ export function AdminOrders({ state, setState, showToast }: {
           <div className="flex flex-wrap gap-1.5">
             {assignable.map((o) => (
               <Chip key={o.id} testId={`bulk-order-${o.id}`} active={selected.includes(o.id)}
-                onClick={() => setSelected(selected.includes(o.id) ? selected.filter((x) => x !== o.id) : [...selected, o.id])}>
+                onClick={() => setSelected((current) => current.includes(o.id) ? current.filter((x) => x !== o.id) : [...current, o.id])}>
                 {o.code} · {o.shopName}
               </Chip>
             ))}
@@ -1190,8 +1268,8 @@ export function AdminOrders({ state, setState, showToast }: {
             <span className={`h-4 w-1 rounded-full ${g.group === "attention" ? "bg-danger" : "primary-grad"}`} aria-hidden />
             {g.label} ({g.orders.length})
           </h3>
-          {g.orders.map((order) => (
-            <OrderCard key={order.id} order={order} now={now} showCustomer
+          {g.orders.map((order, index) => (
+            <OrderCard key={`${order.shopId}:${order.id}:${index}`} order={order} now={now} showCustomer testIdSuffix={String(index)}
               defaultOpen={order.status === "delivery_failed" || isUnassignedReady(order)}>
               <AdminOrderActions state={state} setState={setState} showToast={showToast} order={order} />
               <AssignControls state={state} setState={setState} showToast={showToast} order={order} />
@@ -1219,14 +1297,23 @@ function AdminOrderActions({ state, setState, showToast, order }: {
   }
 
   function doCancel() {
-    const r = adminCancelOrder(order, reason);
-    if (!r.ok) {
-      showToast(r.reason === "reason-required" ? "ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ" : "ဒီအခြေအနေမှာ ပယ်လို့မရပါ");
+    if (!reason.trim()) {
+      showToast("ပယ်တဲ့ အကြောင်းရင်း ရေးပေးပါ");
       return;
     }
-    setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, r.order) } : st));
-    setCancelOpen(false);
-    showToast(`Order ${order.code} ပယ်ပြီးပါပြီ`);
+    const validation = adminCancelOrder(order, reason);
+    if (!validation.ok) {
+      showToast("ဒီအခြေအနေမှာ ပယ်လို့မရပါ — Order အခြေအနေကို ပြန်စစ်ပါ");
+      return;
+    }
+    setState((st) => {
+      if (!st) return st;
+      const result = mutateOrder(st.orders, order.id, order.shopId, (current) => {
+        const latest = adminCancelOrder(current, reason);
+        return latest.ok ? latest.order : null;
+      });
+      return result.ok ? { ...st, orders: result.orders } : st;
+    });
   }
 
   return (
@@ -1251,7 +1338,7 @@ function AdminOrderActions({ state, setState, showToast, order }: {
           Admin အနေနဲ့ Order ပယ်မယ် (အကြောင်းရင်းနဲ့)
         </button>
       )}
-      {cancelOpen && (
+      {cancelOpen && canAdminCancel(order) && order.status !== "delivery_failed" && (
         <Sheet title="Order ပယ်ရန်" onClose={() => setCancelOpen(false)}>
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">

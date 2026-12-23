@@ -1,14 +1,14 @@
 "use client";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, MenuItem, Order, Shop } from "@/lib/types";
 import {
-  deleteItem, formatMMK, shopOpenState, uid, upsertItem, upsertShop,
+  formatMMK, shopOpenState, uid,
 } from "@/lib/logic";
 import { isValidMyanmarPhone, normalizePhone, type OrderAction } from "@/lib/order-logic";
 import {
   WEEKDAY_LABELS, buildOptions, bulkSetAvailable,
-  duplicateItem, filterMenuItems,
-  ownerSettlement, ownerTodaySummary, parseTimeToMinutes,
+  deleteShopMenuItem, duplicateItem, filterMenuItems, patchShopMenuItem, replaceShopMenuItemIfUnchanged, upsertOwnerShop, upsertShopMenuItem,
+  ownerSettlement, ownerTodaySummary, parseTimeToMinutes, isValidShopWard,
   salesByDay, topItems, type OptionDraft,
 } from "@/lib/owner-logic";
 import {
@@ -32,6 +32,12 @@ type OwnerTab = "orders" | "menu" | "sales" | "settings";
 /** Downscale a picked photo to an on-device data URL so localStorage
  *  stays healthy: menu photos max 800px, shop cover max 1200px. */
 async function photoToDataUrl(file: File, maxPx = 800): Promise<string> {
+  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
+  const maxBytes = 10 * 1024 * 1024;
+  const maxSourcePixels = 40_000_000;
+  if (!allowedTypes.has(file.type) || file.size <= 0 || file.size > maxBytes) {
+    throw new Error("unsupported image file");
+  }
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -40,11 +46,17 @@ async function photoToDataUrl(file: File, maxPx = 800): Promise<string> {
       img.onerror = () => reject(new Error("bad image"));
       img.src = url;
     });
-    const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
+    if (!img.naturalWidth || !img.naturalHeight
+      || img.naturalWidth * img.naturalHeight > maxSourcePixels) {
+      throw new Error("image dimensions exceed limit");
+    }
+    const scale = Math.min(1, maxPx / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(img.width * scale);
-    canvas.height = Math.round(img.height * scale);
-    canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("image processing unavailable");
+    context.drawImage(img, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL("image/jpeg", 0.82);
   } finally {
     URL.revokeObjectURL(url);
@@ -58,20 +70,25 @@ async function photoToDataUrl(file: File, maxPx = 800): Promise<string> {
  * Demo mode: every shop is previewable; connected shop_owner sees only
  * their own shop (ownShopId) — PR #5 role gating unchanged.
  */
-export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ownerId, ownerName }: {
+export function Owner({ state, setState, showToast, persistenceResult, onOrderAction, ownShopId, ownerId, ownerName, neonReadOnly = false }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
+  /** Neon identity is live, but shop operations are not yet backed by Neon APIs. */
+  neonReadOnly?: boolean;
   onOrderAction: (order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) => void;
   ownShopId?: string | null;
   /** Connected account id/name; demo mode uses the on-device demo owner. */
   ownerId?: string; ownerName?: string;
+  persistenceResult?: { state: AppState; ok: boolean; reason?: "conflict" | "unavailable" } | null;
 }) {
-  const myOwnerId = ownerId ?? state.currentOwnerId ?? DEMO_OWNER_ID;
-  const myOwnerName = ownerName ?? state.currentOwnerName ?? DEMO_OWNER_NAME;
+  const myOwnerId = ownerId || state.currentOwnerId || DEMO_OWNER_ID;
+  const myOwnerName = ownerName || state.currentOwnerName || DEMO_OWNER_NAME;
   // One owner may own many shops; only their own shops are manageable here.
   const visibleShops = shopsForOwner(state.shops, myOwnerId, ownShopId);
   const [tab, setTab] = useState<OwnerTab>("orders");
   const [shopId, setShopId] = useState(ownShopId ?? visibleShops[0]?.id ?? "");
   const [creatingShop, setCreatingShop] = useState(visibleShops.length === 0);
+  const [pendingShopSave, setPendingShopSave] = useState<{ expected: Shop; message: string; token: string } | null>(null);
+  const handledShopSaveRef = useRef<string | null>(null);
   const shop = visibleShops.find((s) => s.id === shopId) ?? visibleShops[0];
   const summary = useMemo(
     () => (shop ? ownerTodaySummary(state.orders, shop.id) : null),
@@ -81,8 +98,60 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
   const ward = shop ? state.wards.find((w) => w.id === shop.wardId) : undefined;
 
   function saveShop(next: Shop, msg: string) {
-    setState((st) => (st ? { ...st, shops: upsertShop(st.shops, next) } : st));
-    showToast(msg);
+    if (pendingShopSave) {
+      showToast("ဆိုင်အချက်အလက် ပြောင်းလဲမှု လုပ်ဆောင်ဆဲဖြစ်ပါတယ် — ခဏစောင့်ပါ");
+      return;
+    }
+    const allowedShopIds = visibleShops.map((s) => s.id);
+    const validatedShops = upsertOwnerShop(state.shops, next, myOwnerId, allowedShopIds);
+    if (validatedShops === state.shops) {
+      showToast("ဆိုင်အချက်အလက် သိမ်းမရပါ — ပိုင်ဆိုင်မှုနှင့် ဆိုင်အချက်အလက်ကို ပြန်စစ်ပါ");
+      return;
+    }
+    const expected = validatedShops.find((candidate) => candidate.id === next.id);
+    if (!expected) {
+      showToast("ဆိုင်အချက်အလက် သိမ်းမရပါ — နောက်ဆုံးအချက်အလက်ကို ပြန်စစ်ပါ");
+      return;
+    }
+    setPendingShopSave({ expected, message: msg, token: uid("shopsave") });
+    setState((st) => {
+      if (!st) return st;
+      const shops = upsertOwnerShop(st.shops, next, myOwnerId, allowedShopIds);
+      // Always publish a fresh operation snapshot, even if a concurrent update
+      // already applied the requested value. This prevents an old acknowledgement
+      // from being mistaken for this save and guarantees the pending operation resolves.
+      return { ...st, shops };
+    });
+  }
+
+  useEffect(() => {
+    if (!pendingShopSave || !persistenceResult || persistenceResult.state !== state || handledShopSaveRef.current === pendingShopSave.token) return;
+    const persistedShop = persistenceResult.state.shops.find((candidate) => candidate.id === pendingShopSave.expected.id);
+    const matchesExpected = !!persistedShop && JSON.stringify(persistedShop) === JSON.stringify(pendingShopSave.expected);
+    handledShopSaveRef.current = pendingShopSave.token;
+    if (persistenceResult.ok && matchesExpected) {
+      showToast(pendingShopSave.message);
+    } else {
+      showToast("ဆိုင်အချက်အလက် မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+    }
+    setPendingShopSave(null);
+  }, [persistenceResult, pendingShopSave, showToast, state]);
+
+  // Never present device-local demo data as a real Neon-backed shop workspace.
+  // Shop application, menu, order and settlement APIs are not implemented yet.
+  if (neonReadOnly) {
+    return (
+      <section role="status" data-testid="neon-shop-workflows-locked" className="card-premium rounded-[18px] p-5 space-y-3">
+        <h2 className="text-lg font-extrabold text-ink">Shop App — Backend မချိတ်ဆက်ရသေးပါ</h2>
+        <p className="text-sm leading-6 text-ink/70">
+          Neon account နှင့် role authentication အလုပ်လုပ်နေသော်လည်း Shop application၊ ဆိုင်အချက်အလက်၊ Menu၊ Order နှင့် Settlement API များ မပြီးစီးသေးပါ။
+          လက်ရှိတွင် ဤအချက်အလက်များကို ဖုန်း/Browser local storage ထဲတွင်သာ သိမ်းနိုင်ပြီး အခြားစက်များနှင့် မျှဝေမရပါ။
+        </p>
+        <p className="text-sm font-bold text-ink">
+          Backend နှင့် tenant security ပြည့်စုံပြီးမှ Shop လုပ်ငန်းဆောင်တာများကို ဖွင့်ပေးပါမည်။ ယခုအချိန်တွင် Demo data ကို အစစ်အဖြစ် မသုံးပါနှင့်။
+        </p>
+      </section>
+    );
   }
 
   return (
@@ -241,11 +310,11 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
       </div>
 
       {tab === "orders" && (shop && !creatingShop
-        ? <OwnerOrders state={state} shop={shop} onAction={onOrderAction} showToast={showToast} />
+        ? <OwnerOrders key={shop.id} state={state} shop={shop} onAction={onOrderAction} showToast={showToast} />
         : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်ဖွင့်ရန် အရင် လျှောက်ထားပေးပါ။" />)}
 
       {tab === "menu" && (shop && !creatingShop
-        ? <OwnerMenu state={state} setState={setState} shop={shop} showToast={showToast} />
+        ? <OwnerMenu state={state} setState={setState} shop={shop} showToast={showToast} persistenceResult={persistenceResult} />
         : <EmptyState title="ဆိုင် မရှိသေးပါ" body="Setting မှာ ဆိုင်ဖွင့်ရန် အရင် လျှောက်ထားပေးပါ။" />)}
 
       {tab === "sales" && (shop && !creatingShop
@@ -262,7 +331,7 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
             }} />
         ) : (
           <ShopForm key={shop.id} state={state} initial={shop} submitLabel="ဆိုင်အချက်အလက် သိမ်းရန်"
-            onSubmit={(s) => saveShop(s, "ဆိုင်အချက်အလက် သိမ်းပြီးပါပြီ ✓")} />
+            onSubmit={(s) => saveShop(s, "ဆိုင်အချက်အလက်ကို App ထဲတွင် အပ်ဒိတ်လုပ်ပြီးပါပြီ")} />
         )
       )}
     </div>
@@ -271,8 +340,9 @@ export function Owner({ state, setState, showToast, onOrderAction, ownShopId, ow
 
 /* -------------------------------- Menu -------------------------------- */
 
-function OwnerMenu({ state, setState, shop, showToast }: {
+function OwnerMenu({ state, setState, shop, showToast, persistenceResult }: {
   state: AppState; setState: SetState; shop: Shop; showToast: (m: string) => void;
+  persistenceResult?: { state: AppState; ok: boolean; reason?: "conflict" | "unavailable" } | null;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("အားလုံး");
@@ -280,6 +350,14 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   const [deleteItemId, setDeleteItemId] = useState<string | null>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [bulkConfirm, setBulkConfirm] = useState<boolean | null>(null);
+  const [pendingMenuSave, setPendingMenuSave] = useState<{ expected: MenuItem; categoryMessage: string; successMessage: string; token: string } | null>(null);
+  const handledMenuSaveRef = useRef<string | null>(null);
+  const [pendingMenuMutation, setPendingMenuMutation] = useState<{
+    token: string; message: string; verify: (items: MenuItem[]) => boolean;
+  } | null>(null);
+  const handledMenuMutationRef = useRef<string | null>(null);
+  const [pendingCategoryAdd, setPendingCategoryAdd] = useState<{ name: string; token: string } | null>(null);
+  const handledCategoryAddRef = useRef<string | null>(null);
 
   const shopItems = state.items.filter((i) => i.shopId === shop.id);
   // One shared category list with Admin + customer circles.
@@ -291,8 +369,70 @@ function OwnerMenu({ state, setState, shop, showToast }: {
   const grouped = category === "အားလုံး" && !query.trim();
   const soldOutCount = shopItems.filter((i) => !i.isAvailable).length;
 
-  function applyItems(items: MenuItem[]) {
-    setState((st) => (st ? { ...st, items } : st));
+  useEffect(() => {
+    if (!pendingMenuSave || !persistenceResult || persistenceResult.state !== state || handledMenuSaveRef.current === pendingMenuSave.token) return;
+    const persistedItem = persistenceResult.state.items.find((candidate) =>
+      candidate.id === pendingMenuSave.expected.id && candidate.shopId === pendingMenuSave.expected.shopId);
+    const matchesExpected = !!persistedItem && JSON.stringify(persistedItem) === JSON.stringify(pendingMenuSave.expected);
+    handledMenuSaveRef.current = pendingMenuSave.token;
+    if (persistenceResult.ok && matchesExpected) {
+      setEditingItem(null);
+      showToast(pendingMenuSave.categoryMessage
+        ? `${pendingMenuSave.successMessage} — ${pendingMenuSave.categoryMessage}`
+        : pendingMenuSave.successMessage);
+    } else {
+      showToast("Menu မသိမ်းနိုင်ပါ — သိမ်းဆည်းမှုအခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+    }
+    setPendingMenuSave(null);
+  }, [persistenceResult, pendingMenuSave, showToast, state]);
+
+  useEffect(() => {
+    if (!pendingMenuMutation || !persistenceResult || persistenceResult.state !== state || handledMenuMutationRef.current === pendingMenuMutation.token) return;
+    const matchesExpected = pendingMenuMutation.verify(persistenceResult.state.items);
+    handledMenuMutationRef.current = pendingMenuMutation.token;
+    showToast(persistenceResult.ok && matchesExpected
+      ? pendingMenuMutation.message
+      : "Menu ပြောင်းလဲမှု မသိမ်းနိုင်ပါ — နောက်ဆုံးအချက်အလက်ကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+    setPendingMenuMutation(null);
+  }, [persistenceResult, pendingMenuMutation, showToast, state]);
+
+  useEffect(() => {
+    if (!pendingCategoryAdd || !persistenceResult || persistenceResult.state !== state || handledCategoryAddRef.current === pendingCategoryAdd.token) return;
+    const latestCategories = ensureShopCategories(
+      persistenceResult.state.shopCategories, persistenceResult.state.shops, persistenceResult.state.items,
+    );
+    const exists = latestCategories.some((category) => category.name === pendingCategoryAdd.name);
+    handledCategoryAddRef.current = pendingCategoryAdd.token;
+    showToast(persistenceResult.ok && exists
+      ? `“${pendingCategoryAdd.name}” ကို Admin shared အမျိုးအစားစာရင်းတွင် သိမ်းဆည်းပြီးပါပြီ`
+      : `“${pendingCategoryAdd.name}” အမျိုးအစား မသိမ်းနိုင်ပါ — ထပ်ကြိုးစားပါ`);
+    setPendingCategoryAdd(null);
+  }, [persistenceResult, pendingCategoryAdd, showToast, state]);
+
+  function applyItems(
+    update: (items: MenuItem[]) => MenuItem[],
+    message: string,
+    verify: (items: MenuItem[]) => boolean,
+  ) {
+    if (pendingMenuMutation || pendingMenuSave) {
+      showToast("Menu ပြောင်းလဲမှု လုပ်ဆောင်နေပါတယ် — ခဏစောင့်ပါ");
+      return;
+    }
+    // Resolve no-op updates before creating a pending persistence operation.
+    // React will not run App's persistence effect when the state object is unchanged,
+    // so waiting for an acknowledgement here could leave the UI pending forever or
+    // consume an acknowledgement from an earlier save.
+    const previewItems = update(state.items);
+    if (previewItems === state.items) {
+      showToast("ပြောင်းလဲမှုမရှိပါ — Menu အချက်အလက်သည် လက်ရှိအတိုင်းဖြစ်နေပါသည်");
+      return;
+    }
+    setPendingMenuMutation({ token: uid("menumutation"), message, verify });
+    setState((st) => {
+      if (!st) return st;
+      const items = update(st.items);
+      return { ...st, items };
+    });
   }
 
   function itemRow(item: MenuItem) {
@@ -324,8 +464,12 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           </div>
           <Toggle label={`${item.name} ရောင်း/ကုန်`} testId={`owner-item-toggle-${item.id}`} on={item.isAvailable}
             onChange={(v) => {
-              applyItems(upsertItem(state.items, { ...item, isAvailable: v }));
-              showToast(v ? `${item.name} ပြန်ရောင်းပါပြီ` : `${item.name} ကုန်ပြီလို့ မှတ်ပြီးပါပြီ`);
+              applyItems(
+                (items) => patchShopMenuItem(items, shop.id, item.id, { isAvailable: v }),
+                v ? `${item.name} ပြန်ရောင်းပါပြီ` : `${item.name} ကုန်ပြီလို့ မှတ်ပြီးပါပြီ`,
+                (items) => items.some((candidate) =>
+                  candidate.id === item.id && candidate.shopId === shop.id && candidate.isAvailable === v),
+              );
             }} />
         </div>
         <div className="mt-1 flex items-center gap-1 pl-[60px]">
@@ -334,8 +478,14 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           <button type="button" data-testid={`owner-item-duplicate-${item.id}`}
             onClick={() => {
               const copy = duplicateItem(item);
-              applyItems(upsertItem(state.items, copy));
-              showToast(`“${copy.name}” မိတ္တူ ဖန်တီးပြီးပါပြီ — ပြင်ပြီး သုံးလို့ရပါတယ်`);
+              applyItems(
+                (items) => upsertShopMenuItem(items, shop.id, copy),
+                `“${copy.name}” မိတ္တူ ဖန်တီးပြီးပါပြီ — ပြင်ပြီး သုံးလို့ရပါတယ်`,
+                (items) => {
+                  const committed = items.find((candidate) => candidate.id === copy.id && candidate.shopId === shop.id);
+                  return !!committed && JSON.stringify(committed) === JSON.stringify(copy);
+                },
+              );
             }}
             className="min-h-[44px] rounded-full px-3 text-sm font-semibold text-ink/60 active:scale-[0.98]">မိတ္တူ</button>
           <button type="button" data-testid={`owner-item-delete-${item.id}`} onClick={() => setDeleteItemId(item.id)}
@@ -419,12 +569,30 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           sharedCategories={sharedCategories} showToast={showToast}
           onClose={() => setCategoryOpen(false)}
           onAddCategory={(name) => {
-            const r = ensureSharedCategory(sharedCategories, name, uid("cat"));
-            if (!r.category) return false;
-            if (r.created) {
-              setState((st) => (st ? { ...st, shopCategories: r.categories } : st));
+            if (pendingCategoryAdd) {
+              showToast("အမျိုးအစား ထည့်သွင်းနေပါတယ် — ခဏစောင့်ပါ");
+              return;
             }
-            return r.created;
+            const currentCategories = ensureShopCategories(state.shopCategories, state.shops, state.items);
+            if (currentCategories.some((category) => category.name === name)) {
+              showToast(`“${name}” အမျိုးအစား ရှိပြီးသားဖြစ်ပါတယ်`);
+              return;
+            }
+            const categoryId = uid("cat");
+            const preview = ensureSharedCategory(currentCategories, name, categoryId);
+            if (!preview.created) {
+              showToast(`“${name}” အမျိုးအစား ရှိပြီးသားဖြစ်ပါတယ်`);
+              return;
+            }
+            setPendingCategoryAdd({ name, token: uid("categoryadd") });
+            setState((st) => {
+              if (!st) return st;
+              const latestCategories = ensureShopCategories(st.shopCategories, st.shops, st.items);
+              const result = ensureSharedCategory(latestCategories, name, categoryId);
+              // Publish a fresh snapshot even if a concurrent operation added the same
+              // category first; the acknowledgement effect will verify actual persisted state.
+              return { ...st, shopCategories: result.categories };
+            });
           }} />
       )}
 
@@ -433,18 +601,45 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           categories={sharedCategories.map((c) => c.name)}
           onClose={() => setEditingItem(null)}
           onSubmit={(item) => {
+            if (pendingMenuSave) {
+              showToast("Menu ပြောင်းလဲမှု လုပ်ဆောင်ဆဲဖြစ်ပါတယ် — ခဏစောင့်ပါ");
+              return;
+            }
             // A new category name joins the shared Admin list in the
             // same save — never a disconnected per-shop category.
-            const r = ensureSharedCategory(sharedCategories, item.category, uid("cat"));
-            setState((st) => (st ? {
-              ...st,
-              items: upsertItem(st.items, item),
-              shopCategories: r.categories,
-            } : st));
-            setEditingItem(null);
-            showToast(r.created
-              ? `Menu သိမ်းပြီး “${item.category}” အမျိုးအစားကို Admin စာရင်းထဲ ထည့်ပြီးပါပြီ`
-              : editingItem === "new" ? "Menu အသစ် တင်ပြီးပါပြီ" : "Menu ပြင်ပြီးပါပြီ");
+            const originalItem = editingItem === "new" ? null : editingItem;
+            const nextItems = originalItem
+              ? replaceShopMenuItemIfUnchanged(state.items, shop.id, originalItem, item)
+              : upsertShopMenuItem(state.items, shop.id, item);
+            if (nextItems === state.items) {
+              showToast("Menu ကို အခြားနေရာမှ ပြင်ထားပြီးပါပြီ။ နောက်ဆုံးအချက်အလက်ကို ပြန်ဖွင့်ပြီး ပြင်ပါ");
+              return;
+            }
+            const categoryId = uid("cat");
+            const expected = nextItems.find((candidate) => candidate.id === item.id && candidate.shopId === shop.id);
+            if (!expected) {
+              showToast("Menu မသိမ်းနိုင်ပါ — Menu အချက်အလက်ကို ပြန်စစ်ပါ");
+              return;
+            }
+            setPendingMenuSave({
+              expected,
+              categoryMessage: `“${item.category}” အမျိုးအစားကို shared စာရင်းနှင့် ချိတ်ဆက်ပြီးပါပြီ`,
+              successMessage: originalItem ? "Menu ကို App ထဲတွင် အပ်ဒိတ်လုပ်ပြီးပါပြီ" : "Menu အသစ်ကို App ထဲတွင် ထည့်ပြီးပါပြီ",
+              token: uid("menusave"),
+            });
+            setState((st) => {
+              if (!st) return st;
+              const committedItems = originalItem
+                ? replaceShopMenuItemIfUnchanged(st.items, shop.id, originalItem, item)
+                : upsertShopMenuItem(st.items, shop.id, item);
+              const latestCategories = ensureShopCategories(st.shopCategories, st.shops, st.items);
+              const categoryResult = ensureSharedCategory(latestCategories, item.category, categoryId);
+              return {
+                ...st,
+                items: committedItems,
+                shopCategories: categoryResult.categories,
+              };
+            });
           }} />
       )}
 
@@ -454,9 +649,13 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           confirmLabel="ဖျက်မယ်"
           onCancel={() => setDeleteItemId(null)}
           onConfirm={() => {
-            applyItems(deleteItem(state.items, deleteItemId));
+            const targetId = deleteItemId;
+            applyItems(
+              (items) => deleteShopMenuItem(items, shop.id, targetId),
+              "Menu ဖျက်ပြီးပါပြီ",
+              (items) => !items.some((candidate) => candidate.id === targetId && candidate.shopId === shop.id),
+            );
             setDeleteItemId(null);
-            showToast("Menu ဖျက်ပြီးပါပြီ");
           }} />
       )}
 
@@ -469,9 +668,18 @@ function OwnerMenu({ state, setState, shop, showToast }: {
           confirmLabel={bulkConfirm ? "ပြန်ရောင်းမယ်" : "ကုန်ပြီ မှတ်မယ်"}
           onCancel={() => setBulkConfirm(null)}
           onConfirm={() => {
-            applyItems(bulkSetAvailable(state.items, shop.id, bulkConfirm));
+            const targetAvailability = bulkConfirm;
+            const expectedCount = shopItems.length;
+            applyItems(
+              (items) => bulkSetAvailable(items, shop.id, targetAvailability),
+              targetAvailability ? "Menu အားလုံး ပြန်ရောင်းပါပြီ" : "Menu အားလုံး ကုန်ပြီလို့ မှတ်ပြီးပါပြီ",
+              (items) => {
+                const committed = items.filter((candidate) => candidate.shopId === shop.id);
+                return committed.length === expectedCount &&
+                  committed.every((candidate) => candidate.isAvailable === targetAvailability);
+              },
+            );
             setBulkConfirm(null);
-            showToast(bulkConfirm ? "Menu အားလုံး ပြန်ရောင်းပါပြီ" : "Menu အားလုံး ကုန်ပြီလို့ မှတ်ပြီးပါပြီ");
           }} />
       )}
     </section>
@@ -482,8 +690,8 @@ function CategorySheet({ shop, items, sharedCategories, showToast, onClose, onAd
   shop: Shop; items: MenuItem[]; sharedCategories: ShopCategory[];
   showToast: (m: string) => void;
   onClose: () => void;
-  /** Returns true when a brand-new shared category was created. */
-  onAddCategory: (name: string) => boolean;
+  /** Queues a shared category add; completion is confirmed from committed state. */
+  onAddCategory: (name: string) => void;
 }) {
   const [newName, setNewName] = useState("");
   const countOf = (name: string) =>
@@ -528,10 +736,8 @@ function CategorySheet({ shop, items, sharedCategories, showToast, onClose, onAd
                 showToast("ဒီအမျိုးအစား Admin စာရင်းထဲမှာ ရှိပြီးသားပါ");
                 return;
               }
-              if (onAddCategory(name)) {
-                setNewName("");
-                showToast(`“${name}” ကို Admin အမျိုးအစား စာရင်းထဲ ထည့်ပြီးပါပြီ`);
-              }
+              onAddCategory(name);
+              setNewName("");
             }}
             className="primary-grad min-h-[48px] shrink-0 rounded-full px-5 font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 active:scale-[0.98]">
             ထည့်ရန်
@@ -570,7 +776,7 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
   function submit() {
     if (!name.trim()) { setError("အစားအစာ နာမည် ထည့်ပေးပါ"); return; }
     const priceNum = Number(price);
-    if (!Number.isFinite(priceNum) || priceNum <= 0) { setError("ဈေးနှုန်းကို မှန်အောင် ထည့်ပေးပါ"); return; }
+    if (!Number.isSafeInteger(priceNum) || priceNum <= 0) { setError("ဈေးနှုန်းကို ကျပ်ပြည့်ကိန်းဂဏန်းဖြင့် မှန်အောင် ထည့်ပေးပါ"); return; }
     if (!category.trim() || category.trim() === "အားလုံး") {
       setError("Menu အမျိုးအစား မှန်အောင် ထည့်ပေးပါ"); return;
     }
@@ -585,7 +791,7 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
     }
     onSubmit({
       id: initial?.id ?? uid("item"), shopId: shop.id, name: name.trim(),
-      price: Math.round(priceNum), category: category.trim(),
+      price: priceNum, category: category.trim(),
       description: description.trim(), photoDataUrl: photo, isAvailable,
       isPopular: isPopular || undefined,
       options: built.options.length ? built.options : undefined,
@@ -652,7 +858,7 @@ function ItemFormSheet({ shop, initial, categories, onClose, onSubmit }: {
 
         <div>
           <span className="mb-1.5 block text-sm font-semibold tracking-wide text-ink/75">ပုံ</span>
-          <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="ပုံရွေးရန်"
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="hidden" aria-label="ပုံရွေးရန်"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhoto(f); }} />
           <div className="flex items-center gap-3">
             {photo ? (
@@ -842,10 +1048,9 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
   const [cover, setCover] = useState<string | undefined>(initial?.coverPhotoDataUrl);
   const [isOpen, setIsOpen] = useState(initial?.isOpen ?? true);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  function touch() { setSaved(false); }
+  function touch() { setError(""); }
 
   async function onCover(file: File) {
     try {
@@ -858,17 +1063,17 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
 
   function submit() {
     if (!name.trim()) { setError("ဆိုင်နာမည် ထည့်ပေးပါ"); return; }
-    if (!wardId) { setError("ရပ်ကွက် ရွေးပေးပါ"); return; }
+    if (!isValidShopWard(wardId, state.wards)) { setError("လက်ရှိရှိနေတဲ့ ရပ်ကွက်ကို ရွေးပေးပါ"); return; }
     const prepNum = Number(prep);
-    if (!Number.isFinite(prepNum) || prepNum < 0 || prepNum > 240) {
-      setError("ပြင်ဆင်ချိန်ကို ၀–၂၄၀ မိနစ်အတွင်း ထည့်ပေးပါ"); return;
+    if (!Number.isSafeInteger(prepNum) || prepNum < 0 || prepNum > 240) {
+      setError("ပြင်ဆင်ချိန်ကို ၀–၂၄၀ မိနစ်အတွင်း ကိန်းပြည့်ဖြင့် ထည့်ပေးပါ"); return;
     }
     if (phone.trim() && !isValidMyanmarPhone(phone)) {
       setError("ဆိုင်ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)"); return;
     }
     const minNum = minOrder.trim() === "" ? 0 : Number(minOrder);
-    if (!Number.isFinite(minNum) || minNum < 0) {
-      setError("အနည်းဆုံး မှာယူမှုကို မှန်အောင် ထည့်ပေးပါ"); return;
+    if (!Number.isSafeInteger(minNum) || minNum < 0) {
+      setError("အနည်းဆုံး မှာယူမှုကို ကျပ်ပြည့်ကိန်းဂဏန်းဖြင့် မှန်အောင် ထည့်ပေးပါ"); return;
     }
     const hasOpen = openTime.trim() !== "";
     const hasClose = closeTime.trim() !== "";
@@ -886,18 +1091,17 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
       ...(initial ?? { id: uid("shop") }),
       id: initial?.id ?? uid("shop"),
       name: name.trim(), wardId, category, description: description.trim(),
-      prepMinutes: Math.round(prepNum), isOpen, isDemo: initial?.isDemo,
+      prepMinutes: prepNum, isOpen, isDemo: initial?.isDemo,
       phone: phone.trim() ? normalizePhone(phone) : undefined,
       address: address.trim() || undefined,
       landmark: landmark.trim() || undefined,
       openTime: hasOpen ? openTime : undefined,
       closeTime: hasClose ? closeTime : undefined,
       closedDays: closedDays.length ? [...closedDays].sort((a, b) => a - b) : undefined,
-      minOrder: minNum > 0 ? Math.round(minNum) : undefined,
+      minOrder: minNum > 0 ? minNum : undefined,
       coverPhotoDataUrl: cover,
       menuCategories: initial?.menuCategories,
     });
-    setSaved(true);
   }
 
   const groupTitle = "text-[14px] font-extrabold tracking-tight";
@@ -927,7 +1131,7 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
             Customer ဆိုင်စာရင်းမှာ ကတ်အပြည့် ဒီပုံ ပေါ်ပါမယ်။ အလျားရှည်တဲ့ ဆိုင်/အစားအစာ ပုံ တင်ရင် အလှဆုံးပါ။
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="ဆိုင်ပုံ ရွေးရန်"
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" className="hidden" aria-label="ဆိုင်ပုံ ရွေးရန်"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) void onCover(f); e.target.value = ""; }} />
             <button type="button" data-testid="shop-cover-upload" onClick={() => fileRef.current?.click()}
               className="min-h-[44px] rounded-full bg-teal-soft px-5 font-bold text-teal ring-1 ring-primary/30 active:scale-[0.98]">
@@ -1043,11 +1247,6 @@ export function ShopForm({ state, initial, submitLabel, onSubmit }: {
       </section>
 
       {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
-      {saved && !error && (
-        <p role="status" data-testid="shop-saved" className="rounded-2xl bg-success-soft px-4 py-3 text-center font-bold text-success ring-1 ring-success/25">
-          ✓ သိမ်းပြီးပါပြီ
-        </p>
-      )}
       <PrimaryBtn testId="shop-save" onClick={submit}>{submitLabel}</PrimaryBtn>
     </div>
   );

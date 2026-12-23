@@ -1,141 +1,95 @@
-# Big Big
+# Big Big — Shwe Mong Hsat Food Delivery
 
-အရင်နာမည် ရွှေမိုင်းဆတ် မှ **Big Big** သို့ ပြောင်းထားပါတယ်။
+မိုင်းဆတ်မြို့အတွက် multi-shop food-delivery platform ဖြစ်သည်။ GitHub repository အမည်ကို `Shwe-moung-Hsat` အတိုင်း ထားရှိထားသည်။
 
-မိုင်းဆတ် (Mong Hsat) မြို့အတွက် food-delivery service။ GitHub repo နာမည်ကတော့ `Shwe-moung-Hsat` အတိုင်း ထားပါတယ်။
+## Architecture
 
-မိုင်းဆတ်မြို့တစ်မြို့လုံးက ဆိုင်အများကြီးကို ရပ်ကွက်အလိုက် service ပေးမယ့် food-delivery platform။
-ဆိုင်ရှင်တွေက ကိုယ့် menu ကိုယ်တင်ပြီး၊ customer မှာတဲ့အခါ မိမိဝန်ထမ်း rider တွေက
-သတ်မှတ်အချိန်အတွင်း ပို့ပေးမယ့် စနစ်ပါ။
+- Frontend: Next.js 15, React 19, TypeScript, Tailwind CSS.
+- Backend: Neon PostgreSQL + Neon Managed Auth (Better Auth) + Neon Function API.
+- Web frontend deployment target: GitHub Pages.
+- Shared backend တစ်ခုကို Customer, Shop, Rider နှင့် Internal Admin app shells များက အသုံးပြုမည့်ပုံစံဖြစ်သည်။
+- Client မှ PostgreSQL ကို တိုက်ရိုက်မချိတ်ရ။ Database credentials များကို server-side Function တွင်သာထားရမည်။
+- UI route သည် authorization boundary မဟုတ်ပါ။ API နှင့် database က role, membership, resource ownership နှင့် tenant isolation ကို သီးခြားစစ်ဆေးရမည်။
 
-## Milestone 1
+## Current implementation status
 
-- ရပ်ကွက် ရွေးတာ၊ ပို့ဆောင်ခနဲ့ ပို့ဆောင်ချိန် ပြတာ
-- ဆိုင်စာရင်း၊ menu ကြည့်တာ၊ ခြင်း (cart)
-- ဆိုင်ရှင် menu တင်/ပြင်/ဖျက်၊ စီမံခန့်ခွဲမှု ရပ်ကွက် သတ်မှတ်တာ
+### Frontend routes currently present
 
-## Milestone 2
+| Route | Current purpose |
+|---|---|
+| `/` | Customer-default app |
+| `/customer` | Customer app context |
+| `/shop` | Shop Owner / Shop Staff app context (UI context only; backend membership workflow not implemented) |
+| `/rider` | Rider app context |
+| Internal Admin | Admin UI component ရှိသော်လည်း Neon-backed protected route/workflow မပြီးသေးပါ |
 
-- ရပ်ကွက် ရွေးတာ၊ ပို့ဆောင်ခနဲ့ ပို့ဆောင်ချိန် ပြတာ
-- ဆိုင်စာရင်း (ရပ်ကွက် / အမျိုးအစား / ရှာဖွေမှုနဲ့ စစ်ထုတ်လို့ရ)
-- ဆိုင် menu ကြည့်တာ၊ ကုန်ပြီ/ဆိုင်ပိတ်ထား အခြေအနေ
-- ခြင်း (cart) — ဆိုင်တစ်ဆိုင်တည်းကပဲ ထည့်လို့ရ၊ စုစုပေါင်း + ပို့ဆောင်ခ + ခန့်မှန်းရောက်ချိန်
-- ဆိုင်ရှင် အပိုင်း — ဆိုင်ဖွင့်/ပြင်၊ menu တင်/ပြင်/ဖျက်၊ ပုံတင်၊ ကုန်ပြီ မှတ်တာ
-- စီမံခန့်ခွဲမှု — မြို့နာမည်၊ ရပ်ကွက် ထည့်/ပြင်/ဖျက် (ဆိုင်ရှိနေတဲ့ ရပ်ကွက် ဖျက်လို့မရ)
+လက်ရှိ route များသည် app context ကို ခွဲပေးထားခြင်းသာဖြစ်ပြီး Android APK လေးခု သီးခြားထုတ်ပေးနိုင်သည့် native packaging မဟုတ်သေးပါ။ PWA manifest/service worker ရှိသော်လည်း native APK/AAB build pipeline မတည်ဆောက်ရသေးပါ။
 
-- Order တင်တာ (checkout) — နာမည်၊ ဖုန်း၊ ရပ်ကွက်၊ လိပ်စာ၊ အမှတ်အသား၊ မှတ်ချက်
-- ငွေချေပုံ ရွေးတာ — COD / KBZPay / Wave (လက်ခံအတည်ပြုတဲ့ ပုံစံပဲ၊
-  payment gateway/QR မပါသေးပါ)
-- Customer order စာရင်း + အခြေအနေ timeline၊ ဆိုင်လက်မခံသေးရင် ပယ်လို့ရ၊
-  နောက်တစ်ခါ ပြန်မှာလို့ရ (ကုန်နေတဲ့ ပစ္စည်း ကျော်သွားပြီး ပြောပြတယ်)
-- ဆိုင်ရှင် order inbox — လက်ခံ/ငြင်း (အကြောင်းရင်းနဲ့)၊ ပြင်ဆင်နေ၊ အသင့်ဖြစ်ပြီ
-- ဆိုင်က သတ်မှတ်မိနစ် (Admin က ပြင်လို့ရ၊ default ၁၀ မိနစ်) အတွင်း
-  လက်မခံရင် order အလိုအလျောက် ပယ်တယ်
-- Admin order စောင့်ကြည့်မှု — status/ရပ်ကွက်/ဆိုင် စစ်ထုတ်၊ code/ဖုန်းနဲ့ ရှာ၊
-  သတ်မှတ်ချိန်ကျော်တဲ့ order ကို အနီနဲ့ ထင်ရှားအောင် ပြတယ်
-- နမူနာ order တွေ — "နမူနာ" လို့ မှတ်ထားတယ်
+### Neon API currently implemented
 
-## Section 1 — ဆိုင်ရှင် UI/UX အပြည့်အစုံ (အခုအဆင့်)
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Database connectivity check |
+| `GET /v1/me` | Authenticated user's own profile and assigned roles |
+| `PATCH /v1/me` | Own display name and phone update |
+| `POST /v1/role-requests` | Removed; retired route returns 404. Legacy DB migration/table is retained pending a separately reviewed forward migration. |
 
-Backend (Supabase) ကို ခဏရပ်ပြီး UI/UX ကို အပိုင်းလိုက် တည်ဆောက်နေပါတယ် —
-1 ဆိုင်ရှင်၊ 2 Admin၊ 3 Rider၊ 4 Customer နောက်ဆုံးစစ်၊ ပြီးမှ database ကို
-UI/pages/functions ကနေ တည်ဆောက်ပါမယ်။ အသေးစိတ် spec —
-[docs/UI_FUNCTION_SPEC.md](docs/UI_FUNCTION_SPEC.md)။
+အခြား business endpoints များ မရှိသေးပါ။ ထို့ကြောင့် အောက်ပါလုပ်ငန်းများကို Neon-backed multi-device production workflow အဖြစ် မသုံးနိုင်သေးပါ။
 
-- ဆိုင်ရှင် header — ဆိုင်အမည်/ပုံ၊ ဖွင့်/ပိတ် ခလုတ်၊ ဒီနေ့ အကျဉ်း
-  (order/စောင့်/ပြင်ဆင်နေ/အသင့်ဖြစ်/အရောင်း)၊ order အသစ် သတိပေးချက်
-- Order — အခြေအနေအလိုက် အုပ်စုခွဲ၊ လက်ခံရန် countdown၊ ပြင်ဆင်ချိန်
-  +5/+10/+15 မိနစ် ညှိပြီး လက်ခံတာ (ETA လိုက်ရွှေ့)၊ အကြောင်းရင်းနဲ့ ငြင်းတာ၊
-  အသေးစိတ် sheet (customer ခေါ်ရန် tel:၊ အကျဉ်း ကူးရန်)
-- Menu — အမျိုးအစား စီမံ (ထည့်/နာမည်ပြောင်း/အစဉ်ပြောင်း/ဖျက်ရန် guard)၊
-  ရွေးစရာ + ထပ်တိုးဈေး၊ ★ လူကြိုက်များ၊ မိတ္တူ၊ ရှာဖွေ/စစ်ထုတ်၊
-  အားလုံး ကုန်ပြီ/ပြန်ရောင်း
-- အရောင်း — ဒီနေ့/၇ ရက် အရောင်း၊ အရောင်းရဆုံး၊ ကိုယ့်ဆိုင် ငွေရှင်းတမ်း (ကြည့်ရန်သာ)
-- ဆိုင် Setting — ဖုန်း၊ လိပ်စာ၊ အမှတ်အသား၊ ဆိုင်ပုံ၊ ဖွင့်/ပိတ်ချိန်
-  (ညသန်းခေါင်ကျော်ရ)၊ ပိတ်ရက်၊ ပြင်ဆင်ချိန်၊ အနည်းဆုံး မှာယူမှု
-- အချက်အလက်က စက်ထဲမှာပဲ (နမူနာ demo) — store schema v4 migration နဲ့
-  ရှိပြီးသား data မပျက်ပါ
+- Shop registration approval, shop membership, Staff invitation and permissions
+- Shop profile, menu/category/image CRUD
+- Customer addresses and favourites
+- Checkout, authoritative price/ward/open-hours validation, idempotent order creation
+- Shop order inbox and order-state transitions
+- Rider provisioning, assignment, pickup, delivery and failure handling
+- COD collection/reconciliation and settlement
+- Admin/Super Admin provisioning, review queues and protected management operations
 
-## Milestone 3 — Rider ပို့ဆောင်မှုနဲ့ ငွေရှင်းတမ်း
+### Role model target
 
-- Admin က ကိုယ့်ဝန်ထမ်း rider တွေ ထည့်/ပြင်/နားထား/ဖျက်လို့ရ
-  (နာမည်၊ ဖုန်း၊ ယာဉ် မှတ်ချက်)၊ rider board မှာ ပို့နေဆဲ/ဒီနေ့ပို့ပြီး/COD အပ်ရန် ပြတယ်
-- Admin က order ကို rider ပေးတာ — ဆိုင်လက်ခံပြီး/ပြင်ဆင်နေတုန်း ကြိုပေးလို့လည်းရ၊
-  ယူမသွားသေးရင် rider ပြောင်း/ဖြုတ်လို့ရ
-- Rider အပိုင်း (အပေါ်ဘား Rider ခလုတ်) — ဘယ် rider အဖြစ် ကြည့်မလဲ ရွေးပြီး
-  ကိုယ့်ပို့ရန်စာရင်း (ရောက်ရမည့်အချိန် အစဉ်လိုက်)၊ ဆိုင်မှာ ယူရန် အချက်အလက်၊
-  customer ဖုန်း ခေါ်လို့ရ၊ ကောက်ရမယ့် COD ပမာဏ၊ ယူပြီ/ပို့ပြီ/ပို့လို့မရ
-  (အကြောင်းရင်းနဲ့)၊ ဒီနေ့ အကျဉ်း (ပို့ပြီး၊ COD အပ်ရန်၊ ပို့ဆောင်ခ စုစု)
-- ပို့ပြီးရင် COD ကောက်ခဲ့တဲ့ငွေ အတည်ပြုရတယ် (စုစုပေါင်း ကြိုဖြည့်ထား၊
-  မတူရင် မှတ်ချက် မဖြစ်မနေ)၊ KBZPay/Wave က ကောက်စရာ ၀ ကျပ်
-- ပို့လို့မရရင် order က Admin ဆီ ပြန်ရောက်ပြီး Admin က တခြား rider ပေး/
-  ပြန်ပို့ခိုင်း/အကြောင်းရင်းနဲ့ ပယ်လို့ရ
-- Customer timeline က rider ပေးပြီး/ယူပြီး/ပို့ပြီး အထိ ပြတယ်၊ rider နာမည်+ဖုန်း
-  ပေါ်တယ်၊ ပို့ပြီးချိန်က သတ်မှတ်ချိန်နဲ့ စော/နောက်ကျ အမှန်အတိုင်း ပြတယ်
-- ဆိုင်ရှင်က ကိုယ့် order တွေမှာ rider ပေးပြီး/ယူပြီး/ပို့ပြီး အခြေအနေ မြင်ရတယ်
-- Admin ငွေရှင်းတမ်း (နေ့အလိုက်၊ ဒီနေ့ + ရက်ရွေး) — ဆိုင်အလိုက် ပို့ပြီး order၊
-  အစားအစာ တန်ဖိုး၊ ပို့ဆောင်ခ (သီးသန့် ကော်လံ)၊ COD ကောက်ထား၊ KBZPay၊ Wave၊
-  rider အလိုက် ပို့ပြီး/ပို့ဆောင်ခ/COD အပ်ရန်၊ စာသား ကူးတာနဲ့ CSV ဒေါင်းလုဒ် ရတယ်
-- **Commission / ပို့ဆောင်ခ ဝေစု ပုံစံ မသတ်မှတ်ရသေးပါ** — Admin က commission %
-  သတ်မှတ်မှသာ တွက်ပြတယ် (မသတ်မှတ်ရင် "မသတ်မှတ်ရသေး" လို့ ပြပြီး မတွက်ပါ)၊
-  ပို့ဆောင်ခက ဘယ်သူ့ဝေစုလို့ မယူဆဘဲ သီးသန့်ပဲ ပြထားပါတယ်
-- UI ကို ကျစ်လျစ်အောင် ပြင်ထားတယ် — card သေး/ကျစ်၊ ဆိုင်ကတ်က အတန်းပုံစံ၊
-  laptop/desktop မှာလည်း ဖုန်းအကျယ် အလယ်ကော်လံပဲ ပြပြီး ဘေးမှာ
-  espresso နောက်ခံထားတယ်
+Logical roles: `customer`, `shop_owner`, `shop_staff`, `rider`, `admin`, `super_admin`.
 
-**မပါသေးတာ:** live GPS tracking၊ တကယ့် account/auth၊ စက်အချင်းချင်း sync၊
-payment gateway။ မရသေးတဲ့ ခလုတ်တွေကို မပြထားပါ။ Rider ရွေးတာက
-အကောင့်မရှိသေးလို့ ဒီစက်ထဲမှာပဲ ရွေးပြတဲ့ ပုံစံပါ။
+- Public registration: Customer only.
+- Shop Owner: externally recruited; candidate signs up with their own email through the Shop App; Admin explicitly approves and provisions a single Shop Owner role.
+- Rider: externally recruited and provisioned by Admin; no public Rider application.
+- Shop Staff: hired outside the app; no public signup or role application. Any future access must use a controlled, shop-scoped least-privilege process.
+- Admin and Super Admin: controlled internal provisioning only.
+- Every account must have exactly one active application role. Customer + Shop Owner, Customer + Rider, and all other multi-role combinations are prohibited.
+- Frontend and API no longer expose public role requests. The legacy role-request table/migration and current database multi-role constraint remain unchanged pending an approved forward migration; exact-one-role enforcement is not yet complete at database level.
 
-## အချက်အလက် သိမ်းပုံ (အမှန်အတိုင်း)
+## Security and readiness constraints
 
-Supabase project မရှိသေးတဲ့အတွက် အချက်အလက်တွေက (order/rider/ငွေရှင်းတမ်း အပါအဝင်)
-**သုံးနေတဲ့ ဖုန်း/စက်ထဲမှာပဲ (localStorage) သိမ်းထားပါတယ်**။ ပြန်ဖွင့်ရင်
-ဆက်ရှိနေပေမယ့် customer ဖုန်းက order က ဆိုင်ရှင် ဖုန်းမှာ မပေါ်သေးပါ —
-စက်အချင်းချင်း sync ဖြစ်ဖို့ Supabase ချိတ်ဖို့ လိုပါတယ်။ နမူနာ (demo) ရပ်ကွက်/ဆိုင်/menu
-တွေ ထည့်ထားပြီး "နမူနာ" လို့ မှတ်ထားပါတယ် — အကုန် ပြင်/ဖျက်လို့ရပါတယ်။
+- JWT signature, issuer, audience, algorithm and subject validation are implemented in the Neon Function.
+- User identity is derived from the verified token; SQL values are parameterized.
+- CORS allowlist, request IDs, no-store responses, bounded request bodies and rate limits are present.
+- These are source-level safeguards, not proof of complete production security.
+- Operational business APIs and tenant-aware RLS are not implemented. Do not expose business tables until API authorization, RLS transaction context and adversarial cross-tenant tests are complete.
+- Clean migration-only initialization still needs to reproduce required runtime-role provisioning before it can be considered independently reproducible.
+- Google OAuth and real-account flows still need real-device/browser verification.
 
-Supabase ချိတ်တဲ့အခါ `supabase/schema.sql` ကို သုံးပြီး `lib/store.ts` ရဲ့
-repository ကိုပဲ လဲရမှာပါ။ `.env.example` ကို ကြည့်ပါ။
+See `docs/NEON_API_CUTOVER_READINESS_AUDIT.md`, `docs/AUTHORIZATION_CONTRACT.md`, and the related security/data-model design documents for the current blockers and implementation order.
 
-## Run
+## Local development and verification
 
 ```bash
-npm install
-npm run dev     # development
-npm test        # unit tests
-npm run build   # production build
+npm ci
+npm run typecheck
+npm test
+npm run build:pages
 ```
 
-Stack: Next.js + React + Tailwind CSS၊ မြန်မာဘာသာ အရင်ဆုံး၊ ဖုန်းအဓိက၊ PWA manifest ပါပါတယ်။
+Neon Function tests and bundle checks are part of GitHub Actions CI. Use the Node version specified in `.github/workflows/ci.yml` for local parity.
 
-## GitHub Pages မှာ ကြည့်ရန်
+## Current release gate
 
-ဒီ app ကို GitHub Pages နဲ့ deploy လုပ်ပါတယ် (Vercel မသုံးပါ)။
-Live URL: https://sangfa727-sketch.github.io/Shwe-moung-Hsat/
+The project is **not ready for user acceptance testing or APK distribution yet**. Before requesting phone installation testing:
 
-ပထမဆုံးအကြိမ်မှာ repo ပိုင်ရှင်က တစ်ခါပဲ သတ်မှတ်ရပါမယ်:
-**Settings → Pages → Build and deployment → Source: GitHub Actions**
+1. Implement and verify all four app workflows against the shared Neon backend.
+2. Complete the six-role provisioning and authorization model.
+3. Implement operational RLS and tenant/resource isolation tests.
+4. Complete transactional order, rider and COD/settlement workflows.
+5. Verify real account registration/login and cross-device persistence.
+6. Add four separate installable Android packages (or a verified PWA installation strategy, if explicitly chosen) and test release builds.
+7. Require exact-head CI Green and complete the source/security audit.
 
-ပြီးရင် deploy လုပ်ဖို့: **Actions → Deploy to GitHub Pages → Run workflow**
-(branch: `main`)။ `main` ထဲ push/merge လုပ်တိုင်းလည်း အလိုအလျောက် deploy ဖြစ်ပါတယ်။
-
-Local မှာ Pages ပုံစံအတိုင်း စမ်းချင်ရင် `npm run build:pages` လို့ run ပြီး
-`out/` folder ကို `/Shwe-moung-Hsat/` subpath အောက်မှာ serve လုပ်ကြည့်ပါ။
-ပုံမှန် `npm run dev` ကတော့ root (`/`) မှာပဲ အလုပ်လုပ်ပါတယ်။
-
-## Supabase ချိတ်ဆက်မှု
-
-Config (`lib/supabase-config.ts`) ဗလာဖြစ်နေသရွေ့ app က နမူနာ (demo)
-mode နဲ့ စက်တစ်လုံးတည်းထဲမှာ အလုပ်လုပ်ပါတယ်။ Supabase project
-ဖန်တီးပြီး `supabase/schema.sql` ကို SQL Editor မှာ run၊ Project URL
-နဲ့ anon/publishable key ကို `lib/supabase-config.ts` မှာ ဖြည့်ပြီး
-deploy လုပ်လိုက်ရင်:
-
-- Email/password အကောင့် (customer / ဆိုင်ရှင် / rider / admin role)
-- ဆိုင်/menu/order/rider/ငွေရှင်း data စက်အချင်းချင်း realtime update
-- Menu ပုံတွေ Storage bucket ဆီ တက်တယ်
-- RLS policy တွေက data ကို ကာကွယ်တယ် (anon key ပဲ သုံးတယ်၊
-  service_role key လုံးဝ မပါဘူး)
-
-အဆင့်ဆင့်ကို [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) မှာ ကြည့်ပါ။
+Browser/device UI acceptance testing will be performed by the project owner after the four app packages are ready. No Production deployment, database privilege/schema change, or PR merge is authorized by this README.

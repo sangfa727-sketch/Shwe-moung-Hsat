@@ -4,11 +4,11 @@ import { isShopOpenNow, shopOpenState } from "../logic";
 import {
   adminCancelOrder, adminDashboard, adminSalesByDay, attentionQueue,
   bulkAssignRider, canAdminCancel, deleteShop, exportStateJson,
-  filterByDateRange, groupAdminOrders, isPendingTooLong, moveWard,
+  filterByDateRange, findUniqueRider, groupAdminOrders, isPendingTooLong, moveWard,
   parseImportedState, reportCsv, reportForRange, setShopSuspended,
   settlementMarkKey, shopStats, toggleSettlementMark, topShops,
 } from "../admin-logic";
-import { demoRiders, seedState } from "../seed";
+import { demoRiders, demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 
 const NOW = new Date("2026-12-19T12:00:00").getTime();
@@ -105,6 +105,22 @@ describe("admin order ops", () => {
     expect(r.orders.find((o) => o.id === "b")?.riderId).toBe(rider.id);
   });
 
+  it("fails closed for duplicate rider IDs and ambiguous order IDs during assignment", () => {
+    const duplicateRiders = [rider, { ...rider, name: "Conflicting Rider" }];
+    expect(findUniqueRider(duplicateRiders, rider.id)).toBeUndefined();
+    expect(findUniqueRider([rider], rider.id)).toBe(rider);
+    const duplicateOrder = order({ id: "duplicate", code: "SMH-DUP" });
+    const result = bulkAssignRider(
+      [duplicateOrder, { ...duplicateOrder, shopId: "shop-other", code: "SMH-DUP-2" }],
+      ["duplicate"],
+      rider,
+      NOW,
+    );
+    expect(result.assigned).toBe(0);
+    expect(result.skipped).toHaveLength(2);
+    expect(result.orders.every((entry) => entry.riderId === undefined)).toBe(true);
+  });
+
   it("admin cancel needs a reason and blocks picked_up/delivered", () => {
     expect(canAdminCancel(order({ status: "preparing" }))).toBe(true);
     expect(canAdminCancel(order({ status: "picked_up" }))).toBe(false);
@@ -189,7 +205,7 @@ describe("settlement marks + reports + backup", () => {
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.state.shops).toHaveLength(state.shops.length);
-      expect(migrateState(ok.state).schemaVersion).toBe(9);
+      expect(migrateState(ok.state).schemaVersion).toBe(11);
     }
     expect(parseImportedState("not json")).toMatchObject({ ok: false });
     expect(parseImportedState(JSON.stringify({ state: { wards: [] } }))).toMatchObject({ ok: false });
@@ -197,9 +213,15 @@ describe("settlement marks + reports + backup", () => {
 
   it("v4 → v5 migration adds settlementMarks, keeps data", () => {
     const state = seedState();
-    const old = { ...state, schemaVersion: 4, settlementMarks: undefined };
+    const old = { ...state, schemaVersion: 4, settlementMarks: undefined,
+      shops: state.shops.map((s) => ({ ...s, isDemo: false })),
+      items: state.items.map((i) => ({ ...i, isDemo: false })),
+      orders: state.orders.map((o) => ({ ...o, isDemo: false })),
+      riders: state.riders.map((r) => ({ ...r, isDemo: false })),
+      wards: state.wards.map((w) => ({ ...w, isDemo: false })),
+    };
     const migrated = migrateState(old as never);
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.settlementMarks).toEqual({});
     expect(migrated.shops).toHaveLength(state.shops.length);
   });

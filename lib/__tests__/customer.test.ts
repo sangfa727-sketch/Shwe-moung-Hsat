@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 import { addToCart, clearCart, lineKey, updateCartLine } from "../logic";
 import { createOrder, reorderToCart } from "../order-logic";
 import {
   deleteAddress, emptyCustomer, etaMinutesLeft, groupCustomerOrders,
   minOrderProgress, recentlyOrderedShops, searchMenuItems, setDefaultAddress,
-  shopClosedLabel, sortShops, toggleFavourite, upsertAddress,
+  shopClosedLabel, sortShops, toggleFavourite, upsertAddress, isAddressWardValid,
+  shouldResetAddressForWardChange,
 } from "../customer-logic";
 
 const seed = seedState();
@@ -32,6 +33,15 @@ describe("saved addresses", () => {
     c = deleteAddress(c, c.addresses[1].id);
     expect(c.addresses).toHaveLength(1);
     expect(c.addresses[0].isDefault).toBe(true);
+  });
+  it("detects saved addresses whose Ward no longer exists", () => {
+    expect(isAddressWardValid("ward-1", seed.wards)).toBe(true);
+    expect(isAddressWardValid("deleted-ward", seed.wards)).toBe(false);
+    expect(isAddressWardValid("", seed.wards)).toBe(false);
+  });
+  it("requires re-entering an address when the selected Ward changes", () => {
+    expect(shouldResetAddressForWardChange("ward-1", "ward-2")).toBe(true);
+    expect(shouldResetAddressForWardChange("ward-1", "ward-1")).toBe(false);
   });
   it("editing keeps id and can move the default", () => {
     let c = upsertAddress(emptyCustomer(), { label: "အိမ်", wardId: "ward-1", address: "A", landmark: "" });
@@ -87,6 +97,49 @@ describe("recently ordered / progress / countdown / groups", () => {
   });
 });
 
+describe("checkout cart integrity", () => {
+  const shop = seed.shops[0];
+  const ward = seed.wards[0];
+  const item = seed.items.find((i) => i.shopId === shop.id)!;
+  const base = {
+    items: seed.items, shop, ward,
+    input: { customerName: "A", phone: "09123456789", address: "လမ်း ၁", landmark: "", note: "", paymentMethod: "cod" as const },
+    acceptTimeoutMinutes: 10, existingOrderCount: 0, now: Date.now(),
+  };
+
+  it("rejects a cart whose shop does not match the checkout shop", () => {
+    expect(createOrder({ ...base, cart: { shopId: "another-shop", lines: [{ itemId: item.id, qty: 1 }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+  });
+
+  it("rejects an item belonging to another shop", () => {
+    const other = seed.items.find((i) => i.shopId !== shop.id)!;
+    expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: other.id, qty: 1 }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+  });
+
+  it("rejects non-positive, fractional, and unknown-option quantities", () => {
+    for (const qty of [0, -1, 1.5, Number.NaN]) {
+      expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty }] } }))
+        .toMatchObject({ ok: false, reason: "invalid-cart" });
+    }
+    expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: 1, option: "not-a-real-option" }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+  });
+
+  it("rejects invalid unit prices, unsafe totals, and corrupted delivery fees", () => {
+    for (const price of [-1, 1.25, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const corruptedItems = seed.items.map((entry) => entry.id === item.id ? { ...entry, price } : entry);
+      expect(createOrder({ ...base, items: corruptedItems, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: 1 }] } }))
+        .toMatchObject({ ok: false, reason: "invalid-cart" });
+    }
+    expect(createOrder({ ...base, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: Number.MAX_SAFE_INTEGER }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-cart" });
+    expect(createOrder({ ...base, ward: { ...ward, deliveryFee: Number.NaN }, cart: { shopId: shop.id, lines: [{ itemId: item.id, qty: 1 }] } }))
+      .toMatchObject({ ok: false, reason: "invalid-ward" });
+  });
+});
+
 describe("per-item note flows cart → order → reorder", () => {
   it("different notes stay separate lines; edit merges duplicates", () => {
     const shop = seed.shops[0];
@@ -122,9 +175,16 @@ describe("per-item note flows cart → order → reorder", () => {
 
 describe("migration v6 → v7", () => {
   it("adds empty customer profile, keeps data", () => {
-    const old = { ...seedState(), schemaVersion: 6, customer: undefined };
+    const fixture = seedState();
+    const old = { ...fixture, schemaVersion: 6, customer: undefined,
+      shops: fixture.shops.map((s) => ({ ...s, isDemo: false })),
+      items: fixture.items.map((i) => ({ ...i, isDemo: false })),
+      orders: fixture.orders.map((o) => ({ ...o, isDemo: false })),
+      riders: fixture.riders.map((r) => ({ ...r, isDemo: false })),
+      wards: fixture.wards.map((w) => ({ ...w, isDemo: false })),
+    };
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.customer).toEqual({ name: "", phone: "", addresses: [], favouriteShopIds: [] });
     expect(migrated.shops.length).toBe(seed.shops.length);
   });

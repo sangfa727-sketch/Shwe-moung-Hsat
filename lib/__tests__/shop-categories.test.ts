@@ -5,7 +5,7 @@ import {
   ensureSharedCategory, ensureShopCategories, iconForCategoryName,
   shopMatchesCategory, updateShopCategory, validateCategoryName,
 } from "../shop-categories";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
 import type { MenuItem, Shop } from "../types";
 
@@ -106,10 +106,17 @@ describe("admin-managed shop categories", () => {
   });
 
   it("migration v8 -> v10 seeds categories without losing shops", () => {
-    const old = { ...seedState(), schemaVersion: 8, shopCategories: undefined };
-    old.shops = [...old.shops, shop("legacy", "ပင်လယ်စာ")];
+    const fixture = seedState();
+    const old = { ...fixture, schemaVersion: 8, shopCategories: undefined,
+      shops: fixture.shops.map((s) => ({ ...s, isDemo: false })),
+      items: fixture.items.map((i) => ({ ...i, isDemo: false })),
+      orders: fixture.orders.map((o) => ({ ...o, isDemo: false })),
+      riders: fixture.riders.map((r) => ({ ...r, isDemo: false })),
+      wards: fixture.wards.map((w) => ({ ...w, isDemo: false })),
+    };
+    old.shops = [...old.shops, { ...shop("legacy", "ပင်လယ်စာ"), isDemo: false }];
     const migrated = migrateState(structuredClone(old));
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.shopCategories?.some((c) => c.name === "မြန်မာစာ")).toBe(true);
     expect(migrated.shopCategories?.some((c) => c.name === "ပင်လယ်စာ")).toBe(true);
     expect(migrated.shops).toHaveLength(old.shops.length);
@@ -232,16 +239,15 @@ describe("one shared category list (owner menu = Admin = customer)", () => {
     expect(mine.map((s) => s.id)).toEqual(["shop-shwe"]);
   });
 
-  it("migration v9 -> v10 cleans demo owners and joins item categories", () => {
+  it("migration v9 -> v11 preserves legacy records and keeps category catalogue", () => {
     const old = structuredClone(seedState());
     old.schemaVersion = 9;
     for (const s of old.shops) { s.ownerId = old.currentOwnerId; }
     old.shopCategories = defaultShopCategories();
     old.items = [...old.items, item("i-new", "shop-shwe", "ကော်ဖီ")];
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(10);
-    expect(migrated.shops.filter((s) => s.ownerId === migrated.currentOwnerId)
-      .map((s) => s.id)).toEqual(["shop-shwe"]);
+    expect(migrated.schemaVersion).toBe(11);
+    expect(migrated.shops.map((shop) => shop.id)).toEqual(old.shops.map((shop) => shop.id));
     expect(migrated.shopCategories?.some((c) => c.name === "ကော်ဖီ")).toBe(true);
     expect(migrated.shopCategories?.some((c) => c.name === "ထမင်းဟင်း")).toBe(true);
   });

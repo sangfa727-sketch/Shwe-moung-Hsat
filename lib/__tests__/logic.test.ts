@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   addToCart, cartTotals, clearCart, deleteItem, deleteWard, etaMinutes,
-  formatMMK, lineKey, setLineQty, upsertItem, upsertWard,
+  formatMMK, lineKey, setLineQty, updateCartLine, upsertItem, upsertWard,
 } from "../logic";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 
 const seed = seedState();
 const shopA = seed.shops[0];
@@ -59,6 +59,68 @@ describe("cart", () => {
     const next = setLineQty(r.cart, lineKey({ itemId: itemA.id }), 0);
     expect(next.lines).toHaveLength(0);
     expect(next.shopId).toBeNull();
+  });
+
+  it("rejects invalid cart mutations without changing existing cart", () => {
+    const original = addToCart(clearCart(), shopA, itemA, 1);
+    const badQty = addToCart(original.cart, shopA, itemA, 1.5);
+    expect(badQty).toMatchObject({ ok: false, reason: "invalid-quantity" });
+    expect(badQty.cart).toEqual(original.cart);
+
+    const otherShopItem = seed.items.find((i) => i.shopId === shopB.id && i.isAvailable)!;
+    expect(addToCart(clearCart(), shopA, otherShopItem, 1))
+      .toMatchObject({ ok: false, reason: "invalid-item" });
+    expect(addToCart(clearCart(), shopA, itemA, 1, "not-an-option"))
+      .toMatchObject({ ok: false, reason: "invalid-option" });
+    expect(setLineQty(original.cart, lineKey({ itemId: itemA.id }), 1.25))
+      .toEqual(original.cart);
+  });
+
+  it("rejects quantity and line-merge overflow without mutating the cart", () => {
+    const key = lineKey({ itemId: itemA.id });
+    const oversizedExisting = {
+      shopId: shopA.id,
+      lines: [{ itemId: itemA.id, qty: Number.MAX_SAFE_INTEGER }],
+    };
+    const added = addToCart(oversizedExisting, shopA, itemA, 1);
+    expect(added).toMatchObject({ ok: false, reason: "invalid-quantity" });
+    expect(added.cart).toEqual(oversizedExisting);
+
+    const duplicateLines = {
+      shopId: shopA.id,
+      lines: [
+        { itemId: itemA.id, qty: Number.MAX_SAFE_INTEGER },
+        { itemId: itemA.id, qty: 1 },
+      ],
+    };
+    expect(updateCartLine(duplicateLines, key, {})).toEqual(duplicateLines);
+  });
+
+  it("rejects unsafe option-adjusted unit prices", () => {
+    const expensive = {
+      ...itemA,
+      optionPrices: { "အစပ်များ": Number.MAX_SAFE_INTEGER },
+    };
+    const result = addToCart(clearCart(), shopA, expensive, 1, "အစပ်များ");
+    expect(result).toMatchObject({ ok: false, reason: "invalid-item" });
+    expect(result.cart).toEqual(clearCart());
+  });
+
+  it("preserves omitted cart-line edit fields and allows explicitly clearing an option", () => {
+    const withOption = addToCart(clearCart(), shopA, itemA, 1, "အစပ်များ", "သီးသန့်မှတ်ချက်");
+    const key = lineKey({ itemId: itemA.id, option: "အစပ်များ", note: "သီးသန့်မှတ်ချက်" });
+
+    const noteOnly = updateCartLine(withOption.cart, key, { note: "မှတ်ချက်အသစ်" });
+    expect(noteOnly.lines[0].option).toBe("အစပ်များ");
+    expect(noteOnly.lines[0].note).toBe("မှတ်ချက်အသစ်");
+
+    const optionOnly = updateCartLine(withOption.cart, key, { option: "အစပ်နည်း" });
+    expect(optionOnly.lines[0].option).toBe("အစပ်နည်း");
+    expect(optionOnly.lines[0].note).toBe("သီးသန့်မှတ်ချက်");
+
+    const cleared = updateCartLine(withOption.cart, key, { option: undefined });
+    expect(cleared.lines[0].option).toBeUndefined();
+    expect(cleared.lines[0].note).toBe("သီးသန့်မှတ်ချက်");
   });
 
   it("separate options are separate lines", () => {

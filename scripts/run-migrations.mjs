@@ -1,0 +1,200 @@
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { validateMigrationFiles } from "./validate-migrations.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const MIGRATIONS_DIR = path.join(ROOT, "db", "migrations");
+const LOCK_KEY = "731946205";
+
+export function sha256(sql) {
+  return createHash("sha256").update(sql, "utf8").digest("hex");
+}
+
+export function verifyAppliedChecksums(source, appliedRows) {
+  const errors = [];
+  const sourceByVersion = new Map(source.map((m) => [m.version, m]));
+  for (const row of appliedRows) {
+    const version = Number(row.version);
+    const migration = sourceByVersion.get(version);
+    if (!migration) continue; // planMigrations reports unknown versions.
+    const actual = row.checksum_sha256;
+    if (!/^[a-f0-9]{64}$/.test(String(actual ?? ""))) {
+      errors.push(`Migration ${version} has no valid stored SHA-256 checksum; history requires explicit checksum adoption`);
+      continue;
+    }
+    const expected = migration.checksum_sha256 ?? sha256(migration.sql);
+    if (actual !== expected) {
+      errors.push(`Migration ${version} checksum drift: database=${actual}, source=${expected}`);
+    }
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateLegacyChecksumAdoption(plan, adoptChecksums) {
+  if (!adoptChecksums) {
+    return {
+      ok: false,
+      error: "Legacy migration history has no checksums. Review historical SQL, then rerun with --apply --adopt-checksums.",
+    };
+  }
+
+  // Migration 0005 must be reached in this same ordered run. Earlier pending
+  // migrations (for example 0004 on a v1-v3 database) run first without hashes;
+  // 0005 then adds the column and baselines every recorded migration atomically.
+  const checksumMigration = plan.pending.find((migration) => migration.version === 5);
+  if (
+    !checksumMigration ||
+    checksumMigration.name !== "migration_checksums" ||
+    plan.pending.some((migration) => migration.version > 5)
+  ) {
+    return {
+      ok: false,
+      error: "Checksum adoption is allowed only when migration 0005 is pending and no later migration is included.",
+    };
+  }
+
+  return { ok: true, error: null };
+}
+
+export function planMigrations(source, appliedRows) {
+  const errors = [];
+  const applied = new Map();
+  for (const row of appliedRows) {
+    const version = Number(row.version);
+    if (!Number.isSafeInteger(version) || version < 1 || applied.has(version)) {
+      errors.push(`Invalid or duplicate applied migration version: ${row.version}`);
+      continue;
+    }
+    applied.set(version, String(row.name));
+  }
+  const sourceByVersion = new Map(source.map((m) => [m.version, m]));
+  const highestApplied = applied.size ? Math.max(...applied.keys()) : 0;
+  for (let version = 1; version <= highestApplied; version++) {
+    if (!applied.has(version)) errors.push(`Applied migration history has a gap at version ${version}`);
+  }
+  for (const [version, name] of applied) {
+    const file = sourceByVersion.get(version);
+    if (!file) errors.push(`Database has unknown migration version ${version}; source file is missing`);
+    else if (file.name !== name) errors.push(`Migration ${version} name drift: database="${name}", source="${file.name}"`);
+  }
+  const pending = source.filter((m) => !applied.has(m.version));
+  for (let i = 0; i < pending.length; i++) {
+    if (pending[i].version !== highestApplied + i + 1) {
+      errors.push(`Pending migration sequence is not contiguous at version ${pending[i].version}`);
+      break;
+    }
+  }
+  return { ok: errors.length === 0, errors, pending };
+}
+
+async function loadSource() {
+  const filenames = (await readdir(MIGRATIONS_DIR)).filter((name) => name.endsWith(".sql")).sort();
+  const entries = await Promise.all(filenames.map(async (name) => ({
+    name, sql: await readFile(path.join(MIGRATIONS_DIR, name), "utf8"),
+  })));
+  const validation = validateMigrationFiles(entries);
+  if (!validation.ok) throw new Error(validation.errors.join("\n"));
+  return entries.map((entry) => {
+    const match = /^(\d{4})_([a-z0-9_]+)\.sql$/.exec(entry.name);
+    return { version: Number(match[1]), name: match[2], filename: entry.name, sql: entry.sql, checksum_sha256: sha256(entry.sql) };
+  });
+}
+
+async function main() {
+  const apply = process.argv.includes("--apply");
+  const adoptChecksums = process.argv.includes("--adopt-checksums");
+  if (!apply) console.log("DRY RUN — pass --apply to execute pending migrations.");
+  if (adoptChecksums && !apply) throw new Error("--adopt-checksums is valid only together with --apply");
+  const connectionString = process.env.DATABASE_URL;
+  if (apply && !connectionString) throw new Error("DATABASE_URL is required with --apply");
+  const source = await loadSource();
+  if (!connectionString) {
+    for (const migration of source) console.log(`SOURCE ${migration.version}: ${migration.filename} sha256=${migration.checksum_sha256}`);
+    return;
+  }
+
+  const require = createRequire(path.join(ROOT, "backend", "neon-function", "package.json"));
+  const { Client } = require("pg");
+  const client = new Client({ connectionString, application_name: "smh-migration-runner" });
+  await client.connect();
+  let locked = false;
+  try {
+    await client.query("SELECT pg_advisory_lock($1::bigint)", [LOCK_KEY]);
+    locked = true;
+    const prerequisites = await client.query(
+      `SELECT to_regclass('neon_auth."user"') AS auth_user, to_regclass('public.schema_migrations') AS history`,
+    );
+    if (!prerequisites.rows[0].auth_user) throw new Error('Neon Managed Auth prerequisite missing: neon_auth."user"');
+
+    const hasHistory = Boolean(prerequisites.rows[0].history);
+    const checksumColumn = hasHistory ? await client.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'schema_migrations' AND column_name = 'checksum_sha256'`,
+    ) : { rows: [] };
+    const checksumsEnabled = checksumColumn.rows.length === 1;
+    const history = hasHistory
+      ? await client.query(checksumsEnabled
+        ? "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version"
+        : "SELECT version, name FROM public.schema_migrations ORDER BY version")
+      : { rows: [] };
+    const plan = planMigrations(source, history.rows);
+    if (!plan.ok) throw new Error("Migration history drift detected:\n" + plan.errors.join("\n"));
+
+    if (checksumsEnabled) {
+      const verified = verifyAppliedChecksums(source, history.rows);
+      if (!verified.ok) throw new Error("Migration checksum verification failed:\n" + verified.errors.join("\n"));
+    } else if (history.rows.length > 0) {
+      const adoption = validateLegacyChecksumAdoption(plan, adoptChecksums);
+      if (!adoption.ok) throw new Error(adoption.error);
+    } else if (adoptChecksums) {
+      throw new Error("Do not use --adopt-checksums on a clean database; a clean install establishes checksums automatically.");
+    }
+
+    console.log(`Applied: ${history.rows.length}; pending: ${plan.pending.length}`);
+    for (const migration of plan.pending) console.log(`PENDING ${migration.version}: ${migration.filename}`);
+    if (!apply || plan.pending.length === 0) return;
+
+    for (const migration of plan.pending) {
+      await client.query("BEGIN");
+      try {
+        await client.query(migration.sql);
+        const columnCheck = await client.query(
+          `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'schema_migrations' AND column_name = 'checksum_sha256'`,
+        );
+        if (columnCheck.rows.length === 1) {
+          // Baseline every historical file exactly once when migration 0005 introduces the column.
+          for (const applied of source.filter((item) => item.version <= migration.version)) {
+            await client.query(
+              "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL",
+              [applied.version, applied.checksum_sha256],
+            );
+          }
+        }
+        const verify = await client.query(
+          "SELECT name" + (columnCheck.rows.length === 1 ? ", checksum_sha256" : "") + " FROM public.schema_migrations WHERE version = $1",
+          [migration.version],
+        );
+        if (verify.rows.length !== 1 || verify.rows[0].name !== migration.name) {
+          throw new Error(`Migration ${migration.version} did not record its exact expected history row`);
+        }
+        if (columnCheck.rows.length === 1 && verify.rows[0].checksum_sha256 !== migration.checksum_sha256) {
+          throw new Error(`Migration ${migration.version} checksum was not recorded correctly`);
+        }
+        await client.query("COMMIT");
+        console.log(`APPLIED ${migration.version}: ${migration.filename}`);
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw new Error(`Migration ${migration.version} failed and was rolled back: ${error.message}`);
+      }
+    }
+  } finally {
+    if (locked) await client.query("SELECT pg_advisory_unlock($1::bigint)", [LOCK_KEY]).catch(() => {});
+    await client.end();
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => { console.error(error.message); process.exitCode = 1; });
+}

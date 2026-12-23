@@ -13,6 +13,11 @@ import { PAYMENT_LABELS, STATUS_LABELS, transitionOrder } from "./order-logic";
  * docs/UI_FUNCTION_SPEC.md for the later backend build.
  */
 
+/** A saved shop must reference a Ward that still exists in the current dataset. */
+export function isValidShopWard(wardId: string, wards: readonly { id: string }[]): boolean {
+  return !!wardId && wards.some((ward) => ward.id === wardId);
+}
+
 export const WEEKDAY_LABELS = [
   "တနင်္ဂနွေ", "တနင်္လာ", "အင်္ဂါ", "ဗုဒ္ဓဟူး", "ကြာသပတေး", "သောကြာ", "စနေ",
 ];
@@ -23,7 +28,7 @@ export interface OptionDraft { name: string; delta: number }
 
 export type OptionsResult =
   | { ok: true; options: string[]; optionPrices: Record<string, number> }
-  | { ok: false; reason: "duplicate" | "negative" | "too-many" };
+  | { ok: false; reason: "duplicate" | "negative" | "invalid-delta" | "too-many" };
 
 /** Clean owner-entered options: trim, drop blanks, guard dupes/negatives. */
 export function buildOptions(drafts: OptionDraft[]): OptionsResult {
@@ -33,7 +38,8 @@ export function buildOptions(drafts: OptionDraft[]): OptionsResult {
     const name = d.name.trim();
     if (!name) continue;
     if (options.includes(name)) return { ok: false, reason: "duplicate" };
-    if (!Number.isFinite(d.delta) || d.delta < 0) return { ok: false, reason: "negative" };
+    if (!Number.isSafeInteger(d.delta)) return { ok: false, reason: "invalid-delta" };
+    if (d.delta < 0) return { ok: false, reason: "negative" };
     options.push(name);
     if (d.delta > 0) optionPrices[name] = Math.round(d.delta);
   }
@@ -89,7 +95,7 @@ export function renameCategory(
     ok: true,
     shop: { ...shop, menuCategories: cats.map((c) => (c === from ? to : c)) },
     items: items.map((i) =>
-      i.shopId === shop.id && (i.category || "အခြား") === from ? { ...i, category: to } : i),
+      i.shopId === shop.id && (i.category || "အခြား").trim() === from ? { ...i, category: to } : i),
   };
 }
 
@@ -97,7 +103,7 @@ export function renameCategory(
 export function deleteCategory(shop: Shop, items: MenuItem[], name: string): CategoryResult {
   const cats = listCategories(shop, items);
   if (!cats.includes(name)) return { ok: false, reason: "not-found", shop, items };
-  if (items.some((i) => i.shopId === shop.id && (i.category || "အခြား") === name)) {
+  if (items.some((i) => i.shopId === shop.id && (i.category || "အခြား").trim() === name)) {
     return { ok: false, reason: "in-use", shop, items };
   }
   return { ok: true, shop: { ...shop, menuCategories: cats.filter((c) => c !== name) }, items };
@@ -134,7 +140,7 @@ export function bulkSetAvailable(
 ): MenuItem[] {
   return items.map((i) => {
     if (i.shopId !== shopId) return i;
-    if (category && (i.category || "အခြား") !== category) return i;
+    if (category && (i.category || "အခြား").trim() !== category.trim()) return i;
     return i.isAvailable === available ? i : { ...i, isAvailable: available };
   });
 }
@@ -146,7 +152,7 @@ export function filterMenuItems(
   const q = query.trim().toLowerCase();
   return items.filter((i) => {
     if (i.shopId !== shopId) return false;
-    if (category !== "အားလုံး" && (i.category || "အခြား") !== category) return false;
+    if (category !== "အားလုံး" && (i.category || "အခြား").trim() !== category) return false;
     if (!q) return true;
     return `${i.name} ${i.description} ${i.category}`.toLowerCase().includes(q);
   });
@@ -163,7 +169,23 @@ export const PREP_EXTRA_CHOICES = [0, 5, 10, 15] as const;
 export function acceptWithPrep(
   order: Order, extraMinutes: number, now = Date.now(),
 ): { ok: true; order: Order } | { ok: false; order: Order } {
-  const extra = Math.max(0, Math.min(60, Math.round(extraMinutes) || 0));
+  if (!Number.isFinite(extraMinutes)
+    || !Number.isSafeInteger(order.acceptDeadline) || order.acceptDeadline < 0
+    || !Number.isFinite(new Date(order.acceptDeadline).getTime())
+    || now > order.acceptDeadline
+    || !Number.isSafeInteger(order.etaMinutes) || order.etaMinutes < 0
+    || !Number.isSafeInteger(order.etaDeadline) || order.etaDeadline < 0
+    || !Number.isFinite(new Date(order.etaDeadline).getTime())) {
+    return { ok: false, order };
+  }
+  const extra = Math.max(0, Math.min(60, Math.round(extraMinutes)));
+  const nextEtaMinutes = order.etaMinutes + extra;
+  const nextEtaDeadline = order.etaDeadline + extra * 60_000;
+  if (!Number.isSafeInteger(nextEtaMinutes)
+    || !Number.isSafeInteger(nextEtaDeadline)
+    || !Number.isFinite(new Date(nextEtaDeadline).getTime())) {
+    return { ok: false, order };
+  }
   const r = transitionOrder(order, "accept", now,
     extra > 0 ? `ပြင်ဆင်ချိန် +${extra} မိနစ်` : undefined);
   if (!r.ok) return { ok: false, order };
@@ -172,8 +194,8 @@ export function acceptWithPrep(
     order: {
       ...r.order,
       prepExtraMinutes: extra || undefined,
-      etaMinutes: order.etaMinutes + extra,
-      etaDeadline: order.etaDeadline + extra * 60_000,
+      etaMinutes: nextEtaMinutes,
+      etaDeadline: nextEtaDeadline,
     },
   };
 }
@@ -208,6 +230,82 @@ export function ownerOrderGroup(order: Order): OwnerOrderGroup {
     case "picked_up": case "delivery_failed": return "delivering";
     default: return "done";
   }
+}
+
+/** Upsert only inside the active shop; cross-shop ID collisions fail closed. */
+export function upsertShopMenuItem(items: MenuItem[], shopId: string, nextItem: MenuItem): MenuItem[] {
+  if (!shopId || nextItem.shopId !== shopId || !nextItem.id) return items;
+  const ownIndex = items.findIndex((item) => item.id === nextItem.id && item.shopId === shopId);
+  if (ownIndex === -1 && items.some((item) => item.id === nextItem.id)) return items;
+  if (ownIndex === -1) return [...items, nextItem];
+  const next = items.slice();
+  next[ownIndex] = nextItem;
+  return next;
+}
+
+/** Patch the latest matching item without replacing unrelated fields from a stale UI snapshot. */
+export function patchShopMenuItem(
+  items: MenuItem[],
+  shopId: string,
+  itemId: string,
+  patch: Partial<Omit<MenuItem, "id" | "shopId">>,
+): MenuItem[] {
+  if (!shopId || !itemId) return items;
+  const index = items.findIndex((item) => item.id === itemId && item.shopId === shopId);
+  if (index < 0) return items;
+  const next = items.slice();
+  next[index] = { ...items[index], ...patch, id: itemId, shopId };
+  return next;
+}
+
+
+/** Replace an edited menu item only if its source snapshot is still current. */
+export function replaceShopMenuItemIfUnchanged(
+  items: MenuItem[],
+  shopId: string,
+  expectedItem: MenuItem,
+  nextItem: MenuItem,
+): MenuItem[] {
+  if (!shopId || expectedItem.shopId !== shopId || nextItem.shopId !== shopId
+    || !expectedItem.id || nextItem.id !== expectedItem.id) return items;
+  const index = items.findIndex((item) => item.id === expectedItem.id && item.shopId === shopId);
+  if (index < 0 || JSON.stringify(items[index]) !== JSON.stringify(expectedItem)) return items;
+  const next = items.slice();
+  next[index] = nextItem;
+  return next;
+}
+
+/** Delete only the matching shop's record, preserving other tenants even on ID collision. */
+export function deleteShopMenuItem(items: MenuItem[], shopId: string, itemId: string): MenuItem[] {
+  if (!shopId || !itemId) return items;
+  return items.filter((item) => item.id !== itemId || item.shopId !== shopId);
+}
+
+/** Upsert a shop only when its owner identity and existing tenant ownership match. */
+export function upsertOwnerShop(
+  shops: Shop[],
+  nextShop: Shop,
+  ownerId: string,
+  allowedShopIds: string[] = [],
+): Shop[] {
+  if (!ownerId || !nextShop.id) return shops;
+  const existingIndex = shops.findIndex((shop) => shop.id === nextShop.id);
+  const isLinkedLegacyShop = existingIndex >= 0
+    && allowedShopIds.includes(nextShop.id)
+    && !nextShop.ownerId;
+  if (nextShop.ownerId !== ownerId && !isLinkedLegacyShop) return shops;
+  if (existingIndex === -1) return [...shops, { ...nextShop, ownerId }];
+  const existing = shops[existingIndex];
+  if (existing.ownerId !== ownerId && !allowedShopIds.includes(existing.id)) return shops;
+  const next = shops.slice();
+  next[existingIndex] = { ...nextShop, ownerId };
+  return next;
+}
+
+/** Resolve an order only inside the active shop's tenant scope. */
+export function findOwnerOrder(orders: Order[], shopId: string, orderId: string): Order | undefined {
+  const matches = orders.filter((order) => order.id === orderId && order.shopId === shopId);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** Grouped, newest first inside each group; groups in work order. */

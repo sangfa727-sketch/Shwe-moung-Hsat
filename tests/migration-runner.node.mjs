@@ -1,0 +1,120 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { planMigrations, sha256, validateLegacyChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+
+const source = [
+  { version: 1, name: "core_schema", sql: "select 1;" },
+  { version: 2, name: "role_registration_requests", sql: "select 2;" },
+  { version: 3, name: "single_role_per_account", sql: "select 3;" },
+  { version: 4, name: "restrict_customer_role_helper", sql: "select 4;" },
+  { version: 5, name: "migration_checksums", sql: "select 5;" },
+];
+
+test("plans all migrations for a clean Neon Auth database", () => {
+  const plan = planMigrations(source, []);
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.pending.map((m) => m.version), [1, 2, 3, 4, 5]);
+});
+
+test("plans only unapplied contiguous migrations", () => {
+  const plan = planMigrations(source, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 3, name: "single_role_per_account" },
+    { version: 4, name: "restrict_customer_role_helper" },
+  ]);
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.pending.map((m) => m.version), [5]);
+});
+
+test("rejects applied migration name drift", () => {
+  const plan = planMigrations(source, [{ version: 2, name: "unexpected_name" }]);
+  assert.equal(plan.ok, false);
+  assert.match(plan.errors.join(" "), /name drift/);
+});
+
+test("rejects unknown database migration versions", () => {
+  const plan = planMigrations(source, [{ version: 9, name: "untracked" }]);
+  assert.equal(plan.ok, false);
+  assert.match(plan.errors.join(" "), /source file is missing/);
+});
+
+test("rejects gaps in applied history before applying pending files", () => {
+  const plan = planMigrations(source, [
+    { version: 1, name: "core_schema" },
+    { version: 3, name: "single_role_per_account" },
+  ]);
+  assert.equal(plan.ok, false);
+});
+
+
+test("rejects a missing historical version even when later versions are applied", () => {
+  const plan = planMigrations(source, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 4, name: "restrict_customer_role_helper" },
+  ]);
+  assert.equal(plan.ok, false);
+  assert.match(plan.errors.join(" "), /Applied migration history has a gap at version 3/);
+});
+
+test("computes stable SHA-256 fingerprints over exact UTF-8 SQL bytes", () => {
+  assert.equal(sha256("select 1;"), "354b7196c9ba5fb4b21cf615bb6ec4cd5c07503c34229feef033fc081a8c03f4");
+  assert.notEqual(sha256("select 1;"), sha256("select 1;\n"));
+});
+
+test("accepts exact applied checksums", () => {
+  const rows = source.slice(0, 2).map((m) => ({ version: m.version, name: m.name, checksum_sha256: sha256(m.sql) }));
+  assert.deepEqual(verifyAppliedChecksums(source, rows), { ok: true, errors: [] });
+});
+
+test("rejects edited historical SQL after checksum adoption", () => {
+  const rows = [{ version: 1, name: source[0].name, checksum_sha256: sha256("old sql") }];
+  const result = verifyAppliedChecksums(source, rows);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join(" "), /checksum drift/);
+});
+
+test("rejects missing or malformed stored checksums", () => {
+  const result = verifyAppliedChecksums(source, [{ version: 1, name: source[0].name, checksum_sha256: null }]);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join(" "), /no valid stored SHA-256 checksum/);
+});
+
+test("allows explicit legacy checksum adoption when v4 and v5 are both pending", () => {
+  const plan = planMigrations(source, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 3, name: "single_role_per_account" },
+  ]);
+  assert.deepEqual(plan.pending.map((m) => m.version), [4, 5]);
+  assert.equal(validateLegacyChecksumAdoption(plan, true).ok, true);
+});
+
+test("requires explicit approval for legacy checksum adoption", () => {
+  const plan = planMigrations(source, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 3, name: "single_role_per_account" },
+  ]);
+  const result = validateLegacyChecksumAdoption(plan, false);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /--apply --adopt-checksums/);
+});
+
+test("rejects checksum adoption if migration 0005 is not pending", () => {
+  const plan = planMigrations(source, source.slice(0, 5).map(({ version, name }) => ({ version, name })));
+  assert.equal(validateLegacyChecksumAdoption(plan, true).ok, false);
+});
+
+test("rejects legacy checksum adoption when migrations after v5 are also pending", () => {
+  const extended = [...source, { version: 6, name: "future_migration", sql: "select 6;" }];
+  const plan = planMigrations(extended, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 3, name: "single_role_per_account" },
+  ]);
+  const result = validateLegacyChecksumAdoption(plan, true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /no later migration/);
+});

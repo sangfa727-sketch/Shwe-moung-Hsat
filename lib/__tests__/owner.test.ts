@@ -2,15 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { MenuItem, Order, Shop } from "../types";
 import { cartTotals, isShopOpenNow, shopOpenState, unitPriceWithOption } from "../logic";
 import { createOrder } from "../order-logic";
+import { applyOrderActionToOrders } from "../order-action-logic";
 import {
   acceptSecondsLeft, acceptWithPrep, addCategory, buildOptions,
   bulkSetAvailable, deleteCategory, duplicateItem, filterMenuItems,
-  formatCountdown, groupOwnerOrders, listCategories, moveCategory,
+  deleteShopMenuItem, findOwnerOrder, formatCountdown, groupOwnerOrders, listCategories, moveCategory,
   orderSummaryText, ownerSettlement, ownerTodaySummary, renameCategory,
-  salesByDay, topItems,
+  salesByDay, topItems, patchShopMenuItem, replaceShopMenuItemIfUnchanged, upsertOwnerShop, upsertShopMenuItem, isValidShopWard,
 } from "../owner-logic";
 import { migrateState } from "../store";
-import { seedState } from "../seed";
+import { demoSeedState as seedState } from "../seed";
 
 const shop: Shop = {
   id: "s1", name: "ဆိုင်", wardId: "w1", category: "မြန်မာစာ",
@@ -36,6 +37,17 @@ function order(patch: Partial<Order>): Order {
     ...patch,
   };
 }
+
+
+describe("shop Ward reference validation", () => {
+  const wards = [{ id: "w1" }, { id: "w2" }];
+  it("accepts only a non-empty ID that still exists", () => {
+    expect(isValidShopWard("w1", wards)).toBe(true);
+    expect(isValidShopWard("deleted-ward", wards)).toBe(false);
+    expect(isValidShopWard("", wards)).toBe(false);
+    expect(isValidShopWard("w1", [])).toBe(false);
+  });
+});
 
 /* ------------------------------ opening hours ------------------------------ */
 
@@ -102,6 +114,10 @@ describe("option prices", () => {
       .toEqual({ ok: false, reason: "duplicate" });
     expect(buildOptions([{ name: "a", delta: -100 }]))
       .toEqual({ ok: false, reason: "negative" });
+    expect(buildOptions([{ name: "a", delta: 1.5 }]))
+      .toEqual({ ok: false, reason: "invalid-delta" });
+    expect(buildOptions([{ name: "a", delta: Number.MAX_VALUE }]))
+      .toEqual({ ok: false, reason: "invalid-delta" });
   });
   it("createOrder snapshots the option-priced unit price", () => {
     const r = createOrder({
@@ -159,6 +175,16 @@ describe("menu categories", () => {
     expect(renameCategory(shop, items, "အသုပ်", "ထမင်းဟင်း"))
       .toMatchObject({ ok: false, reason: "duplicate" });
   });
+  it("rename/delete match legacy category values with surrounding whitespace", () => {
+    const legacyItems = [
+      { ...item, id: "legacy", category: " အသုပ် " },
+    ];
+    const renamed = renameCategory(shop, legacyItems, "အသုပ်", "အသုပ်စုံ");
+    expect(renamed.ok).toBe(true);
+    if (renamed.ok) expect(renamed.items[0].category).toBe("အသုပ်စုံ");
+    expect(deleteCategory(shop, legacyItems, "အသုပ်"))
+      .toMatchObject({ ok: false, reason: "in-use" });
+  });
   it("deleteCategory is guarded while items use it", () => {
     expect(deleteCategory(shop, items, "အသုပ်")).toMatchObject({ ok: false, reason: "in-use" });
     const withEmpty = { ...shop, menuCategories: ["ထမင်းဟင်း", "အသုပ်", "အချိုပွဲ"] };
@@ -191,6 +217,11 @@ describe("menu item helpers", () => {
     expect(all.map((i) => i.isAvailable)).toEqual([false, false, true]);
     const one = bulkSetAvailable(items, "s1", false, "အသုပ်");
     expect(one.map((i) => i.isAvailable)).toEqual([true, false, true]);
+  });
+  it("bulk availability and category filtering normalize legacy category whitespace", () => {
+    const legacy = { ...item, category: " အသုပ် " };
+    expect(bulkSetAvailable([legacy], "s1", false, "အသုပ်")[0].isAvailable).toBe(false);
+    expect(filterMenuItems([legacy], "s1", "", "အသုပ်")).toEqual([legacy]);
   });
   it("filterMenuItems searches name/category and filters", () => {
     const items = [item, { ...item, id: "i2", name: "လက်ဖက်သုပ်", category: "အသုပ်" }];
@@ -225,6 +256,23 @@ describe("acceptWithPrep", () => {
     const r = acceptWithPrep(order({}), 999);
     expect(r.ok && r.order.prepExtraMinutes).toBe(60);
   });
+  it("rejects malformed ETA, overflow and non-finite prep extensions", () => {
+    const base = order({});
+    expect(acceptWithPrep({ ...base, etaMinutes: -1 }, 5).ok).toBe(false);
+    expect(acceptWithPrep({ ...base, etaMinutes: Number.MAX_SAFE_INTEGER }, 1).ok).toBe(false);
+    expect(acceptWithPrep({ ...base, etaDeadline: Number.NaN }, 5).ok).toBe(false);
+    expect(acceptWithPrep({ ...base, etaDeadline: 8_640_000_000_000_000 }, 1).ok).toBe(false);
+    expect(acceptWithPrep(base, Number.NaN).ok).toBe(false);
+    expect(acceptWithPrep(base, Number.POSITIVE_INFINITY).ok).toBe(false);
+  });
+  it("rejects expired or malformed acceptance deadlines, but allows the exact deadline", () => {
+    const base = order({});
+    expect(acceptWithPrep(base, 0, base.acceptDeadline).ok).toBe(true);
+    expect(acceptWithPrep(base, 0, base.acceptDeadline + 1).ok).toBe(false);
+    for (const acceptDeadline of [Number.NaN, Number.POSITIVE_INFINITY, -1, 8_640_000_000_000_001]) {
+      expect(acceptWithPrep({ ...base, acceptDeadline }, 0, base.placedAt).ok).toBe(false);
+    }
+  });
   it("countdown formatting", () => {
     const o = order({});
     expect(acceptSecondsLeft(o, o.acceptDeadline - 83_000)).toBe(83);
@@ -252,6 +300,57 @@ describe("owner order groups + today summary", () => {
     expect(groups.map((g) => [g.group, g.orders.length])).toEqual([
       ["new", 1], ["kitchen", 2], ["ready", 2], ["delivering", 1], ["done", 1],
     ]);
+  });
+  it("deletes a menu item only when it belongs to the active shop", () => {
+    const ownItem = { ...item, id: "shared-id", shopId: "s1" };
+    const otherItem = { ...item, id: "shared-id", shopId: "s2" };
+    expect(deleteShopMenuItem([ownItem, otherItem], "s1", "shared-id")).toEqual([otherItem]);
+    expect(deleteShopMenuItem([ownItem, otherItem], "s1", "missing-id")).toEqual([ownItem, otherItem]);
+  });
+  it("patches the latest own-shop menu item without losing unrelated fields", () => {
+    const latest = { ...item, name: "နောက်ဆုံးအမည်", price: 5200, isAvailable: true };
+    const other = { ...item, id: "i2", shopId: "s2" };
+    expect(patchShopMenuItem([latest, other], "s1", "i1", { isAvailable: false }))
+      .toEqual([{ ...latest, isAvailable: false }, other]);
+    expect(patchShopMenuItem([other], "s1", "i1", { isAvailable: false })).toEqual([other]);
+  });
+  it("rejects stale menu edit snapshots instead of overwriting newer changes", () => {
+    const original = { ...item };
+    const newer = { ...item, name: "နောက်ဆုံးပြင်ထားသောအမည်", price: 5200 };
+    const staleEdit = { ...original, description: "အဟောင်းကနေ ပြင်ထားသည်" };
+    expect(replaceShopMenuItemIfUnchanged([newer], "s1", original, staleEdit)).toEqual([newer]);
+    expect(replaceShopMenuItemIfUnchanged([original], "s1", original, staleEdit)).toEqual([staleEdit]);
+    expect(replaceShopMenuItemIfUnchanged([original], "s2", original, staleEdit)).toEqual([original]);
+    expect(replaceShopMenuItemIfUnchanged([], "s1", original, staleEdit)).toEqual([]);
+  });
+  it("upserts menu items only inside the active shop even when IDs collide", () => {
+    const otherItem = { ...item, id: "shared-id", shopId: "s2", name: "တခြားဆိုင်" };
+    const ownItem = { ...item, id: "shared-id", shopId: "s1", name: "ကိုယ့်ဆိုင်" };
+    const updatedOwn = { ...ownItem, name: "ပြင်ပြီး" };
+    expect(upsertShopMenuItem([otherItem, ownItem], "s1", updatedOwn))
+      .toEqual([otherItem, updatedOwn]);
+    expect(upsertShopMenuItem([otherItem], "s1", ownItem)).toEqual([otherItem]);
+    expect(upsertShopMenuItem([ownItem], "s2", ownItem)).toEqual([ownItem]);
+  });
+  it("updates only shops owned by the active owner and rejects ID collisions", () => {
+    const own = { ...shop, ownerId: "owner-a" };
+    const other = { ...shop, id: "s2", ownerId: "owner-b" };
+    const changed = { ...own, name: "ပြင်ပြီး" };
+    expect(upsertOwnerShop([own, other], changed, "owner-a")).toEqual([changed, other]);
+    const collision = { ...other, id: "new-id", ownerId: "owner-a" };
+    expect(upsertOwnerShop([other], collision, "owner-a")).toEqual([other, collision]);
+    expect(upsertOwnerShop([own, other], { ...other, name: "မမှန်" }, "owner-a")).toEqual([own, other]);
+    expect(upsertOwnerShop([own], { ...own, ownerId: "owner-b" }, "owner-a")).toEqual([own]);
+    const linkedLegacy = { ...shop, ownerId: undefined };
+    expect(upsertOwnerShop([linkedLegacy], linkedLegacy, "owner-a", ["s1"]))
+      .toEqual([{ ...linkedLegacy, ownerId: "owner-a" }]);
+  });
+  it("resolves reject targets only from the active shop", () => {
+    const own = order({ id: "same-id", shopId: "s1" });
+    const other = order({ id: "same-id", shopId: "other" });
+    expect(findOwnerOrder([other, own], "s1", "same-id")).toBe(own);
+    expect(findOwnerOrder([other], "s1", "same-id")).toBeUndefined();
+    expect(findOwnerOrder([own, { ...own, code: "DUPLICATE" }], "s1", "same-id")).toBeUndefined();
   });
   it("today summary counts and sales", () => {
     expect(ownerTodaySummary(orders, "s1", now)).toEqual({
@@ -307,10 +406,16 @@ describe("sales + settlement", () => {
 describe("Section 1 migration (v4)", () => {
   it("preserves existing data and seeds menuCategories from items", () => {
     const state = seedState();
-    const old = { ...state, schemaVersion: 3 };
+    const old = { ...state, schemaVersion: 3,
+      shops: state.shops.map((s) => ({ ...s, isDemo: false })),
+      items: state.items.map((i) => ({ ...i, isDemo: false })),
+      orders: state.orders.map((o) => ({ ...o, isDemo: false })),
+      riders: state.riders.map((r) => ({ ...r, isDemo: false })),
+      wards: state.wards.map((w) => ({ ...w, isDemo: false })),
+    };
     for (const s of old.shops) { delete s.menuCategories; delete s.closedDays; }
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(10);
+    expect(migrated.schemaVersion).toBe(11);
     expect(migrated.shops).toHaveLength(state.shops.length);
     expect(migrated.items).toHaveLength(state.items.length);
     expect(migrated.orders.length).toBeGreaterThan(0);
@@ -320,8 +425,57 @@ describe("Section 1 migration (v4)", () => {
   });
   it("does not overwrite owner-saved categories on later loads", () => {
     const state = seedState();
+    state.shops[0] = { ...state.shops[0], isDemo: false };
     state.shops[0].menuCategories = ["အချိုပွဲ"];
     const migrated = migrateState(state);
     expect(migrated.shops[0].menuCategories).toEqual(["အချိုပွဲ"]);
+  });
+});
+
+
+/* ------------------------ tenant-scoped order actions ------------------------ */
+
+describe("applyOrderActionToOrders tenant scope", () => {
+  it("updates only the order matching both order ID and shop ID", () => {
+    const otherShopOrder = order({ shopId: "s2", shopName: "အခြားဆိုင်", status: "pending" });
+    const ownShopOrder = order({ shopId: "s1", status: "pending" });
+    const result = applyOrderActionToOrders(
+      [otherShopOrder, ownShopOrder],
+      { orderId: "o1", shopId: "s1", action: "accept" },
+      Date.now(),
+    );
+
+    expect(result.result.ok).toBe(true);
+    expect(result.orders[0]).toBe(otherShopOrder);
+    expect(result.orders[1].shopId).toBe("s1");
+    expect(result.orders[1].status).toBe("accepted");
+  });
+
+  it("fails closed when the same order ID is duplicated inside one shop", () => {
+    const first = order({ shopId: "s1", status: "pending" });
+    const duplicate = order({ shopId: "s1", status: "pending", code: "SMH-DUP" });
+    const result = applyOrderActionToOrders(
+      [first, duplicate],
+      { orderId: "o1", shopId: "s1", action: "accept" },
+      Date.now(),
+    );
+
+    expect(result.result).toEqual({ ok: false, reason: "ambiguous-order" });
+    expect(result.orders).toEqual([first, duplicate]);
+    expect(first.status).toBe("pending");
+    expect(duplicate.status).toBe("pending");
+  });
+  it("fails closed when the requested shop does not own the matching order", () => {
+    const existing = order({ shopId: "s2" });
+    const result = applyOrderActionToOrders(
+      [existing],
+      { orderId: "o1", shopId: "s1", action: "accept" },
+      Date.now(),
+    );
+
+    expect(result.result).toEqual({ ok: false, reason: "not-found" });
+    expect(result.orders).toBeDefined();
+    expect(result.orders[0]).toBe(existing);
+    expect(existing.status).toBe("pending");
   });
 });

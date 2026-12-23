@@ -4,19 +4,21 @@ import { DEMO_OWNER_ID, DEMO_OWNER_NAME } from "./shop-registration";
 import { ensureShopCategories } from "./shop-categories";
 
 /**
- * Data layer (Milestone 1-3).
+ * Legacy device-local data layer (Milestones 1-3).
  *
- * Planned backend is Supabase (see supabase/schema.sql), but no Supabase
- * project/keys exist yet, so the app persists on-device in localStorage.
- * Every visible action really works and survives reload on this device;
- * nothing here fakes sync or auth. When Supabase is connected, swap this
- * repository implementation — the UI only talks to these functions.
+ * Authentication, user profiles, and role requests now use Neon. This
+ * repository still stores the operational/demo AppState in localStorage;
+ * it is not a Neon-backed, cross-device, or multi-tenant data repository.
+ * Do not treat local records as authoritative server data or as an
+ * authorization boundary. Operational Neon APIs and tenant-scoped RLS
+ * must be implemented before these records can be moved to production use.
  *
  * Migrations are additive and versioned (schemaVersion) so existing
- * M1/M2 on-device data — shops, menu, cart, orders — is preserved.
+ * on-device shops, menu, cart, and orders are preserved.
  */
-const KEY = "shwe-moung-hsat-m1-v1";
-export const CURRENT_SCHEMA_VERSION = 10;
+export const STATE_STORAGE_KEY = "shwe-moung-hsat-m1-v1";
+const KEY = STATE_STORAGE_KEY;
+export const CURRENT_SCHEMA_VERSION = 11;
 
 /** Upgrade a parsed stored state in place; pure enough to unit-test. */
 export function migrateState(parsed: AppState): AppState {
@@ -134,6 +136,29 @@ export function migrateState(parsed: AppState): AppState {
     }
     parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
+  // Production cutover (v11): new installs now start with an empty seedState().
+  // Do not purge legacy records based only on isDemo: edit forms intentionally
+  // preserve that marker, so a previously customized shop/item/order/rider can
+  // still be tagged as demo. Deleting by marker would silently destroy user data.
+  // Keep existing local data intact; Neon Auth mode separately avoids hydrating
+  // this device-local store until a user-scoped backend repository exists.
+  if (version < 11) {
+    // Preserve all legacy records: isDemo is not a reliable ownership marker
+    // because edit flows historically retained it on user-customized records.
+    // Keep the legacy owner label migration without deleting business data.
+    const legacyOwnerShops = parsed.shops.filter((shop) => shop.ownerId === DEMO_OWNER_ID);
+    if (legacyOwnerShops.length > 0) {
+      for (const shop of legacyOwnerShops) shop.ownerName = "ယခင်စက်တွင်းပိုင်ရှင်";
+      if (!parsed.currentOwnerId || parsed.currentOwnerId === DEMO_OWNER_ID) {
+        parsed.currentOwnerId = DEMO_OWNER_ID;
+        parsed.currentOwnerName = "ယခင်စက်တွင်းပိုင်ရှင်";
+      }
+    } else if (parsed.currentOwnerId === DEMO_OWNER_ID) {
+      parsed.currentOwnerId = "";
+      parsed.currentOwnerName = "";
+    }
+    parsed.schemaVersion = CURRENT_SCHEMA_VERSION;
+  }
   // Defensive defaults for partially-shaped stored data.
   if (!Array.isArray(parsed.riders)) parsed.riders = [];
   if (parsed.currentRiderId === undefined) parsed.currentRiderId = null;
@@ -146,30 +171,157 @@ export function migrateState(parsed: AppState): AppState {
   if (!Array.isArray(parsed.customer.favouriteShopIds)) parsed.customer.favouriteShopIds = [];
   if (typeof parsed.customer.name !== "string") parsed.customer.name = "";
   if (typeof parsed.customer.phone !== "string") parsed.customer.phone = "";
-  if (!parsed.currentOwnerId) parsed.currentOwnerId = DEMO_OWNER_ID;
-  if (!parsed.currentOwnerName) parsed.currentOwnerName = DEMO_OWNER_NAME;
+  if (typeof parsed.currentOwnerId !== "string") parsed.currentOwnerId = "";
+  if (typeof parsed.currentOwnerName !== "string") parsed.currentOwnerName = "";
   return parsed;
 }
 
-export function loadState(): AppState {
+/**
+ * Validate the minimum structural contract required before migration.
+ * Older v1 records may not contain orders (the migration creates them),
+ * but every supported stored version must retain a cart with a lines array.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasString(record: Record<string, unknown>, key: string): boolean {
+  return typeof record[key] === "string";
+}
+
+function hasFiniteNumber(record: Record<string, unknown>, key: string): boolean {
+  return typeof record[key] === "number" && Number.isFinite(record[key]);
+}
+
+/**
+ * Validate every nested collection that migrations and operational helpers
+ * dereference. Invalid snapshots are retained byte-for-byte and never saved
+ * over; this is deliberately structural, not a replacement for domain rules.
+ */
+export function isValidStoredStateShape(value: unknown): value is AppState {
+  if (!isRecord(value)) return false;
+  const candidate = value;
+  if (candidate.schemaVersion !== undefined &&
+      (!Number.isSafeInteger(candidate.schemaVersion) || (candidate.schemaVersion as number) < 1)) return false;
+  if (!hasString(candidate, "cityName") ||
+      !hasString(candidate, "selectedWardId") ||
+      !Array.isArray(candidate.wards) ||
+      !Array.isArray(candidate.shops) ||
+      !Array.isArray(candidate.items)) return false;
+
+  if (!candidate.wards.every((entry) => isRecord(entry) &&
+      hasString(entry, "id") && hasString(entry, "name") &&
+      hasFiniteNumber(entry, "deliveryFee") && hasFiniteNumber(entry, "deliveryMinutes"))) return false;
+
+  if (!candidate.shops.every((entry) => isRecord(entry) &&
+      hasString(entry, "id") && hasString(entry, "name") &&
+      hasString(entry, "wardId") && hasString(entry, "category") &&
+      hasString(entry, "description") && hasFiniteNumber(entry, "prepMinutes") &&
+      typeof entry.isOpen === "boolean" &&
+      (entry.menuCategories === undefined || (Array.isArray(entry.menuCategories) && entry.menuCategories.every((x) => typeof x === "string"))) &&
+      (entry.closedDays === undefined || (Array.isArray(entry.closedDays) && entry.closedDays.every((x) => Number.isInteger(x)))))) return false;
+
+  if (!candidate.items.every((entry) => isRecord(entry) &&
+      hasString(entry, "id") && hasString(entry, "shopId") &&
+      hasString(entry, "name") && hasFiniteNumber(entry, "price") &&
+      hasString(entry, "category") && hasString(entry, "description") &&
+      typeof entry.isAvailable === "boolean" &&
+      (entry.options === undefined || (Array.isArray(entry.options) && entry.options.every((x) => typeof x === "string"))) &&
+      (entry.optionPrices === undefined || isRecord(entry.optionPrices)))) return false;
+
+  if (!isRecord(candidate.cart) ||
+      !(candidate.cart.shopId === null || typeof candidate.cart.shopId === "string") ||
+      !Array.isArray(candidate.cart.lines) ||
+      !candidate.cart.lines.every((line) => isRecord(line) &&
+        hasString(line, "itemId") && Number.isSafeInteger(line.qty) && (line.qty as number) >= 1 &&
+        (line.option === undefined || typeof line.option === "string") &&
+        (line.note === undefined || typeof line.note === "string"))) return false;
+
+  if (Number.isFinite(candidate.schemaVersion) && (candidate.schemaVersion as number) >= 2) {
+    if (!Array.isArray(candidate.orders)) return false;
+  }
+  if (candidate.orders !== undefined && (!Array.isArray(candidate.orders) ||
+      !candidate.orders.every((entry) => isRecord(entry) &&
+        hasString(entry, "id") && hasString(entry, "shopId") &&
+        hasString(entry, "status") && Array.isArray(entry.items) &&
+        entry.items.every((item) => isRecord(item) &&
+          hasString(item, "itemId") && hasString(item, "name") &&
+          hasFiniteNumber(item, "unitPrice") && Number.isSafeInteger(item.qty)) &&
+        Array.isArray(entry.history) &&
+        entry.history.every((event) => isRecord(event) &&
+          hasString(event, "status") && hasFiniteNumber(event, "at"))))) return false;
+
+  if (candidate.riders !== undefined && (!Array.isArray(candidate.riders) ||
+      !candidate.riders.every((entry) => isRecord(entry) &&
+        hasString(entry, "id") && hasString(entry, "name") &&
+        hasString(entry, "phone") && hasString(entry, "vehicleNote") &&
+        typeof entry.isActive === "boolean"))) return false;
+
+  if (candidate.settings !== undefined && (!isRecord(candidate.settings) ||
+      !hasFiniteNumber(candidate.settings, "acceptTimeoutMinutes") ||
+      !(candidate.settings.commissionPercent === null ||
+        (typeof candidate.settings.commissionPercent === "number" && Number.isFinite(candidate.settings.commissionPercent))))) return false;
+
+  return true;
+}
+
+export interface LoadedStateSnapshot {
+  state: AppState;
+  /** Exact raw value observed before this tab starts editing. */
+  snapshot: string | null;
+  /** False when stored data could not be parsed safely; never overwrite it. */
+  canPersist: boolean;
+}
+
+export function loadStateWithSnapshot(): LoadedStateSnapshot {
+  let raw: string | null = null;
   try {
-    const raw = window.localStorage.getItem(KEY);
-    if (!raw) return seedState();
-    const parsed = JSON.parse(raw) as AppState;
-    if (!parsed || !Array.isArray(parsed.wards) || !Array.isArray(parsed.shops) || !Array.isArray(parsed.items)) {
-      return seedState();
+    raw = window.localStorage.getItem(KEY);
+    if (!raw) return { state: seedState(), snapshot: null, canPersist: true };
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidStoredStateShape(parsed)) {
+      // Keep the original bytes untouched; a partial/corrupt state must never
+      // be silently replaced by a fresh seed on the next persistence cycle.
+      return { state: seedState(), snapshot: raw, canPersist: false };
     }
-    return migrateState(parsed);
+    return { state: migrateState(parsed), snapshot: raw, canPersist: true };
   } catch {
-    return seedState();
+    return { state: seedState(), snapshot: raw, canPersist: false };
   }
 }
 
-export function saveState(state: AppState): void {
+export function loadState(): AppState {
+  return loadStateWithSnapshot().state;
+}
+
+export type SaveStateResult =
+  | { ok: true; snapshot: string }
+  | { ok: false; reason: "conflict" | "unavailable" };
+
+/**
+ * Cross-tab compare-and-set protected by the origin-wide Web Locks API.
+ * Never overwrite a value this tab did not last observe; callers must stop
+ * persisting and surface a reload warning after a conflict.
+ */
+export async function saveStateIfUnchanged(
+  state: AppState,
+  expectedSnapshot: string | null,
+  storage: Pick<Storage, "getItem" | "setItem"> = window.localStorage,
+  locks: Pick<LockManager, "request"> | undefined = navigator.locks,
+): Promise<SaveStateResult> {
+  // Without cross-tab locking, a read/compare/write sequence is not atomic
+  // across separate browser agents. Fail closed instead of risking data loss.
+  if (!locks) return { ok: false, reason: "unavailable" };
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(state));
+    return await locks.request("shwe-moung-hsat-local-state-write", async () => {
+      if (storage.getItem(KEY) !== expectedSnapshot) return { ok: false, reason: "conflict" };
+      const snapshot = JSON.stringify(state);
+      storage.setItem(KEY, snapshot);
+      return { ok: true, snapshot };
+    });
   } catch {
-    // Storage full (e.g. large photos) — keep the app usable in-memory.
+    // Storage full/unavailable or lock request failed — never claim success.
+    return { ok: false, reason: "unavailable" };
   }
 }
 
