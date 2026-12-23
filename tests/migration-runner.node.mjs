@@ -47,6 +47,17 @@ test("rejects gaps in applied history before applying pending files", () => {
   assert.equal(plan.ok, false);
 });
 
+
+test("rejects a missing historical version even when later versions are applied", () => {
+  const plan = planMigrations(source, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 4, name: "restrict_customer_role_helper" },
+  ]);
+  assert.equal(plan.ok, false);
+  assert.match(plan.errors.join(" "), /Applied migration history has a gap at version 3/);
+});
+
 test("computes stable SHA-256 fingerprints over exact UTF-8 SQL bytes", () => {
   assert.equal(sha256("select 1;"), "354b7196c9ba5fb4b21cf615bb6ec4cd5c07503c34229feef033fc081a8c03f4");
   assert.notEqual(sha256("select 1;"), sha256("select 1;\n"));
