@@ -25,20 +25,22 @@ The product has six logical roles across four app shells. They must not all be r
 
 | Logical role | Scope / authority | Assignment boundary |
 |---|---|---|
-| Customer | Own profile, addresses, favourites, own orders | Customer baseline at first authenticated bootstrap |
-| Shop Owner | Own approved Shop(s), shop configuration, staff administration | Admin-approved application plus atomic shop/owner provisioning |
+| Customer | Own profile, addresses, favourites, own orders | Customer role is assigned only to an account that has no other active application role |
+| Shop Owner | Own approved Shop(s), shop configuration, staff administration | Admin-approved candidate signup plus atomic single-role replacement and shop ownership provisioning |
 | Shop Staff | Explicitly granted permissions within one Shop | Invitation and acceptance by that Shop's authorized Owner; never public signup |
-| Rider | Own linked Rider identity and orders currently assigned to that Rider | Admin-approved application plus one canonical Rider record link |
+| Rider | Own linked Rider identity and orders currently assigned to that Rider | Admin-provisioned only; no public Rider application |
 | Admin | Platform operations explicitly delegated to Admin | Controlled internal provisioning only |
 | Super Admin | Highest platform governance and Admin provisioning | Separate, tightly controlled out-of-band provisioning; never public signup |
 
 ### Representation rules
 
-1. Keep Customer as the baseline identity; additional eligibility does not remove Customer access.
-2. Keep Shop Staff as a **shop-scoped membership role**, not a global `user_roles` grant. A user may be staff in one Shop and have no authority in another.
+1. **Exactly one active application role per account.** Customer is not a permanent baseline role and must be replaced, not retained, when an account is provisioned as Shop Owner, Rider, Admin, or another exclusive application role.
+2. Keep Shop Staff as a **shop-scoped membership role**, not a global `user_roles` grant. A user may be staff in one Shop and have no authority in another. Staff access must not coexist as a second global application role.
 3. Keep Shop Owner authority anchored to the existing `shops.owner_user_id` until a reviewed additive membership migration can reconcile both representations. Do not infer memberships from local/demo state.
 4. Admin and Super Admin are global platform roles, but Super Admin must have a distinct, auditable provisioning boundary. Never allow a public role-request endpoint to request either.
 5. Never trust a client-supplied role, shop ID, owner ID, rider ID, or reviewer ID as proof of authority. Resolve the actor from the verified Neon Auth JWT and load current grants/membership server-side.
+6. Shop Owner candidates are selected outside the app. An Admin gives the candidate access to the Shop App; the candidate creates an account using their own email; that signup alone grants no Shop Owner permissions. Admin must approve the exact authenticated account UUID and atomically provision the exclusive Shop Owner role and Shop ownership. This candidate-only onboarding path must not become general public Shop Owner signup.
+7. Rider accounts are recruited externally and provisioned by Admin. Shop/Rider app shells must not provide public role selection or self-service role application.
 
 ## 3. Resource authorization contract
 
@@ -50,18 +52,20 @@ The product has six logical roles across four app shells. They must not all be r
 | Orders | `customer_user_id = actor` | `shop_id` belongs to owned Shop | `shop_id` membership plus order permission | `rider_id` resolves to actor's linked active Rider row | Explicit platform operations, audited |
 | Rider notes / status | Own order read-only | Shop-scoped lifecycle permissions | Shop-scoped lifecycle permissions | Only currently assigned order, with valid transition | Explicit platform permissions, audited |
 | Settlements | None | Only authorized Shop settlement scope | Only if explicitly granted | Own validated daily/settlement scope | Explicit finance permission, audited |
-| Role requests | Own request | Own request | Not a global staff request | Own request | Reviewer actions only with reviewer grant |
+| Role requests | No public Shop Owner/Rider role application | No self-elevation | No global staff request | No public Rider application | Reviewer actions only with reviewer grant |
 
 Every read, list, search, count, aggregate, export, and mutation must apply the same resource predicate. Filtering only in the UI is not authorization.
 
 ## 4. Required transactional lifecycle
 
 ### Shop Owner
-- Request is authenticated and tied to the JWT subject.
-- Admin review verifies the request and records reviewer, decision, reason, and immutable event.
-- Approval transaction creates or attaches the Shop, preserves `shops.owner_user_id`, grants the approved owner capability, and records the provisioning event.
+- Candidate is selected outside the app and receives Shop App access from Admin.
+- Candidate signup creates an authenticated identity only; it does not grant Shop Owner or Shop permissions.
+- Admin review verifies the exact authenticated account UUID, candidate identity, and intended Shop.
+- Approval transaction replaces any existing role with the exclusive Shop Owner role, preserves/establishes `shops.owner_user_id`, and records reviewer, decision, reason, and immutable provisioning event.
 - Rejection does not grant a role or create an operational Shop.
 - Retry must be idempotent; duplicate approval must not create duplicate Shops or owner links.
+- Before approval, the candidate cannot read or mutate private Shop data or use Shop operational APIs.
 
 ### Shop Staff
 - Owner (or specifically delegated staff administrator) creates an invitation scoped to one Shop with explicit permissions and expiry.
