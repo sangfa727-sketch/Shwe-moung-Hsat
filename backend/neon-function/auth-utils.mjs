@@ -20,7 +20,12 @@ export function createAuthenticator({ jwks, issuer, audience }) {
       // Require a bounded representation of NumericDate so a correctly signed non-expiring JWT cannot pass.
       if (!Number.isSafeInteger(payload.exp) || payload.exp <= 0) return null;
       if (typeof payload.sub !== "string" || !UUID_PATTERN.test(payload.sub)) return null;
-      return { id: payload.sub, name: typeof payload.name === "string" ? payload.name : "" };
+      return {
+        id: payload.sub,
+        name: typeof payload.name === "string" ? payload.name : "",
+        // Preserve only claims needed by the database context helper.
+        jwtClaims: { sub: payload.sub, iss: payload.iss, aud: payload.aud, exp: payload.exp },
+      };
     } catch {
       return null;
     }
