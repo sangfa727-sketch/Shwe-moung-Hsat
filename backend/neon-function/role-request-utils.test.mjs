@@ -20,9 +20,11 @@ describe("getRoleRequestEligibility", () => {
   it.each([
     { roles: ["customer", "shop_owner"], requested: "rider" },
     { roles: ["customer", "rider"], requested: "shop_owner" },
-  ])("allows an additional role when another elevated role exists: $roles -> $requested", async ({ roles, requested }) => {
+    { roles: ["customer", "admin"], requested: "rider" },
+    { roles: ["customer", "shop_owner", "rider"], requested: "admin" },
+  ])("rejects non-Customer-only accounts: $roles -> $requested", async ({ roles, requested }) => {
     await expect(getRoleRequestEligibility(clientWith(roles), "user-123", requested))
-      .resolves.toEqual({ allowed: true, reason: null });
+      .resolves.toEqual({ allowed: false, reason: "customer_role_required" });
   });
 
   it.each([
