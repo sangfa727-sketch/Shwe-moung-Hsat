@@ -28,9 +28,9 @@ async function apiToken(): Promise<string> {
   return data.token;
 }
 
-export async function loadNeonProfile(): Promise<NeonAppProfile> {
+export async function loadNeonProfile(context: "customer" | "shop_owner" | "rider" = "customer"): Promise<NeonAppProfile> {
   const token = await apiToken();
-  const response = await fetch(`${NEON_API_URL}/v1/me`, {
+  const response = await fetch(`${NEON_API_URL}/v1/me?context=${encodeURIComponent(context)}`, {
     method: "GET",
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
