@@ -11,12 +11,12 @@
 3. Shop Staff are hired outside the app. Staff are not a public/global application role; any future Staff access is a separately approved shop-scoped membership with least-privilege grants, not a role combination.
 4. Shop Owner authority is always scoped to a specific `shop_id` through one active owner membership. A global `shop_owner` role alone is never sufficient to authorize a shop request.
 5. Shop Staff is not a global `user_roles` role. If staff access is later enabled, a staff user can have different permission grants in each shop, after a controlled invitation/approval process.
-4. Each shop has exactly one active owner in the initial release. One person may own multiple shops. Co-ownership is explicitly out of scope until separately designed.
-5. Owner capabilities are a fixed server-side policy, not editable rows in the staff permission table.
-6. Staff start with zero permissions. The owner grants individual allowlisted actions; there are no wildcard, inherited, or implicit grants.
-7. Admin and Super Admin are platform roles, never shop membership roles. Shop ownership never grants platform authority.
-8. Every authorization decision uses current database membership and grant state. No long-lived JWT role claims or indefinite permission cache.
-9. Unknown permission keys, membership states, role values, missing context, or inconsistent owner records deny access.
+6. Each shop has exactly one active owner in the initial release. One Shop Owner account may own multiple shops. Co-ownership is explicitly out of scope until separately designed.
+7. Owner capabilities are a fixed server-side policy, not editable rows in the staff permission table.
+8. Staff start with zero permissions. If staff access is later enabled, the controlled process grants individual allowlisted actions; there are no wildcard, inherited, or implicit grants.
+9. Admin and Super Admin are platform roles, never shop membership roles. Shop ownership never grants platform authority.
+10. Every authorization decision uses current database membership and grant state. No long-lived JWT role claims or indefinite permission cache.
+11. Unknown permission keys, membership states, role values, missing context, or inconsistent owner records deny access.
 
 ## 2. Membership lifecycle and invariants
 
