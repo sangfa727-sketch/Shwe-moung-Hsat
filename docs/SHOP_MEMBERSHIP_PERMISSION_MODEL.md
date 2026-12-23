@@ -1,4 +1,4 @@
-# Shop Membership and Permission Model — Final Design Baseline
+# Shop Membership and Permission Model — Single-Role Compatible Design Baseline
 
 **Status:** Design baseline only. No DDL, grants, RLS, backfill, API activation, or Production operation.  
 **Scope:** Shop Owner and Shop Staff authorization inside the single Shop App.  
@@ -6,9 +6,11 @@
 
 ## 1. Decisions that remove ambiguity
 
-1. One Neon Auth user identity can hold Customer, Rider, and shop memberships concurrently.
-2. Shop Owner and Shop Staff authority is always scoped to a specific `shop_id` through one active membership. A global `shop_owner` role is an onboarding/eligibility marker only; it is never sufficient to authorize a shop request.
-3. Shop Staff is not a global `user_roles` role. A staff user can have different permission grants in each shop.
+1. One account has exactly one active global application role. Customer, Shop Owner, Rider, Admin, and Super Admin are mutually exclusive. No account may combine Customer + Shop Owner, Customer + Rider, or any other pair of global roles.
+2. A Shop Owner is externally recruited, signs up with their own email after Admin provides Shop App access, and receives the single Shop Owner role only after explicit Admin approval. Until then, the account has no Shop operational access.
+3. Shop Staff are hired outside the app. Staff are not a public/global application role; any future Staff access is a separately approved shop-scoped membership with least-privilege grants, not a role combination.
+4. Shop Owner authority is always scoped to a specific `shop_id` through one active owner membership. A global `shop_owner` role alone is never sufficient to authorize a shop request.
+5. Shop Staff is not a global `user_roles` role. If staff access is later enabled, a staff user can have different permission grants in each shop, after a controlled invitation/approval process.
 4. Each shop has exactly one active owner in the initial release. One person may own multiple shops. Co-ownership is explicitly out of scope until separately designed.
 5. Owner capabilities are a fixed server-side policy, not editable rows in the staff permission table.
 6. Staff start with zero permissions. The owner grants individual allowlisted actions; there are no wildcard, inherited, or implicit grants.
@@ -38,7 +40,7 @@
 - An owner cannot revoke or demote themselves through the ordinary staff-management path.
 - Owner transfer is a separate atomic workflow: validate the target, lock the shop and both membership rows, deactivate old owner, activate new owner, update `shops.owner_user_id`, append audit events, commit. Any failure rolls back all changes.
 - During compatibility, `shops.owner_user_id` must equal the one active owner membership's `user_id`. Mismatch denies owner-only operations and raises an integrity alert; never guess which value is correct.
-- A Shop Owner role request is an eligibility check only; its approval must not create a shop or grant shop access. The owner submits each shop as a separate application, stored with `approval_status = pending`. Pending/rejected shops have no active operational owner membership and are not customer-visible. The owner may prepare non-operational draft details only through a separately constrained setup flow.
+- There is no public Shop Owner role request. Admin selects/recruits the candidate outside the app, provides Shop App access, and the candidate signs up using their own email. Admin approves the exact authenticated account UUID and approved shop; the transaction replaces the account's sole Customer role with Shop Owner and provisions the matching active owner membership. Before approval, the account has no Shop operational access.
 - Shop approval is a separate transaction: lock and validate the pending shop and owner's eligibility, approve the shop, create exactly one active owner membership matching `shops.owner_user_id`, append audit events, then commit. Any failure rolls back both approval and membership. A shop must never become operational without its matching active owner membership.
 - Approval of a Shop Owner request alone grants no access. Approval must atomically create/attach the shop and active owner membership under an audited workflow.
 
@@ -185,7 +187,7 @@ Each event records actor, target, shop, membership, event type, timestamp, reque
 - Owner A can manage Shop A; same owner can separately manage Shop B only with its own active owner membership.
 - Staff A with `orders.read` can read Shop A orders but cannot accept/reject/prepare them.
 - Staff A with `menu.update` can update Shop A menu but cannot create/archive unless separately granted.
-- A user who is Customer + Rider + Staff receives only the permission for the exact resource and shop context.
+- A Customer account cannot simultaneously be Rider, Shop Owner, Staff, Admin, or Super Admin. Any future Staff access must be a controlled shop-scoped membership attached to a separately approved Staff access identity; it must not create a second global application role.
 - Owner can revoke a staff grant and the next request is denied.
 
 ### Negative
