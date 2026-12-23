@@ -60,14 +60,15 @@ describe("persisted state shape validation", () => {
 
   it("rejects malformed nested records before migrations dereference them", () => {
     const state = seedState();
+    const legacy = demoSeedState();
     expect(isValidStoredStateShape({ ...state, wards: [null] })).toBe(false);
-    expect(isValidStoredStateShape({ ...state, wards: [{ ...state.wards[0], deliveryFee: "free" }] })).toBe(false);
-    expect(isValidStoredStateShape({ ...state, shops: [null] })).toBe(false);
-    expect(isValidStoredStateShape({ ...state, items: [{ ...state.items[0], optionPrices: [] }] })).toBe(false);
-    expect(isValidStoredStateShape({ ...state, cart: { ...state.cart, lines: [null] } })).toBe(false);
-    expect(isValidStoredStateShape({ ...state, riders: [null] })).toBe(false);
-    expect(isValidStoredStateShape({ ...state, orders: [{ ...state.orders[0], history: [null] }] })).toBe(false);
-    expect(isValidStoredStateShape({ ...state, orders: [{ ...state.orders[0], items: [null] }] })).toBe(false);
+    expect(isValidStoredStateShape({ ...legacy, wards: [{ ...legacy.wards[0], deliveryFee: "free" }] })).toBe(false);
+    expect(isValidStoredStateShape({ ...legacy, shops: [null] })).toBe(false);
+    expect(isValidStoredStateShape({ ...legacy, items: [{ ...legacy.items[0], optionPrices: [] }] })).toBe(false);
+    expect(isValidStoredStateShape({ ...legacy, cart: { ...legacy.cart, lines: [null] } })).toBe(false);
+    expect(isValidStoredStateShape({ ...legacy, riders: [null] })).toBe(false);
+    expect(isValidStoredStateShape({ ...legacy, orders: [{ ...legacy.orders[0], history: [null] }] })).toBe(false);
+    expect(isValidStoredStateShape({ ...legacy, orders: [{ ...legacy.orders[0], items: [null] }] })).toBe(false);
   });
 
   it("keeps supported v1 snapshots without orders valid when their core collections are sound", () => {
