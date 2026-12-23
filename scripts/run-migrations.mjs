@@ -69,7 +69,7 @@ async function main() {
     await client.query("SELECT pg_advisory_lock($1::bigint)", [LOCK_KEY]);
     locked = true;
     const prerequisites = await client.query(
-      "SELECT to_regclass('neon_auth.user') AS auth_user, to_regclass('public.schema_migrations') AS history",
+      "SELECT to_regclass('neon_auth."user"') AS auth_user, to_regclass('public.schema_migrations') AS history",
     );
     if (!prerequisites.rows[0].auth_user) throw new Error('Neon Managed Auth prerequisite missing: neon_auth."user"');
 
