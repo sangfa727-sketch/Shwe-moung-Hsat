@@ -38,6 +38,12 @@ describe("createAuthenticator", () => {
     await expect(f.authenticate(request(jwt))).resolves.toEqual({
       id: subject,
       name: "Test Customer",
+      jwtClaims: expect.objectContaining({
+        sub: subject,
+        iss: issuer,
+        aud: issuer,
+        exp: expect.any(Number),
+      }),
     });
   });
 
