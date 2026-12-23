@@ -120,7 +120,7 @@ Do not use Production as a test target.
 - The exact live SQL definition for all manual grants/helper provisioning has not yet been committed as a reviewed, reproducible artifact.
 - The real Neon Auth user-token E2E sequence is still pending.
 - The application schema currently has no tenant-aware RLS policies.
-- The current Function endpoints are limited to health, profile, and role-request operations; operational order/address APIs must remain unavailable until authorization/RLS are ready.
+- The current Function endpoints are limited to `GET /health`, `GET /v1/me`, and `PATCH /v1/me`. There is no role-request API route in the audited source; operational order/address APIs must remain unavailable until authorization/RLS are ready.
 - No automated migration currently provisions `smh_api_runtime` from a clean branch.
 
 ## 8. Approval boundary
