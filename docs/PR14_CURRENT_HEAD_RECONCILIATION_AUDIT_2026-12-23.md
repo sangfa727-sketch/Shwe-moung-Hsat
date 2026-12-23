@@ -2,13 +2,13 @@
 
 **Audit date:** 2026-12-24  
 **Audited application source HEAD:** `1d95e5388932f46887f0dc0fa4b70afb0d810bcb`  
-**Latest docs-only commit after that source audit:** `850ea69cc610e29c0eec308ee2d9965f57bb4cff` (exact-SHA CI pending at time of update)  
+**Subsequent docs-only commits:** `850ea69cc610e29c0eec308ee2d9965f57bb4cff` and `ced20880e5b27059d7adece9ed527044f6bb9cbf`; latest exact-SHA CI run is pending  
 **PR:** #14 — Open / Draft / Unmerged  
 **Scope:** Source, workflow, migration, role-policy, and PR-metadata reconciliation. No database writes, Auth changes, deployment, or merge.
 
 ## 1. Exact-head CI
 
-GitHub Actions run `51417472411` completed successfully for application source commit `1d95e5388932f46887f0dc0fa4b70afb0d810bcb`. A later documentation-only commit `850ea69cc610e29c0eec308ee2d9965f57bb4cff` reconciled the API contract; its exact-SHA CI must be verified separately before any merge consideration.
+GitHub Actions run `51417472411` completed successfully for application source commit `1d95e5388932f46887f0dc0fa4b70afb0d810bcb`. Two later documentation-only commits (`850ea69cc610e29c0eec308ee2d9965f57bb4cff`, `ced20880e5b27059d7adece9ed527044f6bb9cbf`) reconciled the API contract and this audit metadata. The latest exact-SHA CI run `51423036576` is pending and must be verified before any merge consideration.
 
 The `verify` job passed:
 - migration source sequence and metadata validation;
@@ -92,9 +92,9 @@ This metadata lookup did not read or expose secret values and did not change the
 ## 8. PR branch comparison and metadata
 
 - Current PR #14 remains Draft / Open / Unmerged.
-- Current PR head before the documentation-only update was `1d95e5388932f46887f0dc0fa4b70afb0d810bcb`; the docs-only update above advances the head to `850ea69cc610e29c0eec308ee2d9965f57bb4cff`.
+- Application source audit baseline: `1d95e5388932f46887f0dc0fa4b70afb0d810bcb`. Two documentation-only commits then advanced the branch; latest observed head before this audit refresh is `ced20880e5b27059d7adece9ed527044f6bb9cbf`.
 - GitHub reports 118 changed files, 647 commits ahead of `main`, and 4 commits behind; comparison status is `diverged`. The compare API does not return a commit list for this large comparison. `mergeable=true` is not proof that a blind rebase or merge is safe.
-- Reconcile by inspecting the merge base, the four main-only commits, and path-level overlap. Do not rebase or merge until the full source audit is complete.
+- Merge base is `ec26ec5c6614764e97adf73afc5ff9b1aaeedb29`. The four main-only commits affect only `.github/workflows/ci.yml` and `.github/workflows/page.yml`. Both files have identical Git blob SHAs on `main` and the feature branch (`ci.yml`: `f17a608380ddbdda0dcf0085c3abfc52fc094beb`; `page.yml`: `89dafc57acedb7826bad7c65d72fd4c0d2f00f4c`). This removes a content-level conflict in those two paths, but commit ancestry remains diverged. Do not rebase or merge until the full source audit is complete; no reconciliation operation has been performed.
 - This report previously described 109 changed files and an older source SHA/CI run; those references are superseded by this section and the current exact-SHA CI checks.
 
 ## 9. Explicit non-actions
