@@ -1002,21 +1002,37 @@ export function AdminRiders({ state, setState, showToast }: {
 function AssignBoard({ state, setState, showToast, now }: {
   state: AppState; setState: SetState; showToast: (m: string) => void; now: number;
 }) {
-  const waiting = state.orders.filter((o) => o.status === "ready" && !o.riderId
-    && findUniqueOrder(state.orders, o.id, o.shopId) === o);
-  const activeRiders = state.riders.filter((r) => isRiderOnline(r)
-    && findUniqueRider(state.riders, r.id) === r);
+  const waitingCandidates = state.orders.filter((o) => o.status === "ready" && !o.riderId);
+  const waiting = waitingCandidates.filter((o) => findUniqueOrder(state.orders, o.id, o.shopId) === o);
+  const onlineRiders = state.riders.filter(isRiderOnline);
+  const activeRiders = onlineRiders.filter((r) => findUniqueRider(state.riders, r.id) === r);
+  const ambiguousWaitingCount = waitingCandidates.length - waiting.length;
+  const ambiguousOnlineRiderCount = onlineRiders.length - activeRiders.length;
   if (waiting.length === 0) {
     return (
       <section className="card-premium rounded-[16px] p-3.5" data-testid="assign-board">
         <h3 className="font-extrabold">Rider ပေးရန် စောင့်နေတဲ့ order</h3>
-        <p className="mt-1 text-sm font-semibold text-success">✓ အသင့်ဖြစ်ပြီး rider မပေးရသေးတာ မရှိပါ</p>
+        {ambiguousWaitingCount > 0 ? (
+          <p role="alert" className="mt-1 text-sm font-semibold text-danger">
+            Order ID ထပ်နေသော Order {ambiguousWaitingCount} ခုကို လုံခြုံရေးအတွက် ခန့်အပ်မှုမှ ပိတ်ထားပါတယ်။ Admin စစ်ဆေးရန်လိုအပ်ပါတယ်။
+          </p>
+        ) : (
+          <p className="mt-1 text-sm font-semibold text-success">✓ အသင့်ဖြစ်ပြီး rider မပေးရသေးတာ မရှိပါ</p>
+        )}
       </section>
     );
   }
   return (
     <section className="card-premium space-y-2.5 rounded-[16px] p-3.5" data-testid="assign-board" aria-label="Rider ပေးရန်">
       <h3 className="font-extrabold text-danger">Rider ပေးရန် စောင့်နေသည် ({waiting.length})</h3>
+      {(ambiguousWaitingCount > 0 || ambiguousOnlineRiderCount > 0) && (
+        <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+          {ambiguousWaitingCount > 0 ? `Order ID မရှင်းလင်းသော ${ambiguousWaitingCount} ခု` : ""}
+          {ambiguousWaitingCount > 0 && ambiguousOnlineRiderCount > 0 ? " · " : ""}
+          {ambiguousOnlineRiderCount > 0 ? `Rider ID မရှင်းလင်းသော ${ambiguousOnlineRiderCount} ခု` : ""}
+          {" "}ကို ခန့်အပ်မှုမှ ပိတ်ထားပါတယ်။ Admin စစ်ဆေးရန်လိုအပ်ပါတယ်။
+        </p>
+      )}
       {waiting.map((order) => (
         <div key={`${order.shopId}:${order.id}`} className="rounded-[12px] bg-white/70 px-3 py-2.5 ring-1 ring-danger/20">
           <p className="text-sm font-extrabold">
