@@ -26,10 +26,12 @@
     "start": "next start",
     "test": "vitest run && node --test tests/*.node.mjs",
     "typecheck": "tsc --noEmit",
-    "migrations:check": "node scripts/validate-migrations.mjs"
+    "migrations:check": "node scripts/validate-migrations.mjs",
+    "migrations:dry-run": "node scripts/run-migrations.mjs",
+    "migrations:apply": "node scripts/run-migrations.mjs --apply"
   },
   "version": "0.1.0",
   "overrides": {
     "postcss": "^8.5.23"
   }
-}
+}\n
