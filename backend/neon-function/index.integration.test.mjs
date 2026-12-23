@@ -222,16 +222,12 @@ describe("Neon Function fetch integration", () => {
     expect(state.release).toHaveBeenCalledOnce();
   });
 
-  it("allows a Customer plus Rider account to apply for Shop Owner", async () => {
+  it("rejects a Customer plus Rider account from applying for Shop Owner", async () => {
     state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Test" };
     state.clientQuery.mockImplementation(async (sql) => {
       if (sql === "BEGIN" || sql === "ROLLBACK" || sql === "COMMIT") return { rows: [] };
       if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
       if (sql.includes("SELECT role FROM public.user_roles")) return { rows: [{ role: "customer" }, { role: "rider" }] };
-      if (sql.includes("FROM public.role_requests")) return { rows: [] };
-      if (sql.includes("INSERT INTO public.profiles")) return { rows: [], rowCount: 1 };
-      if (sql.includes("ensure_customer_role")) return { rows: [] };
-      if (sql.includes("INSERT INTO public.role_requests")) return { rows: [{ id: "request-2", requested_role: "shop_owner", status: "pending" }], rowCount: 1 };
       throw new Error("Unexpected client query: " + sql);
     });
     const response = await fetchHandler(new Request("https://api.example.test/v1/role-requests", {
@@ -239,11 +235,12 @@ describe("Neon Function fetch integration", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ role: "shop_owner", name: "Test", phone: "09123456789", shopName: "Test Shop" }),
     }));
-    expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ roleRequest: { requested_role: "shop_owner", status: "pending" } });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "customer_role_required" });
     expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
     expect(state.clientQuery).toHaveBeenCalledWith(expect.stringContaining("pg_advisory_xact_lock"), [state.authUser.id]);
-    expect(state.clientQuery).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO public.role_requests"), expect.any(Array));
+    expect(state.clientQuery).not.toHaveBeenCalledWith(expect.stringContaining("INSERT INTO public.profiles"), expect.any(Array));
+    expect(state.clientQuery).not.toHaveBeenCalledWith(expect.stringContaining("INSERT INTO public.role_requests"), expect.any(Array));
     expect(state.release).toHaveBeenCalledOnce();
   });
 
