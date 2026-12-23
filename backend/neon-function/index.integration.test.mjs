@@ -274,6 +274,59 @@ describe("Neon Function fetch integration", () => {
     expect(state.release).toHaveBeenCalledOnce();
   });
 
+  it("ignores caller-supplied user IDs and scopes profile reads to the verified JWT subject", async () => {
+    const verifiedUserId = "11111111-1111-4111-8111-111111111111";
+    const attackerUserId = "22222222-2222-4222-8222-222222222222";
+    state.authUser = {
+      id: verifiedUserId,
+      name: "Verified User",
+      jwtClaims: {
+        sub: verifiedUserId,
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request(
+      `https://api.example.test/v1/me?user_id=${attackerUserId}&context=customer`,
+    ));
+    expect(response.status).toBe(200);
+    const profileRead = state.clientQuery.mock.calls.find(([sql]) =>
+      sql.includes("FROM public.profiles WHERE user_id"));
+    expect(profileRead[1]).toEqual([verifiedUserId]);
+    expect(profileRead[1]).not.toContain(attackerUserId);
+  });
+
+  it("ignores caller-supplied owner IDs in profile PATCH and writes only the verified JWT subject", async () => {
+    const verifiedUserId = "11111111-1111-4111-8111-111111111111";
+    const attackerUserId = "22222222-2222-4222-8222-222222222222";
+    state.authUser = {
+      id: verifiedUserId,
+      name: "Verified User",
+      jwtClaims: {
+        sub: verifiedUserId,
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Updated",
+        phone: "09123456789",
+        user_id: attackerUserId,
+        owner_user_id: attackerUserId,
+      }),
+    }));
+    expect(response.status).toBe(200);
+    const profileUpdate = state.clientQuery.mock.calls.find(([sql]) =>
+      sql.includes("UPDATE public.profiles"));
+    expect(profileUpdate[1][0]).toBe(verifiedUserId);
+    expect(profileUpdate[1]).not.toContain(attackerUserId);
+  });
+
   it("rejects invalid profile PATCH payloads without opening a transaction", async () => {
     state.authUser = {
       id: "11111111-1111-4111-8111-111111111111",
