@@ -28,6 +28,19 @@ The following were read-only verified against the Development branch:
 
 These facts are a dated snapshot, not a substitute for rechecking the live catalog before any provisioning or deployment.
 
+## 2.1 Updated least-privilege findings (2026-12-23)
+
+A later read-only Development ACL inventory supersedes the older summary above for the exact privilege shape. It confirms:
+
+- `profiles`, `role_requests`, and `user_roles` have table-level SELECT for `smh_api_runtime`; this is broader than column-level SELECT and, with RLS currently disabled, permits row/column reads at the database privilege layer. Current API query predicates constrain the implemented profile/request routes, but this is not a substitute for RLS or least-privilege grants.
+- `role_requests` has column-level UPDATE on `applicant_name`, `phone`, `requested_role`, `requested_at`, `shop_name`, and `vehicle_note`. The current API has no role-request edit endpoint, so these UPDATE privileges appear unnecessary and should be reviewed for reduction.
+- Runtime column-level INSERT remains limited to the approved profile/request fields described in `M0_REPRODUCIBLE_BASELINE_AUDIT_2026-12-23.md`.
+- Runtime has `USAGE` on `public` but no `CREATE`; it has no explicit access to the inspected application sequences. The application helper remains separately EXECUTE-granted to runtime, with no PUBLIC EXECUTE.
+- `shwe_mong_hsat_app` has `USAGE` on `neon_auth` with grant option and SELECT/REFERENCES grant-option access on inspected Neon Auth tables. Keep this provisioning identity separate from Function runtime.
+- PostgreSQL-default PUBLIC EXECUTE on inspected pgcrypto functions is distinct from the restricted application helper ACL.
+
+**Action:** Update the intended provisioning artifact only after the exact required API column set is approved. Do not copy the current Development grants wholesale into a clean branch. No GRANT/REVOKE or role change was made during this audit.
+
 ## 3. Non-negotiable security invariants
 
 1. The Function's `DATABASE_URL` must authenticate as `smh_api_runtime` (or a future equally restricted role), never the migration/bootstrap owner.
