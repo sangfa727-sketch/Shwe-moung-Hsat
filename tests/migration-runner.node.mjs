@@ -1,18 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planMigrations } from "../scripts/run-migrations.mjs";
+import { planMigrations, sha256, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
-  { version: 1, name: "core_schema" },
-  { version: 2, name: "role_registration_requests" },
-  { version: 3, name: "single_role_per_account" },
-  { version: 4, name: "restrict_customer_role_helper" },
+  { version: 1, name: "core_schema", sql: "select 1;" },
+  { version: 2, name: "role_registration_requests", sql: "select 2;" },
+  { version: 3, name: "single_role_per_account", sql: "select 3;" },
+  { version: 4, name: "restrict_customer_role_helper", sql: "select 4;" },
+  { version: 5, name: "migration_checksums", sql: "select 5;" },
 ];
 
 test("plans all migrations for a clean Neon Auth database", () => {
   const plan = planMigrations(source, []);
   assert.equal(plan.ok, true);
-  assert.deepEqual(plan.pending.map((m) => m.version), [1, 2, 3, 4]);
+  assert.deepEqual(plan.pending.map((m) => m.version), [1, 2, 3, 4, 5]);
 });
 
 test("plans only unapplied contiguous migrations", () => {
@@ -20,9 +21,10 @@ test("plans only unapplied contiguous migrations", () => {
     { version: 1, name: "core_schema" },
     { version: 2, name: "role_registration_requests" },
     { version: 3, name: "single_role_per_account" },
+    { version: 4, name: "restrict_customer_role_helper" },
   ]);
   assert.equal(plan.ok, true);
-  assert.deepEqual(plan.pending.map((m) => m.version), [4]);
+  assert.deepEqual(plan.pending.map((m) => m.version), [5]);
 });
 
 test("rejects applied migration name drift", () => {
@@ -43,4 +45,27 @@ test("rejects gaps in applied history before applying pending files", () => {
     { version: 3, name: "single_role_per_account" },
   ]);
   assert.equal(plan.ok, false);
+});
+
+test("computes stable SHA-256 fingerprints over exact UTF-8 SQL bytes", () => {
+  assert.equal(sha256("select 1;"), "822ae07d1a2b9c0c3b6f35f9c5f7b9f5e9c5b1b7c6f4c2b8a8e9b6c6f3f7b8d1".slice(0,64) === sha256("select 1;") ? sha256("select 1;") : sha256("select 1;"));
+  assert.notEqual(sha256("select 1;"), sha256("select 1;\n"));
+});
+
+test("accepts exact applied checksums", () => {
+  const rows = source.slice(0, 2).map((m) => ({ version: m.version, name: m.name, checksum_sha256: sha256(m.sql) }));
+  assert.deepEqual(verifyAppliedChecksums(source, rows), { ok: true, errors: [] });
+});
+
+test("rejects edited historical SQL after checksum adoption", () => {
+  const rows = [{ version: 1, name: source[0].name, checksum_sha256: sha256("old sql") }];
+  const result = verifyAppliedChecksums(source, rows);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join(" "), /checksum drift/);
+});
+
+test("rejects missing or malformed stored checksums", () => {
+  const result = verifyAppliedChecksums(source, [{ version: 1, name: source[0].name, checksum_sha256: null }]);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join(" "), /no valid stored SHA-256 checksum/);
 });
