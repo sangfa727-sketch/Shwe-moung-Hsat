@@ -7,7 +7,7 @@
 
 ## 1. Exact-head CI
 
-GitHub Actions run `51352229841` completed successfully for the audited HEAD `8b2a02c3ef6ad892f41289478a6387f042cc0e37`.
+GitHub Actions run `51352229841` completed successfully for source commit `f1c741d3b54c42f355f81ca79499d84cdef15602`. Two subsequent documentation-only commits updated this audit and the runtime runbook; the latest PR HEAD is `f44c72aa8e26371220706cef69b162bb9604fa77`. No CI run for that latest documentation HEAD was returned during this check, so exact-latest-head CI remains pending.
 
 The `verify` job passed:
 - migration source sequence and metadata validation;
