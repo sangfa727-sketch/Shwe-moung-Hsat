@@ -170,6 +170,9 @@ export function acceptWithPrep(
   order: Order, extraMinutes: number, now = Date.now(),
 ): { ok: true; order: Order } | { ok: false; order: Order } {
   if (!Number.isFinite(extraMinutes)
+    || !Number.isSafeInteger(order.acceptDeadline) || order.acceptDeadline < 0
+    || !Number.isFinite(new Date(order.acceptDeadline).getTime())
+    || now > order.acceptDeadline
     || !Number.isSafeInteger(order.etaMinutes) || order.etaMinutes < 0
     || !Number.isSafeInteger(order.etaDeadline) || order.etaDeadline < 0
     || !Number.isFinite(new Date(order.etaDeadline).getTime())) {
