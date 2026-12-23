@@ -63,6 +63,19 @@ The legacy Supabase adapter is intentionally disabled by the current configurati
 - The Pages workflow is manual-only and requires a successful CI push run for the selected main-branch SHA; it has not been dispatched.
 - No Production branch operation, migration, Auth configuration change, deployment, or merge was performed.
 
+## 6.1 Live Development Function metadata (read-only, 2026-12-23)
+
+A read-only Neon Function metadata lookup for Development branch `br-cool-grass-bid0kcxw`, Function `smhapi`, returned:
+
+- Active/current deployment ID: `43`, status `completed`, runtime `nodejs24`.
+- Deployment creation time: `2026-12-20T15:18:18.305050Z`.
+- Deployment metadata lists only `DATABASE_URL`, `NEON_AUTH_BASE_URL`, and `NEON_AUTH_JWKS_URL` as environment/secrets; Upstash rate-limit variables are not listed on this active deployment.
+- This deployment predates the current PR source HEAD and is not evidence that the current source was deployed.
+
+The current Function source requires `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for the shared rate limiter; absent credentials cause authenticated profile routes to fail closed with HTTP 503. The manual Development deployment workflow passes these variables from GitHub secrets, but that workflow has not been dispatched in this work. Do not infer the workflow has updated the live Function. Verify deployment metadata and authenticated smoke tests after a separately approved Development deployment.
+
+This metadata lookup did not read or expose secret values and did not change the Function.
+
 ## 7. Required remaining gates
 
 1. Complete the full 109-file PR diff audit against current `main`, including regression and security impact review.
