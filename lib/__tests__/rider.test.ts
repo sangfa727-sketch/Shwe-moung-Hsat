@@ -4,7 +4,7 @@ import { transitionOrder } from "../order-logic";
 import {
   adminCancelFailed, amountToCollect, assignRider, canAssignRider, deliverOrder, mutateRiderOrder,
   deliveredTiming, failDelivery, findRiderOrder, pickupOrder, riderActiveDeliveries,
-  riderDaySummary, riderStats, riderDailySummaryText, settlementCsv, settlementForDay, settlementText, unassignRider,
+  riderDaySummary, riderQueue, riderStats, riderDailySummaryText, settlementCsv, settlementForDay, settlementText, unassignRider,
 } from "../rider-logic";
 import { demoRiders, demoSeedState as seedState } from "../seed";
 import { migrateState } from "../store";
@@ -39,6 +39,38 @@ describe("rider order detail isolation", () => {
     const first = baseOrder({ riderId: riderA.id });
     const second = baseOrder({ shopId: "other-shop", riderId: riderA.id });
     expect(findRiderOrder([first, second], riderA.id, first.id)).toBeUndefined();
+  });
+});
+
+describe("rider queue duplicate identity handling", () => {
+  it("withholds every matching order ID across shops and reports excluded rows", () => {
+    const first = baseOrder({ id: "collision", shopId: "shop-a", riderId: riderA.id, status: "assigned" });
+    const second = baseOrder({ id: "collision", shopId: "shop-b", riderId: riderA.id, status: "picked_up" });
+    const unique = baseOrder({ id: "unique", riderId: riderA.id, status: "ready" });
+    const queue = riderQueue([first, second, unique], riderA.id, NOW);
+
+    expect(queue.pickup.map((order) => order.id)).toEqual(["unique"]);
+    expect(queue.delivering).toHaveLength(0);
+    expect(queue.ambiguousOrderCount).toBe(2);
+  });
+
+  it("detects duplicate IDs even when one matching row is in today's completed section", () => {
+    const active = baseOrder({ id: "cross-section", riderId: riderA.id, status: "assigned" });
+    const delivered = baseOrder({ id: "cross-section", shopId: "shop-b", riderId: riderA.id,
+      status: "delivered", deliveredAt: NOW });
+    const queue = riderQueue([active, delivered], riderA.id, NOW);
+
+    expect(queue.pickup).toHaveLength(0);
+    expect(queue.doneToday).toHaveLength(0);
+    expect(queue.ambiguousOrderCount).toBe(2);
+  });
+
+  it("keeps unique orders and returns an empty queue for a missing rider identity", () => {
+    const unique = baseOrder({ id: "unique", riderId: riderA.id, status: "assigned" });
+    expect(riderQueue([unique], riderA.id, NOW).pickup).toEqual([unique]);
+    expect(riderQueue([unique], "", NOW)).toMatchObject({
+      pickup: [], delivering: [], custodyAttention: [], doneToday: [], ambiguousOrderCount: 0,
+    });
   });
 });
 
