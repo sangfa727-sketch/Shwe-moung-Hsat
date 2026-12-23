@@ -167,3 +167,115 @@ Before schema work, produce a reviewed schema proposal and migration plan with b
 - Real Neon Auth account E2E and cross-tenant security tests remain required.
 
 **Decision:** Use this contract as the authorization design baseline, subject to workflow-specific permission review before schema or runtime implementation.
+
+
+## 13. Platform Admin and Super Admin capability boundary
+
+This section makes the platform role distinction explicit. It is a proposed authorization baseline, not a grant to provision either role or activate routes.
+
+### Admin — routine platform operations
+
+Admin is a constrained operational role. An Admin may perform only the following actions when the corresponding server-side capability is explicitly assigned:
+
+| Capability | Allowed scope | Required controls |
+|---|---|---|
+| `platform.role_requests.review` | Review Shop Owner/Rider applications | Review decision + actor/reason audit; approval provisions only the approved target resource |
+| `platform.shops.review` | Review shop applications | Pending-only state transition; approval must atomically establish the matching active owner membership |
+| `platform.shops.suspend` | Suspend/resume a shop | Reason required; cannot bypass policy or erase history |
+| `platform.orders.read` | Operational order support | Minimized customer PII; no unrestricted export |
+| `platform.orders.support_action` | Specific documented support actions only | Per-transition allowlist; never arbitrary status/owner/rider reassignment |
+| `platform.riders.manage` | Provision, activate/deactivate, and maintain rider records | Rider identity linked to one verified user; assignment remains a separate validated action |
+| `platform.catalog.manage` | Manage platform shop categories | Validate references; preserve categories/items in use |
+| `platform.wards.manage` | Manage delivery wards and fees | Validate active references; changes must not rewrite historical order snapshots |
+| `platform.reports.read` | Platform operational summaries | Aggregate-level access by default; sensitive row-level access separately authorized |
+| `platform.settlements.read` | View settlement records | Read-only by default; scope and audit all access |
+| `platform.settlements.reconcile` | Reconcile/mark settlements only if separately granted | Immutable ledger/audit trail; idempotency and actor attribution |
+
+Admin must not:
+- Create, promote, demote, or revoke Admin/Super Admin accounts or platform roles.
+- Change global security/authentication policy, runtime/database privileges, RLS, or secrets.
+- Perform ownership transfer, arbitrary database repair, unrestricted customer-data export, or unaudited emergency overrides.
+- Grant itself additional capabilities or delegate platform capabilities to another Admin.
+
+### Super Admin — platform governance and controlled recovery
+
+Super Admin is a separate, higher-trust platform governance role. It is not simply an Admin with every routine UI tab enabled.
+
+| Capability family | Allowed scope | Required controls |
+|---|---|---|
+| Admin governance | Provision, suspend, and revoke Admin accounts/capabilities | Out-of-band or higher-trust approval; no self-elevation; immutable audit |
+| Platform role governance | Grant/revoke platform roles, including Super Admin only through controlled governance | Step-up authentication; actor/target/reason; prevent self-grant and self-approval |
+| Platform configuration | Change security-sensitive platform-wide settings | Explicit allowlist, before/after audit, rollback plan |
+| Audit and investigations | Read security, membership, provisioning, and administrative audit trails | Read-only by default; sensitive data minimization |
+| Break-glass recovery | Temporary emergency access to a blocked operational path | Time-bound, reason-bound, least privilege, alerting, immutable start/end/outcome audit |
+| Ownership governance | Execute exceptional ownership transfer or resolve owner-integrity conflicts | Dedicated atomic workflow, target verification, reason, full audit |
+
+Super Admin does not receive a general-purpose SQL console or permission to bypass application authorization/RLS. Any emergency database intervention remains a separately approved operational procedure. High-impact governance actions should require step-up authentication and, where operationally feasible, a second authorized approver.
+
+### Role comparison
+
+| Action family | Customer | Shop Owner | Shop Staff | Rider | Admin | Super Admin |
+|---|---|---|---|---|---|---|
+| Own profile | Own | Own | Own | Own | Own | Own |
+| Customer addresses/favourites/orders | Own only | Own only | Own only | Own only | Support policy only | Audited governance/support only |
+| Public approved shop/menu read | Yes | Yes | Yes | Yes | Yes | Yes |
+| Private shop/menu/orders | No | Own active owner membership | Exact active membership + explicit permission | No | Explicit platform capability | Platform governance policy |
+| Staff invitations/grants | No | Own shop only | No | No | Investigate/override only by explicit policy | Governance exception only |
+| Rider delivery actions | No | No | No | Own linked rider + currently assigned order | Support/recovery policy only | Audited emergency policy only |
+| Routine platform operations | No | No | No | No | Explicit capability only | Yes, under governance policy |
+| Admin account/role governance | No | No | No | No | No | Controlled only |
+| Security policy / break-glass | No | No | No | No | No | Controlled, audited only |
+
+A platform role never implies a shop membership. A shop membership never implies platform authority. A user with multiple roles must pass the policy for the exact target resource and action; permissions must not be unioned across unrelated scopes.
+
+## 14. Route-level API enforcement contract
+
+The paths below are target route families, not currently implemented endpoints. The only implemented Neon API routes remain `/health`, `GET/PATCH /v1/me`, and `POST /v1/role-requests`. Do not enable a route until its matching authorization helper, RLS policy, integration tests, and frontend data contract are complete.
+
+| API family (target) | Allowed principal | Mandatory server-side authorization |
+|---|---|---|
+| `GET/PATCH /v1/me` | Any authenticated user | Subject from verified JWT; profile row constrained to that subject |
+| `/v1/me/addresses` | Any authenticated user | Every read/write/delete constrained by JWT subject; default-address changes serialized per user |
+| `/v1/me/favourites` | Any authenticated user | Every operation constrained by JWT subject; only approved/publicly visible shops may be added |
+| `GET /v1/shops`, `GET /v1/shops/:shopId/menu` | Public or authenticated | Return approved, active, customer-visible projection only; never expose private/draft fields |
+| `POST /v1/orders` | Customer | Derive customer ID from JWT; resolve shop/menu/ward/prices server-side; validate shop state and minimum order; idempotency scoped to subject |
+| `GET /v1/me/orders[/:orderId]`, customer cancel action | Customer | Query by JWT subject and canonical order ID; cancel only when the current state machine permits it |
+| `/v1/shops/:shopId/*` | Owner or Staff | Resolve canonical shop from DB; require exactly one active membership for subject + shop; owner fixed policy or staff explicit permission; validate resource belongs to that shop |
+| `/v1/shops/:shopId/staff/*` | Active Shop Owner | Target membership must belong to same shop; invitation/grants/suspension/revocation owner-only; staff grants default deny and cannot be self-managed |
+| `/v1/rider/me`, `/v1/rider/orders` | Rider | Resolve exactly one active rider row from JWT subject; list only currently assigned orders |
+| `/v1/rider/orders/:orderId/{pickup,deliver,fail,notes}` | Rider | Lock/re-read order; require current rider assignment, valid transition, required evidence/fields, and transactional status event |
+| `/v1/admin/*` | Admin with capability | Verify active platform role and action-specific capability from current DB state; enforce resource state, reason, field allowlist, and audit |
+| `/v1/super-admin/*` | Super Admin with governance capability | Verify separately provisioned high-trust role, step-up for sensitive actions, no self-escalation, time-bound override and immutable audit |
+
+### Mandatory checks for every route
+
+1. Authenticate and validate JWT signature, issuer, audience, expiry, and UUID subject.
+2. Derive actor identity only from the verified subject; ignore client-supplied actor/user/role/permission claims.
+3. Resolve target resource and tenant from trusted database relationships, not caller-provided shop IDs or nested IDs.
+4. Load current role, membership, grant, rider link, or platform capability from the database for the exact action.
+5. Apply state-machine, ownership, assignment, allowed-field, and data-projection checks.
+6. Perform authorization-sensitive reads/mutations in a consistent transaction; lock and re-check mutable authorization facts before commit.
+7. Apply the same predicates to list/search/count/export/aggregate/realtime/background-job paths and child tables.
+8. Write required audit events in the same transaction as sensitive mutations.
+9. Return non-enumerating errors for inaccessible cross-tenant resources; never reveal another tenant's existence.
+10. Deny by default when identity context, membership, role, permission, resource relationship, or policy version is missing or inconsistent.
+
+### Required route-level negative tests
+
+- Every role calls every other role's protected route family and receives denial.
+- Customer A cannot read Customer B's address, favourite, or order by guessing IDs.
+- Shop A owner/staff cannot access Shop B by changing path, query, body, nested IDs, search filters, or export parameters.
+- Staff with one grant cannot invoke adjacent actions; unknown/deprecated grants are rejected.
+- Invited, suspended, revoked, pending, or rejected identities cannot use operational routes.
+- Rider cannot read/update an order after reassignment, nor access an order by guessed ID without current assignment.
+- Admin without the exact capability is denied; Admin cannot create or elevate platform roles.
+- Super Admin cannot self-grant, bypass audit, or retain an expired break-glass grant.
+- Revocation/suspension wins against stale sessions and concurrent in-flight requests.
+- Pooled DB connections do not retain another request's identity context.
+- Direct table access as the runtime role remains denied unless the corresponding RLS/API rollout has been reviewed and approved.
+
+## 15. Current audit conclusion
+
+The source implementation still has no operational business routes beyond the four existing endpoints listed above. The existing Shop Membership and RLS documents are design-only. The current schema/API cannot yet represent Shop Staff memberships or Super Admin governance, and the Admin UI's shared tabs are not evidence of server-side Admin authorization.
+
+Implementation order remains: finalize the platform capability catalogue; review any finance/PII-sensitive Admin actions; design and approve additive Development schema/provisioning; implement signed transaction identity context and RLS; add one protected route family at a time with positive and adversarial tests; only then connect the corresponding app workflows. No database change, privilege expansion, deployment, merge, or Production operation is authorized by this document.
