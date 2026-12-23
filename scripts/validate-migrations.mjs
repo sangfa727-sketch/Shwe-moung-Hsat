@@ -10,7 +10,7 @@ export function validateMigrationFiles(entries) {
   const parsed = [];
 
   for (const entry of entries) {
-    const match = /^(\\d{4})_([a-z0-9_]+)\\.sql$/.exec(entry.name);
+    const match = /^(\d{4})_([a-z0-9_]+)\.sql$/.exec(entry.name);
     if (!match) {
       errors.push(`Unexpected migration filename: ${entry.name}`);
       continue;
@@ -40,7 +40,7 @@ export function validateMigrationFiles(entries) {
     }
 
     const historyInsert =
-      /INSERT\\s+INTO\\s+public\\.schema_migrations\\s*\\(\\s*version\\s*,\\s*name\\s*\\)\\s*VALUES\\s*\\(\\s*(\\d+)\\s*,\\s*'([a-z0-9_]+)'\\s*\\)/gi;
+      /INSERT\s+INTO\s+public\.schema_migrations\s*\(\s*version\s*,\s*name\s*\)\s*VALUES\s*\(\s*(\d+)\s*,\s*'([a-z0-9_]+)'\s*\)/gi;
     const records = [...migration.sql.matchAll(historyInsert)];
 
     if (records.length !== 1) {
@@ -61,7 +61,7 @@ export function validateMigrationFiles(entries) {
       }
     }
 
-    if (/(?:^|;)\\s*(BEGIN|COMMIT|ROLLBACK)\\s*;/im.test(migration.sql)) {
+    if (/(?:^|;)\s*(BEGIN|COMMIT|ROLLBACK)\s*;/im.test(migration.sql)) {
       errors.push(
         `${migration.filename}: transaction control is not allowed; the migration runner must own the transaction boundary`,
       );
