@@ -89,15 +89,15 @@ All reads and writes must be checked per resource. A role label alone is insuffi
 - `orders`: customer reads only own orders; owner/staff reads only orders for their active shop membership; riders read only orders assigned to their rider record.
 - `order_items`, `order_status_events`, `order_rider_notes`, and `settlement_marks`: authorization must derive through the parent order/shop/rider relationship, not merely trust a supplied `shop_id`.
 - `riders`: a rider reads their own rider record; assignment and status changes require explicit rider/admin service rules.
-- `role_requests`: applicants read/update only their own pending request; review and approval are restricted to trusted Admin/Super Admin services.
+- Any legacy `role_requests` data grants no authority. Self-service Shop Owner/Rider requests must be removed; Admin provisioning must target the exact authenticated account UUID and be audited.
 
 ## 8. Controlled provisioning flows
 
-1. Public signup creates only the Neon Auth identity and least-privilege Customer profile/role.
-2. Shop Owner applies through a role request. A trusted Admin reviews the application and approves/rejects it.
+1. Public signup creates only a Customer account. Shop App access before Admin approval is a non-privileged onboarding state and cannot authorize Shop APIs.
+2. Shop Owner is externally recruited. Admin provides Shop App access; the candidate signs up using their own email; Admin approves the exact authenticated account UUID and replaces its sole Customer role with Shop Owner. No self-service Shop Owner/Rider role request exists.
 3. Shop creation is a separate validated service. It creates the shop and matching owner membership in one transaction; the owner membership must match `shops.owner_user_id`.
 4. Shop Owner invites Staff to one specific shop. Invitation acceptance binds the authenticated user to that shop only. Owner assigns a subset of the permission catalogue.
-5. Rider approval creates/links one rider record to the authenticated profile in a transaction.
+5. Rider is externally recruited and provisioned only by Admin. Provisioning replaces the account's sole active application role with Rider and links one rider record in the same transaction; no public Rider application exists.
 6. Admin grants are limited to trusted internal provisioning; Super Admin creation and recovery are out-of-band and audited.
 7. Revocation updates membership status and invalidates any relevant cache/session assumptions immediately.
 
