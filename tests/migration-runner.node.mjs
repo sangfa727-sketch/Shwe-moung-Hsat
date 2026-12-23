@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planMigrations, sha256, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { planMigrations, sha256, validateLegacyChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -79,4 +79,42 @@ test("rejects missing or malformed stored checksums", () => {
   const result = verifyAppliedChecksums(source, [{ version: 1, name: source[0].name, checksum_sha256: null }]);
   assert.equal(result.ok, false);
   assert.match(result.errors.join(" "), /no valid stored SHA-256 checksum/);
+});
+
+test("allows explicit legacy checksum adoption when v4 and v5 are both pending", () => {
+  const plan = planMigrations(source, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 3, name: "single_role_per_account" },
+  ]);
+  assert.deepEqual(plan.pending.map((m) => m.version), [4, 5]);
+  assert.equal(validateLegacyChecksumAdoption(plan, true).ok, true);
+});
+
+test("requires explicit approval for legacy checksum adoption", () => {
+  const plan = planMigrations(source, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 3, name: "single_role_per_account" },
+  ]);
+  const result = validateLegacyChecksumAdoption(plan, false);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /--apply --adopt-checksums/);
+});
+
+test("rejects checksum adoption if migration 0005 is not pending", () => {
+  const plan = planMigrations(source, source.slice(0, 5).map(({ version, name }) => ({ version, name })));
+  assert.equal(validateLegacyChecksumAdoption(plan, true).ok, false);
+});
+
+test("rejects legacy checksum adoption when migrations after v5 are also pending", () => {
+  const extended = [...source, { version: 6, name: "future_migration", sql: "select 6;" }];
+  const plan = planMigrations(extended, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 3, name: "single_role_per_account" },
+  ]);
+  const result = validateLegacyChecksumAdoption(plan, true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /no later migration/);
 });
