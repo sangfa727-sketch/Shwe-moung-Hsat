@@ -1,4 +1,4 @@
-# Authorization Contract — Multi-Role and Shop-Scoped Access
+# Authorization Contract — Single-Role and Shop-Scoped Access
 
 **Status:** Design baseline only. No schema or runtime changes authorized.
 **Target:** Shwe Mong Hsat, Neon-backed API.
@@ -18,18 +18,17 @@
 
 Keep one authenticated user identity. Do not create separate accounts or databases for each app shell.
 
-| Logical role | Scope | Meaning |
+| Global application role | Scope | Meaning |
 |---|---|---|
 | Customer | Global | Customer-facing identity and capabilities |
+| Shop Owner | Global role plus approved shop ownership | Shop operations only for explicitly provisioned active owner memberships |
 | Rider | Global identity plus operational assignment | Rider capabilities; zone/order assignment remains separately scoped |
-| Shop Owner | Per-shop membership | Owner authority only for shops with an active owner membership |
-| Shop Staff | Per-shop membership | Staff authority limited to one shop membership and its explicit grants |
-| Admin | Platform-wide, constrained | Internal operations under explicit admin policy |
+| Admin | Platform-wide, constrained | Internal operations under explicit capability policy |
 | Super Admin | Platform-wide, highest trust | Platform governance and audited break-glass authority |
 
-Shop Owner and Shop Staff are not sufficient authorization facts by themselves. The API must resolve the exact shop membership and its state. One user may own multiple shops and may be staff in another shop. Membership and permissions in one shop never carry into another.
+Shop Staff is not a public signup role. Staff are hired outside the app; if access is later enabled, it is provisioned through a controlled, shop-scoped membership with explicit least-privilege grants. It must not be combined with a Customer or another global role.
 
-An account has exactly one active application role. Customer, Shop Owner, Rider, Staff, Admin, and Super Admin roles are mutually exclusive; no multi-role combination is valid. Shop-scoped membership and permissions must not be represented by adding a second global role.
+An account has exactly one active global application role. Customer, Shop Owner, Rider, Admin, and Super Admin are mutually exclusive; no multi-role combination is valid. Shop-scoped membership and permissions are subordinate resource grants, not additional global roles.
 
 ## 3. Shop membership lifecycle
 
