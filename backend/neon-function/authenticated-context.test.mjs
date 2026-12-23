@@ -68,6 +68,7 @@ describe("inAuthenticatedTransaction", () => {
   it.each([
     [null, "missing claims"],
     [{ ...user, jwtClaims: { ...user.jwtClaims, sub: "not-a-uuid" } }, "invalid subject"],
+    [{ ...user, id: "22222222-2222-4222-8222-222222222222" }, "actor does not match verified subject"],
     [{ ...user, jwtClaims: { ...user.jwtClaims, iss: "" } }, "invalid issuer"],
     [{ ...user, jwtClaims: { ...user.jwtClaims, aud: [] } }, "invalid audience"],
     [{ ...user, jwtClaims: { ...user.jwtClaims, exp: 1_800_000_000 } }, "expired claims"],
