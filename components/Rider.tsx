@@ -6,7 +6,7 @@ import { PAYMENT_LABELS, STATUS_LABELS, findUniqueOrder, isOverdue, isValidMyanm
 import {
   FAIL_REASONS, addRiderNote, allItemsPicked, amountToCollect, assignRider, changeDue, dayLabel, hasPickupEvidence,
   deliverOrder, deliveredTiming, failDelivery, findRiderOrder, isRiderOnline, mapsSearchUrl,
-  pickedCount, pickedItemKey, pickupOrder, riderActiveDeliveries, riderDailySummaryText,
+  pickedCount, pickedItemKey, pickupOrder, mutateRiderOrder, riderActiveDeliveries, riderDailySummaryText,
   riderDaySummary, riderEarningsByDay, riderQueue, riderStats, settlementCsv,
   settlementForDay, settlementText, togglePickedItem,
 } from "@/lib/rider-logic";
@@ -24,6 +24,17 @@ function applyOrder(
   setState((st) => {
     if (!st) return st;
     const result = mutateOrder(st.orders, order.id, order.shopId, (current) => update(current, st));
+    return result.ok ? { ...st, orders: result.orders } : st;
+  });
+}
+
+function applyRiderOrder(
+  setState: SetState, order: Order, riderId: string,
+  update: (current: Order) => Order | null,
+) {
+  setState((st) => {
+    if (!st || !findUniqueRider(st.riders, riderId)) return st;
+    const result = mutateRiderOrder(st.orders, riderId, order.id, order.shopId, update);
     return result.ok ? { ...st, orders: result.orders } : st;
   });
 }
@@ -430,7 +441,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   function doPickup() {
     const r = pickupOrder(order);
     if (!r.ok) { showToast("အခု ယူလို့မရသေးပါ — ဆိုင် အသင့်ဖြစ်မှ ယူပါ"); return; }
-    applyOrder(setState, order, (current) => {
+    applyRiderOrder(setState, order, rider.id, (current) => {
       const latest = pickupOrder(current);
       return latest.ok ? latest.order : null;
     });
@@ -451,7 +462,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
       );
       return;
     }
-    applyOrder(setState, order, (current) => {
+    applyRiderOrder(setState, order, rider.id, (current) => {
       const latest = deliverOrder(current, {
         codCollected: current.paymentMethod === "cod" ? Number(codInput) : 0,
         codNote,
@@ -463,7 +474,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   function doFail() {
     const r = failDelivery(order, failReason);
     if (!r.ok) { setError("အကြောင်းရင်း ရွေးပေးပါ သို့မဟုတ် ရေးပေးပါ"); return; }
-    applyOrder(setState, order, (current) => {
+    applyRiderOrder(setState, order, rider.id, (current) => {
       const latest = failDelivery(current, failReason);
       return latest.ok ? latest.order : null;
     });
@@ -476,7 +487,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
 
   function addNote(text: string) {
     if (!text.trim()) return;
-    applyOrder(setState, order, (current) => addRiderNote(current, text));
+    applyRiderOrder(setState, order, rider.id, (current) => addRiderNote(current, text));
     setNoteInput("");
   }
 
@@ -537,7 +548,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
                 return (
                   <button
                     key={key} type="button" data-testid={`rider-check-${idx}`} aria-pressed={on}
-                    onClick={() => applyOrder(setState, order, (current) => togglePickedItem(current, key))}
+                    onClick={() => applyRiderOrder(setState, order, rider.id, (current) => togglePickedItem(current, key))}
                     className={`flex min-h-[54px] w-full items-center gap-3 rounded-2xl px-3 text-left ring-1 transition active:scale-[0.99] ${on ? "bg-success-soft ring-success/35" : "bg-white ring-primary/20"}`}
                   >
                     <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[16px] font-extrabold ${on ? "bg-success text-white" : "bg-black/10 text-ink/45"}`} aria-hidden>
