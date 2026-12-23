@@ -69,7 +69,7 @@ async function loadSource() {
   const validation = validateMigrationFiles(entries);
   if (!validation.ok) throw new Error(validation.errors.join("\n"));
   return entries.map((entry) => {
-    const match = /^(\\d{4})_([a-z0-9_]+)\\.sql$/.exec(entry.name);
+    const match = /^(\d{4})_([a-z0-9_]+)\.sql$/.exec(entry.name);
     return { version: Number(match[1]), name: match[2], filename: entry.name, sql: entry.sql, checksum_sha256: sha256(entry.sql) };
   });
 }
