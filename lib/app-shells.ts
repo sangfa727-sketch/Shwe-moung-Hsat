@@ -47,11 +47,10 @@ export function canEnterShell(role: LogicalRole, shell: AppShell): boolean {
   return ROLE_SHELL[role] === shell;
 }
 
-/** Multi-role accounts must choose only among shells backed by assigned roles. */
+/** Invalid or multi-role account states receive no app shell. */
 export function availableShells(roles: readonly LogicalRole[]): AppShell[] {
-  const shells = new Set<AppShell>();
-  for (const role of roles) shells.add(shellForRole(role));
-  return [...shells];
+  if (roles.length !== 1) return [];
+  return [shellForRole(roles[0])];
 }
 
 /** Public signup exposes Customer only; every other role is controlled provisioning. */
