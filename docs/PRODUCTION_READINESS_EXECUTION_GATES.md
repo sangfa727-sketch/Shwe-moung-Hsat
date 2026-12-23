@@ -7,8 +7,10 @@
 
 At source revision `b5ca6b42d9efec615e82d7d2584371ec44b5effa`:
 
-- The committed core schema supports four persisted roles: `customer`, `shop_owner`, `rider`, and `admin`.
-- Shop Staff is designed as a shop-scoped membership, not a global role. Super Admin provisioning remains unresolved and must not be added to public registration.
+- The committed core schema supports four persisted roles: `customer`, `shop_owner`, `rider`, and `admin`; this legacy schema does not yet enforce the approved single-role policy.
+- The approved policy requires exactly one active global application role per account. Customer is not a permanent base role for Shop Owner, Rider, Admin, or Super Admin accounts.
+- Public self-registration is Customer-only. Shop Owner candidates sign up with their own email after external selection and remain unprivileged until Admin approves the exact Auth user UUID and atomically provisions the role plus shop ownership. Rider and internal Admin/Super Admin accounts are provisioned through controlled Admin-only processes.
+- Shop Staff is not a public/global role. If enabled later, it must be a controlled shop-scoped membership with least-privilege permissions.
 - `shops.owner_user_id` remains the current owner reference; a future membership migration must preserve and reconcile it.
 - `riders.user_id` is nullable and unique; Rider role activation must be tied transactionally to one canonical active Rider record.
 - The Function exposes only `GET /health`, `GET/PATCH /v1/me`, and `POST /v1/role-requests`. It does not expose operational Shop, Customer order, Rider delivery, Admin, or settlement APIs.
@@ -29,13 +31,13 @@ At source revision `b5ca6b42d9efec615e82d7d2584371ec44b5effa`:
 
 ### Gate 1 — Authorization and tenant model
 
-1. Keep Customer as the base account role.
-2. Keep Shop Owner access dependent on an active owner membership consistent with `shops.owner_user_id`.
-3. Model Shop Staff as per-shop membership plus explicit allowlisted permissions; default deny.
-4. Keep Rider access dependent on one canonical active Rider row linked to the verified user.
-5. Keep Admin provisioned through a controlled, audited path.
-6. Define Super Admin as a separately protected platform-grant/provisioning mechanism; never expose public signup or shop-owner delegation.
-7. Define owner transfer, multi-shop membership, membership revocation, staff invitation expiry, and Admin support-access audit rules.
+1. Enforce exactly one active global application role per account; reject missing, duplicate, or multi-role states by default.
+2. Restrict public self-registration to Customer only. Do not expose Shop Owner/Rider applications, role switching, or role selection through app routes, OAuth parameters, or request bodies.
+3. Provision a Shop Owner only after external selection, candidate signup with their own email, Admin verification of the exact Auth user UUID, and an atomic role replacement plus owner/shop binding consistent with `shops.owner_user_id`.
+4. Provision Riders through a controlled, audited Admin-only process and bind each active Rider role to one canonical Rider row linked to the verified user.
+5. Keep Admin and Super Admin internal-only with separately protected, audited provisioning and capability grants; never allow self-elevation or shop-owner delegation.
+6. Model any future Shop Staff access as shop-scoped membership plus explicit allowlisted permissions; do not layer Staff onto a Customer or another global role.
+7. Define owner transfer, membership revocation, invitation expiry, Admin support-access audit rules, and atomic role replacement/revocation semantics.
 
 **Exit:** reviewed authorization contract and exhaustive role/resource/action matrix.
 
@@ -101,7 +103,9 @@ At source revision `b5ca6b42d9efec615e82d7d2584371ec44b5effa`:
 - Shop A owner/staff cannot read/change Shop B resources through path, query, body, nested IDs, joins, counts, search, or exports.
 - Staff with one permission cannot invoke another action; revoked/suspended membership is denied on the next request.
 - A pending/rejected role request never grants elevated access.
-- Public endpoints cannot create Staff, Admin, or Super Admin identities.
+- Public signup cannot create or request Shop Owner, Rider, Staff, Admin, or Super Admin roles; app-route/OAuth intent cannot elevate access.
+- Customer + Shop Owner, Customer + Rider, or any other multi-role account state is rejected; role replacement must be atomic and leave exactly one active role.
+- A Shop Owner candidate signing up from the Shop App receives no Shop role or Shop permissions before Admin approval of the exact Auth user UUID.
 - A Rider cannot access another Rider's unassigned/currently reassigned delivery episode.
 - Duplicate checkout and concurrent status/assignment/financial commands cannot create duplicate effects.
 - Invalid order transitions, stale versions, missing identity context, and pooled-connection context leakage fail closed.
