@@ -33,6 +33,32 @@ export function verifyAppliedChecksums(source, appliedRows) {
   return { ok: errors.length === 0, errors };
 }
 
+export function validateLegacyChecksumAdoption(plan, adoptChecksums) {
+  if (!adoptChecksums) {
+    return {
+      ok: false,
+      error: "Legacy migration history has no checksums. Review historical SQL, then rerun with --apply --adopt-checksums.",
+    };
+  }
+
+  // Migration 0005 must be reached in this same ordered run. Earlier pending
+  // migrations (for example 0004 on a v1-v3 database) run first without hashes;
+  // 0005 then adds the column and baselines every recorded migration atomically.
+  const checksumMigration = plan.pending.find((migration) => migration.version === 5);
+  if (
+    !checksumMigration ||
+    checksumMigration.name !== "migration_checksums" ||
+    plan.pending.some((migration) => migration.version > 5)
+  ) {
+    return {
+      ok: false,
+      error: "Checksum adoption is allowed only when migration 0005 is pending and no later migration is included.",
+    };
+  }
+
+  return { ok: true, error: null };
+}
+
 export function planMigrations(source, appliedRows) {
   const errors = [];
   const applied = new Map();
@@ -120,13 +146,8 @@ async function main() {
       const verified = verifyAppliedChecksums(source, history.rows);
       if (!verified.ok) throw new Error("Migration checksum verification failed:\n" + verified.errors.join("\n"));
     } else if (history.rows.length > 0) {
-      const adoptionMigration = plan.pending[0];
-      if (!adoptChecksums) {
-        throw new Error("Legacy migration history has no checksums. Review the current historical SQL files, then rerun once with --apply --adopt-checksums to establish the SHA-256 baseline during migration 0005.");
-      }
-      if (!adoptionMigration || adoptionMigration.version !== 5 || adoptionMigration.name !== "migration_checksums") {
-        throw new Error("Checksum adoption is allowed only when migration 0005_migration_checksums.sql is the next pending migration.");
-      }
+      const adoption = validateLegacyChecksumAdoption(plan, adoptChecksums);
+      if (!adoption.ok) throw new Error(adoption.error);
     } else if (adoptChecksums) {
       throw new Error("Do not use --adopt-checksums on a clean database; a clean install establishes checksums automatically.");
     }
