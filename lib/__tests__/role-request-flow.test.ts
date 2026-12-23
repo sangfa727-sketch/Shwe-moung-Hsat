@@ -2,23 +2,19 @@ import { describe, expect, it } from "vitest";
 import { canContinueRoleRequest } from "../role-request-flow";
 
 describe("canContinueRoleRequest", () => {
-  it("allows an explicit matching OAuth intent for a Customer baseline", () => {
+  it("allows an explicit matching OAuth intent for a Customer-only account", () => {
     expect(canContinueRoleRequest(["customer"], "shop_owner", "shop_owner", null)).toBe(true);
-  });
-
-  it("allows a multi-role account to apply for another role", () => {
-    expect(canContinueRoleRequest(["customer", "shop_owner"], "rider", "rider", null)).toBe(true);
-    expect(canContinueRoleRequest(["customer", "rider"], "shop_owner", "shop_owner", null)).toBe(true);
+    expect(canContinueRoleRequest("customer", "rider", "rider", null)).toBe(true);
   });
 
   it("allows an existing matching pending request without a query parameter", () => {
-    expect(canContinueRoleRequest(["customer", "shop_owner"], "rider", null, {
+    expect(canContinueRoleRequest(["customer"], "rider", null, {
       requested_role: "rider", status: "pending",
     })).toBe(true);
   });
 
   it("allows a matching rejected request to be resubmitted", () => {
-    expect(canContinueRoleRequest(["customer", "rider"], "shop_owner", null, {
+    expect(canContinueRoleRequest(["customer"], "shop_owner", null, {
       requested_role: "shop_owner", status: "rejected",
     })).toBe(true);
   });
@@ -33,7 +29,7 @@ describe("canContinueRoleRequest", () => {
     expect(canContinueRoleRequest(["customer"], "shop_owner", "shop_owner", {
       requested_role: "rider", status: "rejected",
     })).toBe(true);
-    expect(canContinueRoleRequest(["customer", "rider"], "shop_owner", "shop_owner", {
+    expect(canContinueRoleRequest(["customer"], "shop_owner", "shop_owner", {
       requested_role: "rider", status: "approved",
     })).toBe(true);
   });
@@ -46,10 +42,22 @@ describe("canContinueRoleRequest", () => {
 
   it("rejects accounts without Customer baseline", () => {
     expect(canContinueRoleRequest(["shop_owner"], "rider", "rider", null)).toBe(false);
+    expect(canContinueRoleRequest(["rider"], "shop_owner", "shop_owner", null)).toBe(false);
+  });
+
+  it("rejects multi-role accounts to match the server's Customer-only policy", () => {
+    expect(canContinueRoleRequest(["customer", "shop_owner"], "rider", "rider", null)).toBe(false);
+    expect(canContinueRoleRequest(["customer", "rider"], "shop_owner", "shop_owner", null)).toBe(false);
+    expect(canContinueRoleRequest(["customer", "shop_owner"], "rider", null, {
+      requested_role: "rider", status: "pending",
+    })).toBe(false);
+    expect(canContinueRoleRequest(["customer", "rider"], "shop_owner", null, {
+      requested_role: "shop_owner", status: "rejected",
+    })).toBe(false);
   });
 
   it("rejects applying for a role already assigned", () => {
-    expect(canContinueRoleRequest(["customer", "rider"], "rider", "rider", null)).toBe(false);
+    expect(canContinueRoleRequest(["customer"], "customer" as never, "customer", null)).toBe(false);
   });
 
   it("rejects a Customer with no matching request or explicit intent", () => {
