@@ -60,6 +60,14 @@ describe("rider mutation ownership", () => {
     expect(reassigned.riderId).toBe(riderB.id);
   });
 
+  it("does not let a rider-side callback transfer ownership to another rider", () => {
+    const assigned = baseOrder({ status: "assigned", riderId: riderA.id });
+    const result = mutateRiderOrder([assigned], riderA.id, assigned.id, assigned.shopId,
+      (current) => ({ ...current, riderId: riderB.id }));
+    expect(result).toMatchObject({ ok: false, reason: "rejected" });
+    expect(assigned.riderId).toBe(riderA.id);
+  });
+
   it("fails closed for missing or duplicate tenant-scoped order identities", () => {
     const assigned = baseOrder({ status: "assigned", riderId: riderA.id });
     expect(mutateRiderOrder([assigned], "", assigned.id, assigned.shopId, (current) => current))
