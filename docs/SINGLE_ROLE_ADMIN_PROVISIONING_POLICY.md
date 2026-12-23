@@ -73,7 +73,7 @@ Before activating the workflow:
 ## 7. Current implementation blockers
 
 The current branch still has legacy Customer-base-role and self-service role-request assumptions:
-- `GET /v1/me` calls `ensure_customer_role`, which must be reviewed before non-Customer provisioning.
+- `GET /v1/me` and the legacy role-request route call `public.ensure_customer_role($1::uuid)`, but no definition of this function exists in the tracked `db/migrations/0001_core_schema.sql` or `0002_role_registration_requests.sql`. Verify whether it exists in the live Development database after Neon re-authentication; add its reviewed definition to a versioned migration before relying on it. The helper must be redesigned so it only bootstraps Customer when no role is assigned and never re-adds Customer to an Admin-provisioned non-Customer account.
 - `POST /v1/role-requests` accepts Customer applications for Shop Owner/Rider.
 - Frontend Auth, OAuth callback routing, and Customer profile recovery UI still expose role-request paths.
 - `parsePersistedRoles` currently requires Customer to be present and permits multiple persisted roles.
