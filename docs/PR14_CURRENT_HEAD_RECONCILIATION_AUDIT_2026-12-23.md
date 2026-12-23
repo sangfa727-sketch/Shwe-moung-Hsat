@@ -1,13 +1,14 @@
 # PR #14 Current-Head Reconciliation Audit
 
-**Audit date:** 2026-12-23  
-**Audited source HEAD:** `f1c741d3b54c42f355f81ca79499d84cdef15602`  
+**Audit date:** 2026-12-24  
+**Audited application source HEAD:** `1d95e5388932f46887f0dc0fa4b70afb0d810bcb`  
+**Latest docs-only commit after that source audit:** `850ea69cc610e29c0eec308ee2d9965f57bb4cff` (exact-SHA CI pending at time of update)  
 **PR:** #14 — Open / Draft / Unmerged  
 **Scope:** Source, workflow, migration, role-policy, and PR-metadata reconciliation. No database writes, Auth changes, deployment, or merge.
 
 ## 1. Exact-head CI
 
-GitHub Actions run `51352229841` completed successfully for source commit `f1c741d3b54c42f355f81ca79499d84cdef15602`. Subsequent commits updated audit/runbook documentation and recorded live Function metadata. These documentation-only changes do not alter the audited application source, but CI for the latest documentation HEAD must still be verified before any merge consideration.
+GitHub Actions run `51417472411` completed successfully for application source commit `1d95e5388932f46887f0dc0fa4b70afb0d810bcb`. A later documentation-only commit `850ea69cc610e29c0eec308ee2d9965f57bb4cff` reconciled the API contract; its exact-SHA CI must be verified separately before any merge consideration.
 
 The `verify` job passed:
 - migration source sequence and metadata validation;
@@ -78,7 +79,7 @@ This metadata lookup did not read or expose secret values and did not change the
 
 ## 7. Required remaining gates
 
-1. Complete the full 109-file PR diff audit against current `main`, including regression and security impact review.
+1. Complete the full 118-file PR diff audit against current `main`, including regression and security impact review.
 2. Make clean Development initialization reproducible with strict migration drift checks and separately reviewed runtime provisioning; rehearse only after explicit approval for a disposable Development branch.
 3. Design and implement invitation-gated Shop Owner candidate signup, exact-account Admin approval, and atomic owner/shop provisioning.
 4. Implement Admin-only Rider provisioning and canonical rider linkage.
@@ -88,6 +89,14 @@ This metadata lookup did not read or expose secret values and did not change the
 8. Re-run CI for the exact latest commit after this documentation/PR metadata update.
 9. Keep the PR Draft/Open/Unmerged until all required gates pass and the user explicitly approves merge.
 
-## 8. Explicit non-actions
+## 8. PR branch comparison and metadata
+
+- Current PR #14 remains Draft / Open / Unmerged.
+- Current PR head before the documentation-only update was `1d95e5388932f46887f0dc0fa4b70afb0d810bcb`; the docs-only update above advances the head to `850ea69cc610e29c0eec308ee2d9965f57bb4cff`.
+- GitHub reports 118 changed files, 647 commits ahead of `main`, and 4 commits behind; comparison status is `diverged`. The compare API does not return a commit list for this large comparison. `mergeable=true` is not proof that a blind rebase or merge is safe.
+- Reconcile by inspecting the merge base, the four main-only commits, and path-level overlap. Do not rebase or merge until the full source audit is complete.
+- This report previously described 109 changed files and an older source SHA/CI run; those references are superseded by this section and the current exact-SHA CI checks.
+
+## 9. Explicit non-actions
 
 This audit does not authorize or perform Development/Production DDL, migration application, grants/revokes, RLS changes, Auth configuration, role provisioning, data backfill, Neon Function deployment, Pages deployment, Production operations, or PR merge. App install packages must wait until all four apps, workflows, and security controls are production-ready.
