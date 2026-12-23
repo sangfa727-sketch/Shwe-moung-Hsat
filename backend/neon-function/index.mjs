@@ -4,7 +4,6 @@ import pg from "pg";
 import { inTransaction, readJsonLimited } from "./http-utils.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
-import { getRoleRequestEligibility } from "./role-request-utils.mjs";
 import { createRateLimiter, RATE_LIMIT_POLICIES } from "./rate-limit.mjs";
 
 const { Pool } = pg;
@@ -153,90 +152,18 @@ export default {
             "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
             [user.id],
           );
-          const roleRequestResult = await client.query(
-            `SELECT requested_role, status, requested_at
-             FROM public.role_requests WHERE user_id = $1::uuid
-             ORDER BY requested_at DESC LIMIT 1`,
-            [user.id],
-          );
           return {
             profile: profileResult.rows[0],
             roles: rolesResult.rows.map((row) => row.role),
-            roleRequest: roleRequestResult.rows[0] ?? null,
           };
         });
         return json(request, {
           user: profileData.profile,
           roles: profileData.roles,
-          roleRequest: profileData.roleRequest,
           requestId: id,
         });
       } catch {
         return json(request, { error: "Internal server error", requestId: id }, 500, id);
-      }
-    }
-    if (url.pathname === "/v1/role-requests" && request.method === "POST") {
-      const user = await authenticate(request);
-      if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
-      const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.roleRequest, id);
-      if (limited) return limited;
-      const parsed = await readJsonLimited(request, 16000);
-      if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
-      const body = parsed.value;
-      const role = body?.role;
-      const name = typeof body?.name === "string" ? body.name.trim() : "";
-      const phone = typeof body?.phone === "string" ? normalizePhone(body.phone) : "";
-      const shopName = typeof body?.shopName === "string" ? body.shopName.trim() : "";
-      const vehicleNote = typeof body?.vehicleNote === "string" ? body.vehicleNote.trim() : "";
-      if (!["shop_owner", "rider"].includes(role)) {
-        return json(request, { error: "Unsupported role request", requestId: id }, 400, id);
-      }
-      if (!name || name.length > 120 || !isValidMyanmarPhone(phone)
-        || (role === "shop_owner" && (!shopName || shopName.length > 160))
-        || (role === "rider" && vehicleNote.length > 160)) {
-        return json(request, { error: "Invalid registration details", requestId: id }, 400, id);
-      }
-      try {
-        const result = await inTransaction(pool, async (client) => {
-          // Serialize submissions for this user so concurrent requests cannot
-          // bypass the one-pending-request invariant or overwrite intent.
-          await client.query(
-            "SELECT pg_advisory_xact_lock(hashtext($1), hashtext('role-request'))",
-            [user.id],
-          );
-          const eligibility = await getRoleRequestEligibility(client, user.id, role);
-          if (!eligibility.allowed) return { denied: eligibility.reason };
-          await client.query(
-            `INSERT INTO public.profiles(user_id, display_name, phone)
-             VALUES ($1::uuid, $2, $3)
-             ON CONFLICT (user_id) DO UPDATE SET
-               display_name = EXCLUDED.display_name,
-               phone = EXCLUDED.phone,
-               updated_at = now()`,
-            [user.id, name, phone],
-          );
-          await client.query("SELECT public.ensure_customer_role($1::uuid)", [user.id]);
-          return client.query(
-            `INSERT INTO public.role_requests
-               (user_id, requested_role, applicant_name, phone, shop_name, vehicle_note)
-             VALUES ($1::uuid, $2, $3, $4, $5, $6)
-             RETURNING id, requested_role, status, requested_at`,
-            [user.id, role, name, phone, role === "shop_owner" ? shopName : null, role === "rider" ? vehicleNote : null],
-          );
-        });
-        if (result.denied) {
-          const status = result.denied === "customer_role_required" ? 403 : 409;
-          const messages = {
-            customer_role_required: "A Customer base role is required to request an elevated role",
-            role_already_assigned: "This role is already assigned to the account",
-            request_already_pending: "A request for this role is already pending",
-            different_request_pending: "Another role request is already pending",
-          };
-          return json(request, { error: messages[result.denied] ?? "Role request is not eligible", code: result.denied, requestId: id }, status, id);
-        }
-        return json(request, { roleRequest: result.rows[0], message: "Registration request submitted", requestId: id }, 201, id);
-      } catch {
-        return json(request, { error: "Unable to submit registration request", requestId: id }, 500, id);
       }
     }
     return json(request, { error: "Not found", requestId: id }, 404, id);

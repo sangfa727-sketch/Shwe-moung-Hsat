@@ -4,8 +4,8 @@ import { googleOAuthCallbackUrl } from "../oauth-routes";
 describe("Google OAuth callback routes", () => {
   it.each([
     ["customer", "https://example.com/customer/"],
-    ["shop_owner", "https://example.com/shop/?roleRequest=shop_owner"],
-    ["rider", "https://example.com/rider/?roleRequest=rider"],
+    ["shop_owner", "https://example.com/shop/"],
+    ["rider", "https://example.com/rider/"],
   ] as const)("maps %s to its actual static app route", (context, expected) => {
     expect(googleOAuthCallbackUrl("https://example.com", "", context)).toBe(expected);
   });
@@ -15,7 +15,7 @@ describe("Google OAuth callback routes", () => {
       "https://sangfa727-sketch.github.io",
       "/Shwe-moung-Hsat",
       "shop_owner",
-    )).toBe("https://sangfa727-sketch.github.io/Shwe-moung-Hsat/shop/?roleRequest=shop_owner");
+    )).toBe("https://sangfa727-sketch.github.io/Shwe-moung-Hsat/shop/");
   });
 
   it("normalizes trailing and leading slashes without duplicating separators", () => {
@@ -24,7 +24,7 @@ describe("Google OAuth callback routes", () => {
   });
   it("treats a slash-only base path as the root", () => {
     expect(googleOAuthCallbackUrl("https://example.com", "/", "shop_owner"))
-      .toBe("https://example.com/shop/?roleRequest=shop_owner");
+      .toBe("https://example.com/shop/");
   });
 
 });

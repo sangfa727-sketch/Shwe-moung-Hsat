@@ -17,7 +17,7 @@ describe("createRateLimiter", () => {
     const fetchImpl = vi.fn();
     const limiter = createRateLimiter({ url: "", token: "", fetchImpl });
 
-    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toEqual({ status: "unavailable" });
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite))).resolves.toEqual({ status: "unavailable" });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -31,7 +31,7 @@ describe("createRateLimiter", () => {
     const fetchImpl = vi.fn();
     const limiter = createRateLimiter({ url, token: "secret-token", fetchImpl });
 
-    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest)))
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite)))
       .resolves.toEqual({ status: "unavailable" });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -45,25 +45,25 @@ describe("createRateLimiter", () => {
       allowLocalFallback: true,
     });
 
-    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite))).resolves.toMatchObject({
       status: "ok",
       mode: "local",
       allowed: true,
-      limit: 3,
-      remaining: 2,
+      limit: 10,
+      remaining: 9,
     });
-    await limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest));
-    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
+    await limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite));
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite))).resolves.toMatchObject({
       status: "ok",
       mode: "local",
       allowed: true,
-      remaining: 0,
+      remaining: 7,
     });
-    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
-      status: "ok",
-      mode: "local",
-      allowed: false,
-      remaining: 0,
+    for (let i = 0; i < 7; i += 1) {
+      await limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite));
+    }
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite))).resolves.toMatchObject({
+      status: "ok", mode: "local", allowed: false, remaining: 0,
     });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -71,18 +71,18 @@ describe("createRateLimiter", () => {
   it("isolates opted-in local counters by authenticated user and endpoint scope", async () => {
     const limiter = createRateLimiter({ url: "", token: "", allowLocalFallback: true });
 
-    await limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest));
-    await expect(limiter(request(userB, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
+    await limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite));
+    await expect(limiter(request(userB, RATE_LIMIT_POLICIES.profileWrite))).resolves.toMatchObject({
       status: "ok",
       mode: "local",
       allowed: true,
-      remaining: 2,
+      remaining: 9,
     });
     await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite))).resolves.toMatchObject({
       status: "ok",
       mode: "local",
       allowed: true,
-      remaining: 9,
+      remaining: 8,
     });
   });
 
@@ -119,14 +119,14 @@ describe("createRateLimiter", () => {
     const limiter = createRateLimiter({
       url: "https://redis.example",
       token: "test-token",
-      fetchImpl: vi.fn().mockResolvedValue(response([4, 1_200])),
+      fetchImpl: vi.fn().mockResolvedValue(response([11, 1_200])),
     });
 
-    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.roleRequest))).resolves.toMatchObject({
+    await expect(limiter(request(userA, RATE_LIMIT_POLICIES.profileWrite))).resolves.toMatchObject({
       status: "ok",
       mode: "shared",
       allowed: false,
-      limit: 3,
+      limit: 10,
       remaining: 0,
       retryAfterSeconds: 2,
     });
@@ -191,7 +191,6 @@ describe("createRateLimiter", () => {
     expect(RATE_LIMIT_POLICIES).toEqual({
       profileRead: { scope: "profile-read", limit: 60, windowMs: 60_000 },
       profileWrite: { scope: "profile-write", limit: 10, windowMs: 60_000 },
-      roleRequest: { scope: "role-request", limit: 3, windowMs: 3_600_000 },
     });
   });
 });

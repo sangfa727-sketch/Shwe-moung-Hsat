@@ -13,7 +13,7 @@ At source revision `b5ca6b42d9efec615e82d7d2584371ec44b5effa`:
 - Shop Staff is not a public/global role. If enabled later, it must be a controlled shop-scoped membership with least-privilege permissions.
 - `shops.owner_user_id` remains the current owner reference; a future membership migration must preserve and reconcile it.
 - `riders.user_id` is nullable and unique; Rider role activation must be tied transactionally to one canonical active Rider record.
-- The Function exposes only `GET /health`, `GET/PATCH /v1/me`, and `POST /v1/role-requests`. It does not expose operational Shop, Customer order, Rider delivery, Admin, or settlement APIs.
+- The Function exposes only `GET /health` and `GET/PATCH /v1/me`; the legacy public role-request endpoint has been removed. It does not expose operational Shop, Customer order, Rider delivery, Admin, or settlement APIs.
 - The current runtime role has intentionally narrow access. Operational tables must remain inaccessible until matching RLS, grants, API authorization, and negative tests are reviewed together.
 - COD and settlement design is not approved financial policy. The existing polymorphic `settlement_marks` table must not become the basis of new financial writes.
 
@@ -32,7 +32,7 @@ At source revision `b5ca6b42d9efec615e82d7d2584371ec44b5effa`:
 ### Gate 1 — Authorization and tenant model
 
 1. Enforce exactly one active global application role per account; reject missing, duplicate, or multi-role states by default.
-2. Restrict public self-registration to Customer only. Do not expose Shop Owner/Rider applications, role switching, or role selection through app routes, OAuth parameters, or request bodies.
+2. Restrict public self-registration to Customer only. Do not expose public Shop Owner/Rider role applications, role switching, or role selection through app routes, OAuth parameters, or request bodies.
 3. Provision a Shop Owner only after external selection, candidate signup with their own email, Admin verification of the exact Auth user UUID, and an atomic role replacement plus owner/shop binding consistent with `shops.owner_user_id`.
 4. Provision Riders through a controlled, audited Admin-only process and bind each active Rider role to one canonical Rider row linked to the verified user.
 5. Keep Admin and Super Admin internal-only with separately protected, audited provisioning and capability grants; never allow self-elevation or shop-owner delegation.

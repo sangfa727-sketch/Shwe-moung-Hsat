@@ -13,16 +13,16 @@
 
 ## Implemented endpoints
 - `GET /health`: public liveness/readiness check; executes `SELECT 1` against the branch DB and returns no DB metadata or credentials.
-- `GET /v1/me`: requires a Bearer token; verifies the Managed Neon Auth JWT signature using `NEON_AUTH_JWKS_URL`, enforces the Auth URL **origin** as both issuer and audience, restricts the algorithm to `EdDSA`, and validates the UUID subject. It bootstraps the caller as `customer` if no role exists and returns the caller's profile, assigned roles, and latest role request.
+- `GET /v1/me`: requires a Bearer token; verifies the Managed Neon Auth JWT signature using `NEON_AUTH_JWKS_URL`, enforces the Auth URL **origin** as both issuer and audience, restricts the algorithm to `EdDSA`, and validates the UUID subject. It upserts the caller profile, calls the existing `public.ensure_customer_role($1::uuid)` helper, then reads and returns the caller's profile and assigned roles. The helper's live definition is not present in tracked migrations and must be verified before Shop/Rider provisioning; the frontend rejects any account with zero, multiple, or app-mismatched roles.
 - `PATCH /v1/me`: requires a Bearer token; validates and updates the authenticated caller's display name and phone. The user ID is always derived from the verified token.
-- `POST /v1/role-requests`: requires a Bearer token; accepts only `shop_owner` or `rider`, validates registration fields, and creates/updates one pending request per user. The profile, least-privilege customer role and pending request are written in one database transaction; failures roll back. It never grants the requested role.
+- Public `POST /v1/role-requests` has been removed. Shop Owner/Rider self-service applications and public role switching are prohibited.
 - Public registration cannot request or receive `admin`; elevated roles must be assigned through a separate trusted admin workflow.
-- Other routes return JSON 404.
+- Other routes, including the retired `POST /v1/role-requests`, return JSON 404.
 - CORS allows only the configured GitHub Pages origin and local development origins. Unknown browser origins are rejected.
-- Request JSON is streamed with byte limits (4 KB for profile updates; 16 KB for role requests), rejecting oversized bodies before buffering them in full.
+- Request JSON is streamed with a 4 KB byte limit for profile updates, rejecting oversized bodies before buffering them in full.
 - Responses use `Cache-Control: no-store`, request IDs, generic error bodies, and no token/PII logging.
 - PostgreSQL uses the injected pooled `DATABASE_URL`, with a small per-isolate pool.
-- Development Function connects as `smh_api_runtime`, a non-admin login role with no `CREATEROLE`, `CREATEDB`, `REPLICATION`, or `BYPASSRLS` privileges. Its table grants are restricted to `profiles`, `user_roles`, and `role_requests`; it cannot access operational shop/order tables. `user_roles` is SELECT-only for the runtime; the narrowly scoped `ensure_customer_role(uuid)` SECURITY DEFINER function is the only path for customer-role bootstrap.
+- Development Function connects as `smh_api_runtime`, a non-admin login role with no `CREATEROLE`, `CREATEDB`, `REPLICATION`, or `BYPASSRLS` privileges. Its current table grants include `profiles`, `user_roles`, and the legacy `role_requests` table; the removed route does not use the latter, but its grants have not been revoked. It cannot access operational shop/order tables. `user_roles` is SELECT-only for the runtime; the narrowly scoped `ensure_customer_role(uuid)` SECURITY DEFINER function is the only path for customer-role bootstrap.
 
 ## Security boundary
 - The Function URL is public. Authentication is verified inside the Function; CORS is not treated as authentication.
@@ -36,11 +36,11 @@
 - The currently deployed Development Function is deployment **#43**. The PR's latest JWT issuer/audience/algorithm hardening is present in the CI artifact but has **not** been deployed; do not treat the live Function as containing that fix until a new deployment is verified.
 - The PR CI workflow builds and uploads a Node 24 Function bundle, then runs typecheck, unit tests and the GitHub Pages build. This CI is separate from the current `push: main` deployment workflow.
 - CI's live post-deployment smoke tests are not part of the PR CI workflow; the separate deployment workflow runs health, unauthenticated/malformed JWT, and disallowed-CORS checks after deployment.
-- A real user-token success path and profile/role-request database integration still require a test account and end-to-end verification.
+- A real user-token success path and profile database integration still require a test account and end-to-end verification.
 - Deterministic JWT unit tests cover matching issuer/audience, missing Bearer token, wrong/missing audience, untrusted signature, wrong issuer, expired token, non-UUID subject, and unsupported signing algorithm. The latest verified exact-head CI run is #177 (`50752219852`) on commit `6d43a1687b843556b8d40542d72b9e28d9ae6329`; any subsequent commit requires a fresh exact-head CI result.
 - Runtime role provisioning and `ensure_customer_role(uuid)` are documented as manual Development preflight steps, not reproduced by the committed migrations. A clean database initialized from migrations alone is therefore not yet API-runnable.
 - Development application tables do not yet have RLS policies; no business data endpoints are exposed. Add tenant-aware RLS and API role/resource authorization guards before enabling business endpoints.
 - Add transactional checkout and order-state transition services only after authorization tests.
 - Configure production SMTP before production account verification; shared development mail is not a production mail plan.
-- API profile reads/writes and role requests currently use endpoint-specific limits (60/minute, 10/minute, 3/hour). When shared rate-limit credentials are absent, a bounded isolate-local in-memory limiter is used so Development API flows remain available without an additional paid service. This is best-effort only: counters are not shared across Function instances and reset when an instance restarts. It is not a production abuse-control boundary; configure a shared limiter or edge-level rate limiting before public launch.
+- API profile reads/writes currently use endpoint-specific limits (60/minute, 10/minute). When shared rate-limit credentials are absent, a bounded isolate-local in-memory limiter is used so Development API flows remain available without an additional paid service. This is best-effort only: counters are not shared across Function instances and reset when an instance restarts. It is not a production abuse-control boundary; configure a shared limiter or edge-level rate limiting before public launch.
 - The Development deployment workflow does not require or inject Upstash credentials. The shared Redis adapter remains optional for a later rollout; a Redis/network error when explicitly configured still fails closed with 503.

@@ -32,7 +32,7 @@
 | `GET /health` | Database connectivity check |
 | `GET /v1/me` | Authenticated user's own profile and assigned roles |
 | `PATCH /v1/me` | Own display name and phone update |
-| `POST /v1/role-requests` | Legacy self-service endpoint still present; prohibited by the approved single-role policy and must be removed before release |
+| `POST /v1/role-requests` | Removed; retired route returns 404. Legacy DB migration/table is retained pending a separately reviewed forward migration. |
 
 အခြား business endpoints များ မရှိသေးပါ။ ထို့ကြောင့် အောက်ပါလုပ်ငန်းများကို Neon-backed multi-device production workflow အဖြစ် မသုံးနိုင်သေးပါ။
 
@@ -55,7 +55,7 @@ Logical roles: `customer`, `shop_owner`, `shop_staff`, `rider`, `admin`, `super_
 - Shop Staff: hired outside the app; no public signup or role application. Any future access must use a controlled, shop-scoped least-privilege process.
 - Admin and Super Admin: controlled internal provisioning only.
 - Every account must have exactly one active application role. Customer + Shop Owner, Customer + Rider, and all other multi-role combinations are prohibited.
-- Current persisted schema and frontend/backend still contain legacy multi-role and role-request assumptions; see `docs/SINGLE_ROLE_ADMIN_PROVISIONING_POLICY.md`. The policy is not yet enforced end-to-end.
+- Frontend and API no longer expose public role requests. The legacy role-request table/migration and current database multi-role constraint remain unchanged pending an approved forward migration; exact-one-role enforcement is not yet complete at database level.
 
 ## Security and readiness constraints
 

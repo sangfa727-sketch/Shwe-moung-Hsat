@@ -72,11 +72,11 @@ Before activating the workflow:
 
 ## 7. Current implementation blockers
 
-The current branch still has legacy Customer-base-role and self-service role-request assumptions:
-- `GET /v1/me` and the legacy role-request route call `public.ensure_customer_role($1::uuid)`, but no definition of this function exists in the tracked `db/migrations/0001_core_schema.sql` or `0002_role_registration_requests.sql`. Verify whether it exists in the live Development database after Neon re-authentication; add its reviewed definition to a versioned migration before relying on it. The helper must be redesigned so it only bootstraps Customer when no role is assigned and never re-adds Customer to an Admin-provisioned non-Customer account.
-- `POST /v1/role-requests` accepts Customer applications for Shop Owner/Rider.
-- Frontend Auth, OAuth callback routing, and Customer profile recovery UI still expose role-request paths.
-- `parsePersistedRoles` currently requires Customer to be present and permits multiple persisted roles.
+The current source branch has removed public role-request flows, but the database migration history and live helper still require separate remediation:
+- `GET /v1/me` still calls `public.ensure_customer_role($1::uuid)`, but no definition exists in tracked migrations. Verify its live Development definition after Neon re-authentication. It must never add Customer to an Admin-provisioned Shop Owner/Rider/Admin account. No DB change was made.
+- Public `POST /v1/role-requests` and its frontend UI/client helper have been removed. The old `0002_role_registration_requests.sql` migration/table is retained as historical DB state; no DROP/DDL has been applied.
+- OAuth callback no longer carries role-request intent. Customer signup is exposed only in Customer App; Shop/Rider app shells are sign-in-only.
+- Frontend app-shell session handling now fails closed unless exactly one persisted role matches the selected app. Database constraints still permit multiple role rows.
 - Existing migrations permit multiple role rows and do not implement Admin approval/provisioning or the required account-to-shop ownership transition.
 
 These are blockers, not proof that the new policy is implemented. Do not claim production enforcement until the code, clean-install migrations, Development migration, and adversarial tests all match this contract.

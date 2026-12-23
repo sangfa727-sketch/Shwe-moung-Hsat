@@ -20,7 +20,6 @@ export interface NeonAppProfile {
   shopId: string | null;
   riderId: string | null;
   roles: AppRole[];
-  roleRequest: { requested_role: "shop_owner" | "rider"; status: "pending" | "approved" | "rejected" } | null;
 }
 
 async function apiToken(): Promise<string> {
@@ -50,7 +49,6 @@ export async function loadNeonProfile(): Promise<NeonAppProfile> {
     shopId: null,
     riderId: null,
     roles,
-    roleRequest: body.roleRequest ?? null,
   };
 }
 
@@ -64,24 +62,6 @@ export async function saveNeonProfile(input: { name: string; phone: string }): P
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Profile မသိမ်းနိုင်ပါ");
-}
-
-export async function submitRoleRequest(input: {
-  role: "shop_owner" | "rider";
-  name: string;
-  phone: string;
-  shopName?: string;
-  vehicleNote?: string;
-}): Promise<void> {
-  const token = await apiToken();
-  const response = await fetch(`${NEON_API_URL}/v1/role-requests`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-    cache: "no-store",
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "Role request မတင်နိုင်ပါ");
 }
 
 /** Request a managed Neon Auth password-reset OTP. The Managed SDK owns delivery and token handling. */

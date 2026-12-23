@@ -24,13 +24,12 @@ import { customerVisibleShops, isShopApproved } from "@/lib/shop-registration";
 import { Checkout, CustomerOrders } from "./Orders";
 import { Admin } from "./Admin";
 import { Owner } from "./Owner";
-import { AuthScreen, RoleRequestScreen } from "./Auth";
-import { canContinueRoleRequest } from "@/lib/role-request-flow";
+import { AuthScreen } from "./Auth";
 import { isNeonOperationalWorkflowReadOnly } from "@/lib/neon-operational-capabilities";
 import { assertNeonProfileSessionIdentity } from "@/lib/neon-session-identity";
 import { hasAppContextRole } from "@/lib/app-shells";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
-import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, submitRoleRequest, type NeonAppProfile } from "@/lib/neon-auth";
+import { isNeonAuthConfigured, loadNeonProfile, neonAuth, saveNeonProfile, type NeonAppProfile } from "@/lib/neon-auth";
 import {
   fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
@@ -64,12 +63,6 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   neonProfileRef.current = neonProfile;
   const [neonSessionActive, setNeonSessionActive] = useState(false);
   const [profileRetryKey, setProfileRetryKey] = useState(0);
-  // OAuth callback carries a public role-request intent; this never grants a role.
-  const [roleRequestIntent] = useState<AppContext | null>(() => {
-    if (typeof window === "undefined") return null;
-    const requestedRole = new URLSearchParams(window.location.search).get("roleRequest");
-    return requestedRole === "shop_owner" || requestedRole === "rider" ? requestedRole : null;
-  });
   const [authChecked, setAuthChecked] = useState<boolean>(!connected && !authEnabled);
   const [guest, setGuest] = useState(false);
   const [remoteError, setRemoteError] = useState("");
@@ -92,11 +85,9 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
       setAuthChecked(true);
       return;
     }
-    const hasCurrentAppRole = Boolean(remote && hasAppContextRole(remote.roles, appContext));
-    const canSubmitRoleRequest = Boolean(remote && canContinueRoleRequest(
-      remote.roles, appContext, roleRequestIntent, remote.roleRequest,
-    ));
-    if (remote && !hasCurrentAppRole && !canSubmitRoleRequest) {
+    const hasExactlyOneRole = Boolean(remote && remote.roles.length === 1);
+    const hasCurrentAppRole = Boolean(remote && hasExactlyOneRole && hasAppContextRole(remote.roles, appContext));
+    if (remote && !hasCurrentAppRole) {
       // A route is not an authorization boundary: reject mismatched role sessions.
       // The auth callback and session observer can report the same session concurrently.
       setNeonSessionActive(false);
@@ -128,7 +119,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     setAuthChecked(true);
     if (!remote) setGuest(false);
     if (errorMessage) showToast(errorMessage);
-  }, [appContext, roleRequestIntent]);
+  }, [appContext]);
 
   // Connected mode: state အပြောင်းအလဲတိုင်းကို Supabase ဆီ diff sync ပို့တယ်။
   // Demo mode မှာတော့ အရင်အတိုင်း စက်ထဲမှာပဲ သိမ်းတယ်။
@@ -365,30 +356,6 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
     return <><NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} /><SplashScreen /></>;
   }
 
-  // A multi-role Customer identity may apply for an additional Shop/Rider role,
-  // but remains in its existing shell until Admin approval and provisioning.
-  if (authEnabled && neonProfile && !hasAppContextRole(neonProfile.roles, appContext)
-    && (appContext === "shop_owner" || appContext === "rider")
-    && canContinueRoleRequest(neonProfile.roles, appContext, roleRequestIntent, neonProfile.roleRequest)) {
-    return (
-      <>
-        <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />
-        <RoleRequestScreen
-          appContext={appContext}
-          profile={neonProfile}
-          showToast={showToast}
-          onDone={handleNeonProfile}
-          onSignOut={() => {
-            void neonAuth.signOut().then((result) => {
-              if (result.error) showToast("အကောင့်ထွက်မရပါ — ပြန်ကြိုးစားပါ");
-              else handleNeonProfile(null);
-            }).catch(() => showToast("အကောင့်ထွက်မရပါ — ပြန်ကြိုးစားပါ"));
-          }}
-        />
-      </>
-    );
-  }
-
   const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0] ?? {
     id: "",
     name: "ရပ်ကွက် မသတ်မှတ်ရသေး",
@@ -602,30 +569,11 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
         )}
         {view === "profile" && (
           <>
-            {authEnabled && neonProfile?.roleRequest && (
-              <section data-testid="role-request-status" aria-live="polite" className="card-premium mb-3 space-y-2 rounded-[18px] p-4 ring-1 ring-primary/30">
-                <h2 className="font-extrabold">Role လျှောက်လွှာအခြေအနေ</h2>
-                <p className="text-sm text-ink/70">လျှောက်ထားသည့်အမျိုးအစား — <b>{neonProfile.roleRequest.requested_role === "shop_owner" ? "Shop Owner" : "Rider"}</b></p>
-                <p className="text-sm font-bold" data-testid="role-request-status-value">
-                  {neonProfile.roleRequest.status === "pending" ? "စိစစ်အတည်ပြုရန် စောင့်ဆိုင်းနေသည်" : neonProfile.roleRequest.status === "approved" ? "လျှောက်လွှာ အတည်ပြုပြီးပါပြီ" : "လျှောက်လွှာကို ပယ်ချထားပါသည်"}
-                </p>
-                {neonProfile.roleRequest.status === "approved" && <p className="text-xs leading-relaxed text-ink/60">အတည်ပြုထားခြင်းသည် လုပ်ငန်းဆိုင်ရာ access အလိုအလျောက်ရရှိခြင်း မဟုတ်ပါ။ သက်ဆိုင်ရာ provisioning နှင့် permission စစ်ဆေးမှု ပြီးမှသာ အသုံးပြုနိုင်ပါမည်။</p>}
-              </section>
-            )}
             <CustomerProfileView state={state} setState={setState} showToast={showToast} connected={connected} authEnabled={authEnabled}
               serverProfile={neonProfile}
               onSaveProfile={authEnabled ? async (input) => {
                 await saveNeonProfile(input);
                 setNeonProfile((current) => current ? { ...current, name: input.name, phone: input.phone } : current);
-              } : undefined}
-              onSubmitRoleRequest={authEnabled ? async (input) => {
-                await submitRoleRequest(input);
-                setNeonProfile((current) => current ? {
-                  ...current,
-                  name: input.name,
-                  phone: input.phone,
-                  roleRequest: { requested_role: input.role, status: "pending" },
-                } : current);
               } : undefined}
               onSignOut={authEnabled ? async () => {
                 try {
