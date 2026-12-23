@@ -4,7 +4,11 @@ export async function getRoleRequestEligibility(client, userId, requestedRole) {
     [userId],
   );
   const roles = rolesResult.rows.map((row) => row.role);
-  if (!roles.includes("customer")) return { allowed: false, reason: "customer_role_required" };
+  // Role requests are restricted to Customer-only accounts. Existing elevated or
+  // multi-role accounts must use the controlled Admin provisioning/review path.
+  if (roles.length !== 1 || roles[0] !== "customer") {
+    return { allowed: false, reason: "customer_role_required" };
+  }
   if (roles.includes(requestedRole)) return { allowed: false, reason: "role_already_assigned" };
 
   const pendingResult = await client.query(
