@@ -233,3 +233,35 @@ The verifier now explicitly requires `payload.exp` to be a positive safe integer
 Remaining token-contract evidence gaps are unchanged: no real Managed Better Auth test JWT has been inspected, and the exact presence/types of `jti`, `nbf`, `iat`, and any token-type discriminator remain unverified. Do not add speculative claim requirements. The API continues to pin issuer and audience to the configured Auth origin and EdDSA only.
 
 No live Auth, Function, database, extension, grant, RLS, deployment, or Production changes were made.
+
+
+## 5.4 Backend-verified JWT claims via transaction-local context — implementation spike (2026-12-23)
+
+**Decision status:** Source-only spike; not yet approved as the final database trust boundary. No extension, Data API, DDL, RLS, grant, secret, or database configuration was changed.
+
+Current Neon documentation describes a backend self-verification pattern: verify the provider JWT in the API, then set the verified claims with `set_config('request.jwt.claims', ..., true)` inside the same transaction as protected SQL. The Neon serverless-driver documentation demonstrates this transaction-local approach and requires a role without `BYPASSRLS`. The `pg_session_jwt` documentation states that its no-JWK compatibility mode reads `request.jwt.claims`, but explicitly warns that this is a regular PostgreSQL parameter any database user can modify.
+
+Sources:
+- https://neon.com/docs/serverless/serverless-driver-configuration
+- https://neon.com/docs/extensions/pg_session_jwt
+- https://neon.com/docs/connect/connection-pooling
+
+This repository now contains a source-only helper, `backend/neon-function/authenticated-context.mjs`, which:
+1. Accepts only the minimal claims returned by the existing EdDSA/JWKS JWT verifier.
+2. Revalidates UUID subject, issuer, audience shape, and unexpired NumericDate before checking out a DB connection.
+3. Forwards only `sub`, `iss`, `aud`, and `exp`; it excludes email/name and all authorization/role claims.
+4. Sets `request.jwt.claims` transaction-locally on the exact checked-out client and runs protected statements on that client.
+5. Uses the existing transaction wrapper to rollback and release on failure.
+
+The profile GET/PATCH routes use this helper. Unit tests cover valid propagation, minimal claims, malformed/expired claims, transaction-local scope, rollback, and client release. This is a preparatory carrier only: the disposable rehearsal branch currently has `pg_session_jwt` available but not installed, so `auth.uid()` / `auth.user_id()` are not currently available there.
+
+**Security limitation — do not overstate this pattern:** the database does not independently verify the JWT signature in this mode. A role capable of arbitrary SQL can set or replace `request.jwt.claims`. Therefore:
+- This may provide RLS defense-in-depth against missing tenant predicates and ordinary application query mistakes only when the Function remains the sole DB caller, all SQL remains parameterized, and there is no user-controlled SQL execution.
+- It does not defend against SQL injection that achieves arbitrary SQL execution, a compromised Function, or leaked DB credentials.
+- Do not use claims from request bodies, URL parameters, localStorage, or unverified JWT decoding.
+- Do not use this GUC as the sole authorization boundary. Route-level authorization, least-privilege grants, parameterized SQL, and adversarial SQL-injection tests remain mandatory.
+- Do not enable operational RLS policies based on this context until the project explicitly accepts this threat model and the required extension availability, function ACLs, pool behavior, and cross-tenant tests are verified on a disposable branch.
+
+The previous HMAC verifier proposal remains rejected for now because PostgreSQL bytea equality does not document a constant-time comparison guarantee. The `pg_session_jwt` JWK mode remains a separate candidate, but it requires a direct connection startup JWK and an integer monotonically increasing `jti` per backend session; actual Managed Better Auth token compatibility and connection lifecycle have not yet been demonstrated. Do not silently switch the Function to an unpooled connection or enable Neon Data API to work around these constraints.
+
+**Next validation gates:** run exact-branch CI; test with the restricted runtime role on the disposable branch; verify extension availability and documented setup without changing any DB configuration; then decide whether this RLS context threat model is acceptable before writing RLS migrations. Production remains unchanged.
