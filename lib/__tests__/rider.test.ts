@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Order, Rider } from "../types";
 import { transitionOrder } from "../order-logic";
 import {
-  adminCancelFailed, amountToCollect, assignRider, canAssignRider, deliverOrder,
+  adminCancelFailed, amountToCollect, assignRider, canAssignRider, deliverOrder, mutateRiderOrder,
   deliveredTiming, failDelivery, findRiderOrder, pickupOrder, riderActiveDeliveries,
   riderDaySummary, riderStats, riderDailySummaryText, settlementCsv, settlementForDay, settlementText, unassignRider,
 } from "../rider-logic";
@@ -39,6 +39,34 @@ describe("rider order detail isolation", () => {
     const first = baseOrder({ riderId: riderA.id });
     const second = baseOrder({ shopId: "other-shop", riderId: riderA.id });
     expect(findRiderOrder([first, second], riderA.id, first.id)).toBeUndefined();
+  });
+});
+
+describe("rider mutation ownership", () => {
+  it("allows a rider to mutate an order still assigned to that rider", () => {
+    const assigned = baseOrder({ status: "assigned", riderId: riderA.id });
+    const result = mutateRiderOrder([assigned], riderA.id, assigned.id, assigned.shopId,
+      (current) => ({ ...current, status: "picked_up" }));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.orders[0].status).toBe("picked_up");
+  });
+
+  it("rejects a stale rider action after the order is reassigned", () => {
+    const reassigned = baseOrder({ status: "assigned", riderId: riderB.id });
+    const result = mutateRiderOrder([reassigned], riderA.id, reassigned.id, reassigned.shopId,
+      (current) => ({ ...current, status: "picked_up" }));
+    expect(result).toMatchObject({ ok: false, reason: "rejected" });
+    expect(reassigned.status).toBe("assigned");
+    expect(reassigned.riderId).toBe(riderB.id);
+  });
+
+  it("fails closed for missing or duplicate tenant-scoped order identities", () => {
+    const assigned = baseOrder({ status: "assigned", riderId: riderA.id });
+    expect(mutateRiderOrder([assigned], "", assigned.id, assigned.shopId, (current) => current))
+      .toMatchObject({ ok: false, reason: "rejected" });
+    expect(mutateRiderOrder([assigned, { ...assigned }], riderA.id, assigned.id, assigned.shopId,
+      (current) => ({ ...current, status: "picked_up" })))
+      .toMatchObject({ ok: false, reason: "ambiguous" });
   });
 });
 
