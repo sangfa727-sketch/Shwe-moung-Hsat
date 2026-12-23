@@ -61,7 +61,7 @@ export function validateMigrationFiles(entries) {
       }
     }
 
-    if (/^\\s*(BEGIN|COMMIT|ROLLBACK)\\b/im.test(migration.sql)) {
+    if (/(?:^|;)\\s*(BEGIN|COMMIT|ROLLBACK)\\s*;/im.test(migration.sql)) {
       errors.push(
         `${migration.filename}: transaction control is not allowed; the migration runner must own the transaction boundary`,
       );
