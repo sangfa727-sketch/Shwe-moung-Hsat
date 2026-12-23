@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # Pin every run to the exact commit that triggered this workflow.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Validate migration source sequence and metadata
+        run: npm run migrations:check
+      - name: Dependency security audit (fail on vulnerabilities)
+        run: npm audit --audit-level=low
+      - name: Install locked Neon Function dependencies
+        run: npm ci --prefix backend/neon-function
+      - name: Neon Function dependency security audit (fail on vulnerabilities)
+        run: npm audit --prefix backend/neon-function --audit-level=low
+      - name: Bundle Neon Function for Node 24
+        run: |
+          mkdir -p backend/neon-function/dist
+          npx --prefix backend/neon-function esbuild backend/neon-function/index.mjs --bundle --platform=node --target=node24 --format=esm --banner:js="import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);" --outfile=backend/neon-function/dist/index.mjs
+          cd backend/neon-function/dist
+          zip -j ../function.zip index.mjs
+      - name: Upload Neon Function deployment bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: neon-function-smhapi
+          path: backend/neon-function/function.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: GitHub Pages production build
+        env:
+          GITHUB_PAGES: "true"
+          NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
+          NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
+        run: npm run build
