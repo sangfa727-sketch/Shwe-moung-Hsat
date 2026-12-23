@@ -635,9 +635,11 @@ export function mutateRiderOrder(
   update: (current: Order) => Order | null,
 ): OrderMutationResult {
   if (!riderId?.trim()) return { ok: false, reason: "rejected", orders };
-  return mutateOrder(orders, orderId, shopId, (current) =>
-    current.riderId === riderId ? update(current) : null,
-  );
+  return mutateOrder(orders, orderId, shopId, (current) => {
+    if (current.riderId !== riderId) return null;
+    const updated = update(current);
+    return updated?.riderId === riderId ? updated : null;
+  });
 }
 
 /** The rider's work queue, each group sorted by promised ETA deadline. */
