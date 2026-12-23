@@ -620,6 +620,8 @@ export interface RiderQueue {
   custodyAttention: Order[];
   /** Delivered today, latest first. */
   doneToday: Order[];
+  /** Rows withheld because this rider has non-unique order IDs across shops. */
+  ambiguousOrderCount: number;
 }
 
 /** Resolve a rider detail only within that rider's assignments. Duplicate IDs fail closed. */
@@ -644,19 +646,30 @@ export function mutateRiderOrder(
 
 /** The rider's work queue, each group sorted by promised ETA deadline. */
 export function riderQueue(orders: Order[], riderId: string, now = Date.now()): RiderQueue {
-  const mine = orders.filter((o) => o.riderId === riderId);
+  const mine = riderId ? orders.filter((o) => o.riderId === riderId) : [];
+  const idCounts = new Map<string, number>();
+  for (const order of mine) {
+    if (typeof order.id === "string" && order.id) {
+      idCounts.set(order.id, (idCounts.get(order.id) ?? 0) + 1);
+    }
+  }
+  // An ID collision makes detail resolution ambiguous, even when the rows belong
+  // to different shops or appear in different queue sections. Hide every match.
+  const ambiguousIds = new Set([...idCounts].filter(([, count]) => count > 1).map(([id]) => id));
+  const safeMine = mine.filter((order) => typeof order.id === "string" && order.id && !ambiguousIds.has(order.id));
   const byEta = (a: Order, b: Order) => a.etaDeadline - b.etaDeadline;
   return {
-    pickup: mine
+    pickup: safeMine
       .filter((o) => ["accepted", "preparing", "ready", "assigned"].includes(o.status))
       .sort(byEta),
-    delivering: mine.filter((o) => o.status === "picked_up").sort(byEta),
-    custodyAttention: mine
+    delivering: safeMine.filter((o) => o.status === "picked_up").sort(byEta),
+    custodyAttention: safeMine
       .filter((o) => o.status === "delivery_failed" && hasPickupEvidence(o))
       .sort(byEta),
-    doneToday: mine
+    doneToday: safeMine
       .filter((o) => o.status === "delivered" && o.deliveredAt !== undefined && sameLocalDay(o.deliveredAt, now))
       .sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0)),
+    ambiguousOrderCount: mine.filter((order) => typeof order.id !== "string" || !order.id || ambiguousIds.has(order.id)).length,
   };
 }
 
