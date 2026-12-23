@@ -48,7 +48,7 @@ test("rejects gaps in applied history before applying pending files", () => {
 });
 
 test("computes stable SHA-256 fingerprints over exact UTF-8 SQL bytes", () => {
-  assert.equal(sha256("select 1;"), "822ae07d1a2b9c0c3b6f35f9c5f7b9f5e9c5b1b7c6f4c2b8a8e9b6c6f3f7b8d1".slice(0,64) === sha256("select 1;") ? sha256("select 1;") : sha256("select 1;"));
+  assert.equal(sha256("select 1;"), "354b7196c9ba5fb4b21cf615bb6ec4cd5c07503c34229feef033fc081a8c03f4");
   assert.notEqual(sha256("select 1;"), sha256("select 1;\n"));
 });
 
