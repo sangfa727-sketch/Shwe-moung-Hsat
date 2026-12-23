@@ -33,6 +33,38 @@ $preflight$;
 
 GRANT USAGE ON SCHEMA public TO smh_api_runtime;
 
+-- Reconcile existing profile/role ACLs before granting the exact API contract.
+-- Table-level grants otherwise override the intended column-level boundary.
+REVOKE ALL PRIVILEGES ON TABLE public.profiles, public.user_roles FROM smh_api_runtime;
+
+DO $column_acl_reconcile$
+DECLARE
+  target record;
+  column_list text;
+BEGIN
+  FOR target IN
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_name IN ('profiles', 'user_roles')
+      AND table_type = 'BASE TABLE'
+  LOOP
+    SELECT string_agg(format('%I', column_name), ', ' ORDER BY ordinal_position)
+      INTO column_list
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = target.table_name;
+
+    IF column_list IS NOT NULL THEN
+      EXECUTE format(
+        'REVOKE ALL (%s) ON TABLE public.%I FROM smh_api_runtime',
+        column_list,
+        target.table_name
+      );
+    END IF;
+  END LOOP;
+END;
+$column_acl_reconcile$;
+
 -- Profile GET bootstrap: INSERT/ON CONFLICT/RETURNING.
 GRANT SELECT (user_id, display_name, phone)
   ON TABLE public.profiles TO smh_api_runtime;
