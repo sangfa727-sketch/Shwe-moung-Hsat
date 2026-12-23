@@ -33,7 +33,7 @@ function applyRiderOrder(
   update: (current: Order) => Order | null,
 ) {
   setState((st) => {
-    if (!st || !findUniqueRider(st.riders, riderId)) return st;
+    if (!st || st.currentRiderId !== riderId || !findUniqueRider(st.riders, riderId)) return st;
     const result = mutateRiderOrder(st.orders, riderId, order.id, order.shopId, update);
     return result.ok ? { ...st, orders: result.orders } : st;
   });
