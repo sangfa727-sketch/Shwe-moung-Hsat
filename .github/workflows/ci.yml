@@ -58,9 +58,9 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
-      - name: GitHub Pages production build
+      - name: GitHub Pages production build (unconfigured runtime endpoints)
         env:
           GITHUB_PAGES: "true"
-          NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
-          NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
+          # CI validates the static export only. Runtime Neon endpoints are
+          # intentionally omitted; production values belong to Pages Variables.
         run: npm run build
