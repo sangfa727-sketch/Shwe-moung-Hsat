@@ -8,6 +8,8 @@ const state = vi.hoisted(() => ({
   clientQuery: vi.fn(),
   release: vi.fn(),
   failProfileUpdate: false,
+  profileExists: true,
+  activeRole: "customer",
 }));
 
 vi.mock("pg", () => ({
@@ -45,6 +47,8 @@ describe("Neon Function fetch integration", () => {
     state.authUser = null;
     state.rateResult = { status: "ok", allowed: true, limit: 60, remaining: 59, retryAfterSeconds: 1 };
     state.failProfileUpdate = false;
+    state.profileExists = true;
+    state.activeRole = "customer";
     state.query.mockImplementation(async (sql) => {
       if (sql.includes("current_user")) return { rows: [{ role: state.role }] };
       if (sql === "SELECT 1") return { rows: [{ "?column?": 1 }] };
@@ -55,12 +59,16 @@ describe("Neon Function fetch integration", () => {
       if (sql.includes("set_config('request.jwt.claims'")) return { rows: [] };
       if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
       if (sql.includes("INSERT INTO public.profiles")) return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Test", phone: null }], rowCount: 1 };
+      if (sql.includes("FROM public.profiles WHERE user_id")) return {
+        rows: state.profileExists ? [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Provisioned", phone: null }] : [],
+        rowCount: state.profileExists ? 1 : 0,
+      };
       if (sql.includes("UPDATE public.profiles")) {
         if (state.failProfileUpdate) throw new Error("simulated database failure");
         return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Updated", phone: "09123456789" }], rowCount: 1 };
       }
       if (sql.includes("ensure_customer_role")) return { rows: [] };
-      if (sql.includes("SELECT role FROM public.user_roles")) return { rows: [{ role: "customer" }] };
+      if (sql.includes("SELECT role FROM public.user_roles")) return { rows: state.activeRole ? [{ role: state.activeRole }] : [] };
       throw new Error("Unexpected client query: " + sql);
     });
     fetchHandler = (await import("./index.mjs")).default.fetch;
@@ -165,6 +173,63 @@ describe("Neon Function fetch integration", () => {
     expect(state.clientQuery).toHaveBeenCalledWith("BEGIN");
     expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
     expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("does not create a Customer role or profile from the Shop Owner app context", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "New OAuth identity",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    state.profileExists = false;
+    state.activeRole = null;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=shop_owner"));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "Account is not provisioned for this app" });
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("INSERT INTO public.profiles"))).toBe(false);
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("ensure_customer_role"))).toBe(false);
+    expect(state.clientQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("allows only an existing exact Rider role in the Rider app context", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Provisioned Rider",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    state.activeRole = "rider";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=rider"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ roles: ["rider"], user: { display_name: "Provisioned" } });
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("ensure_customer_role"))).toBe(false);
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("rejects unknown profile app contexts", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=super_admin"));
+    expect(response.status).toBe(400);
+    expect(state.clientQuery).not.toHaveBeenCalled();
   });
 
   it("returns 429 with Retry-After when the authenticated user exceeds the limit", async () => {
