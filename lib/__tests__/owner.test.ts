@@ -265,6 +265,14 @@ describe("acceptWithPrep", () => {
     expect(acceptWithPrep(base, Number.NaN).ok).toBe(false);
     expect(acceptWithPrep(base, Number.POSITIVE_INFINITY).ok).toBe(false);
   });
+  it("rejects expired or malformed acceptance deadlines, but allows the exact deadline", () => {
+    const base = order({});
+    expect(acceptWithPrep(base, 0, base.acceptDeadline).ok).toBe(true);
+    expect(acceptWithPrep(base, 0, base.acceptDeadline + 1).ok).toBe(false);
+    for (const acceptDeadline of [Number.NaN, Number.POSITIVE_INFINITY, -1, 8_640_000_000_000_001]) {
+      expect(acceptWithPrep({ ...base, acceptDeadline }, 0, base.placedAt).ok).toBe(false);
+    }
+  });
   it("countdown formatting", () => {
     const o = order({});
     expect(acceptSecondsLeft(o, o.acceptDeadline - 83_000)).toBe(83);
