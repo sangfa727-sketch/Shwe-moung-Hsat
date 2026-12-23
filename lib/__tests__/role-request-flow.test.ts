@@ -57,7 +57,7 @@ describe("canContinueRoleRequest", () => {
   });
 
   it("rejects applying for a role already assigned", () => {
-    expect(canContinueRoleRequest(["customer"], "customer" as never, "customer", null)).toBe(false);
+    expect(canContinueRoleRequest(["customer", "rider"], "rider", "rider", null)).toBe(false);
   });
 
   it("rejects a Customer with no matching request or explicit intent", () => {
