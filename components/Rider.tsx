@@ -326,6 +326,11 @@ function RiderQueueList({ queue, now, onOpen }: {
   }
   return (
     <div className="space-y-3">
+      {queue.ambiguousOrderCount > 0 && (
+        <p data-testid="rider-queue-ambiguous-orders" className="rounded-[14px] bg-danger-soft px-4 py-3 text-sm font-semibold leading-relaxed text-danger" role="alert">
+          Order ID ထပ်နေသော မှတ်တမ်း {queue.ambiguousOrderCount} ခုကို လုံခြုံရေးအတွက် Queue မှ ဖယ်ထားသည်။ Order များကို မဖွင့်နိုင်သေးပါ။ Admin ထံ အသိပေးပြီး Shop အလိုက် Order ID များကို စစ်ဆေးပါ။
+        </p>
+      )}
       <h3 className="text-[17px] font-extrabold">သွားယူရန် ({queue.pickup.length})</h3>
       {queue.pickup.length === 0 && (
         <EmptyState title="သွားယူရန် order မရှိပါ" body="Admin က order ပေးလာရင် ဒီနေရာမှာ ရောက်ရမည့်အချိန် အစဉ်လိုက် ပေါ်လာပါမယ်။" />
