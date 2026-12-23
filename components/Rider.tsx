@@ -56,7 +56,10 @@ export function RiderView({ state, setState, showToast, lockedRiderId, neonReadO
   const [detailId, setDetailId] = useState<string | null>(null);
   const [tab, setTab] = useState<RiderTab>("queue");
   const [offlineConfirm, setOfflineConfirm] = useState(false);
-  const rider = state.riders.find((r) => r.id === state.currentRiderId) ?? null;
+  const rider = state.currentRiderId ? findUniqueRider(state.riders, state.currentRiderId) ?? null : null;
+  const selectableRiders = state.riders.filter((candidate) =>
+    findUniqueRider(state.riders, candidate.id) === candidate);
+  const ambiguousRiderCount = state.riders.length - selectableRiders.length;
   const detail = detailId && rider ? findRiderOrder(state.orders, rider.id, detailId) ?? null : null;
 
   // Do not expose local demo riders or local-only delivery/settlement mutations to Neon users.
@@ -87,7 +90,16 @@ export function RiderView({ state, setState, showToast, lockedRiderId, neonReadO
         {state.riders.length === 0 && (
           <EmptyState title="Rider မရှိသေးပါ" body="စီမံခန့်ခွဲ → Rider မှာ rider အရင် ထည့်ပေးပါ။" />
         )}
-        {state.riders.map((r) => (
+        {ambiguousRiderCount > 0 && (
+          <p role="alert" data-testid="rider-ambiguous-identities"
+            className="rounded-2xl bg-danger-soft px-4 py-3 text-sm font-semibold leading-relaxed text-danger ring-1 ring-danger/25">
+            Rider ID ထပ်နေသော မှတ်တမ်း {ambiguousRiderCount} ခုကို လုံခြုံရေးအတွက် ရွေးချယ်ခွင့်မှ ဖယ်ထားပါတယ်။ Admin က ပြန်စစ်ပေးရန် လိုအပ်ပါတယ်။
+          </p>
+        )}
+        {selectableRiders.length === 0 && state.riders.length > 0 && (
+          <EmptyState title="အသုံးပြုနိုင်သော Rider မရှိပါ" body="Rider ID များ ထပ်နေသောကြောင့် Admin စစ်ဆေးပြီးမှ ဆက်လုပ်နိုင်ပါမယ်။" />
+        )}
+        {selectableRiders.map((r) => (
           <button
             key={r.id} type="button" data-testid={`rider-pick-${r.id}`} disabled={!r.isActive}
             onClick={() => setState((st) => (st ? { ...st, currentRiderId: r.id } : st))}
@@ -134,10 +146,17 @@ export function RiderView({ state, setState, showToast, lockedRiderId, neonReadO
 
   const riderId = rider.id;
   function setOnline(v: boolean) {
-    setState((st) => (st ? {
-      ...st,
-      riders: st.riders.map((r) => (r.id === riderId ? { ...r, isOnline: v } : r)),
-    } : st));
+    setState((st) => {
+      if (!st) return st;
+      const latestRider = findUniqueRider(st.riders, riderId);
+      if (!latestRider) return st;
+      return {
+        ...st,
+        riders: st.riders.map((candidate) => candidate === latestRider
+          ? { ...candidate, isOnline: v }
+          : candidate),
+      };
+    });
     showToast(v ? "Online ဖြစ်ပြီးပါပြီ — Admin က order ပေးလို့ရပါပြီ" : "Offline ဖြစ်ပြီးပါပြီ — order အသစ် မရတော့ပါ");
   }
 
@@ -820,13 +839,21 @@ function RiderProfile({ state, setState, rider, showToast, locked, online, onTog
     if (!name.trim()) { setError("နာမည် ထည့်ပေးပါ"); return; }
     if (!isValidMyanmarPhone(phone)) { setError("ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)"); return; }
     const cleanPhone = normalizePhone(phone);
-    setState((st) => (st ? {
-      ...st,
-      riders: st.riders.map((r) => (r.id === rider.id ? { ...r, name: name.trim(), phone: cleanPhone, vehicleNote: vehicle.trim() } : r)),
-      // Keep the name/phone customers see on live orders in sync.
-      orders: st.orders.map((o) => (o.riderId === rider.id && o.status !== "delivered"
-        ? { ...o, riderName: name.trim(), riderPhone: cleanPhone } : o)),
-    } : st));
+    setState((st) => {
+      if (!st) return st;
+      const latestRider = findUniqueRider(st.riders, rider.id);
+      if (!latestRider) return st;
+      return {
+        ...st,
+        riders: st.riders.map((candidate) => candidate === latestRider
+          ? { ...candidate, name: name.trim(), phone: cleanPhone, vehicleNote: vehicle.trim() }
+          : candidate),
+        // Keep the name/phone customers see on live orders in sync only after
+        // the canonical Rider identity has been revalidated as unique.
+        orders: st.orders.map((o) => (o.riderId === rider.id && o.status !== "delivered"
+          ? { ...o, riderName: name.trim(), riderPhone: cleanPhone } : o)),
+      };
+    });
     setError("");
     showToast("ကိုယ်ရေးအချက်အလက် သိမ်းပြီးပါပြီ");
   }
