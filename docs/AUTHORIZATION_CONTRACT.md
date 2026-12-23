@@ -226,7 +226,7 @@ A platform role never implies a shop membership. A shop membership never implies
 
 ## 14. Route-level API enforcement contract
 
-The paths below are target route families, not currently implemented endpoints. The currently implemented Neon API still includes the legacy `POST /v1/role-requests` endpoint, which conflicts with the approved single-role policy and must be removed before release. Do not enable any Admin provisioning route until its matching authorization helper, RLS policy, integration tests, and frontend data contract are complete.
+The paths below are target route families, not currently implemented endpoints. The current Neon Function implements only `GET /health`, `GET /v1/me`, and `PATCH /v1/me`; it does not expose `POST /v1/role-requests` or any operational business route. The historical `role_requests` table/migration remains in the database schema, but it is not exposed through the current API and must remain inaccessible to the runtime role. Do not enable any Admin provisioning route until its matching authorization helper, RLS policy, integration tests, and frontend data contract are complete.
 
 | API family (target) | Allowed principal | Mandatory server-side authorization |
 |---|---|---|
