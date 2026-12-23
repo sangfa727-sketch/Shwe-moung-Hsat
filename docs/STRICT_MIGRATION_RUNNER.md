@@ -8,8 +8,9 @@ Use only against a reviewed Neon Development disposable branch until a separate 
 - Migration 0005 adds `schema_migrations.checksum_sha256`. The runner stores SHA-256 over each exact UTF-8 SQL file and verifies every applied migration on subsequent runs.
 
 Legacy checksum adoption:
-- Existing databases with migration history 1–4 have no historical fingerprints. The runner refuses to continue until the operator has reviewed the current historical SQL files and explicitly runs `node scripts/run-migrations.mjs --apply --adopt-checksums`.
-- Adoption is permitted only when migration 0005 is the next pending migration. It records the current source fingerprints for all applied migrations 1–5 in the same transaction as migration 0005.
+- Existing databases with legacy migration history and no checksum column require review of the exact historical SQL files and explicit execution of `node scripts/run-migrations.mjs --apply --adopt-checksums`.
+- If migrations 0004 and 0005 are both pending (the current Development history is v1–v3), the runner applies 0004 first, then migration 0005 adds the checksum column and records the source fingerprints for migrations 1–5. The whole run requires the explicit adoption flag; each migration still commits in its own transaction.
+- Adoption is rejected unless migration 0005 is pending and no migration after v5 is included in the same run.
 - This establishes a baseline from the reviewed files at adoption time; it cannot prove that the historical files were never modified before adoption. Never use adoption to bypass a checksum mismatch after checksums already exist.
 - Clean installs do not need the adoption flag; migration 0005 fingerprints all migrations during the normal run.
 
