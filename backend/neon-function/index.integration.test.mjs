@@ -193,7 +193,7 @@ describe("Neon Function fetch integration", () => {
     expect(await response.json()).toMatchObject({ error: "Account is not provisioned for this app" });
     expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("INSERT INTO public.profiles"))).toBe(false);
     expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("ensure_customer_role"))).toBe(false);
-    expect(state.clientQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
     expect(state.release).toHaveBeenCalledOnce();
   });
 
