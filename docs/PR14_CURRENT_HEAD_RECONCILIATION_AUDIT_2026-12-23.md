@@ -1,13 +1,13 @@
 # PR #14 Current-Head Reconciliation Audit
 
 **Audit date:** 2026-12-23  
-**Audited source HEAD:** `8b2a02c3ef6ad892f41289478a6387f042cc0e37`  
+**Audited source HEAD:** `f1c741d3b54c42f355f81ca79499d84cdef15602`  
 **PR:** #14 — Open / Draft / Unmerged  
 **Scope:** Source, workflow, migration, role-policy, and PR-metadata reconciliation. No database writes, Auth changes, deployment, or merge.
 
 ## 1. Exact-head CI
 
-GitHub Actions run `51348523684` completed successfully for the audited HEAD `8b2a02c3ef6ad892f41289478a6387f042cc0e37`.
+GitHub Actions run `51352229841` completed successfully for the audited HEAD `8b2a02c3ef6ad892f41289478a6387f042cc0e37`.
 
 The `verify` job passed:
 - migration source sequence and metadata validation;
@@ -17,7 +17,7 @@ The `verify` job passed:
 - unit tests;
 - GitHub Pages production build.
 
-This is source/CI evidence only. It does not prove live Neon Auth, OAuth, Function deployment, RLS, tenant isolation, or production readiness. Any subsequent commit requires a new exact-HEAD CI result.
+This is source/CI evidence only. It does not prove live Neon Auth, OAuth, Function deployment, RLS, tenant isolation, or production readiness. This exact-HEAD CI result is valid for the audited source commit above; any subsequent commit requires a new exact-HEAD CI result.
 
 ## 2. Actual Neon Function API surface
 
