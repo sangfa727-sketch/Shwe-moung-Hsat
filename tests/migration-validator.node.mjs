@@ -4,7 +4,7 @@ import { validateMigrationFiles } from "../scripts/validate-migrations.mjs";
 
 const migration = (version, name, extra = "") => ({
   name: `${String(version).padStart(4, "0")}_${name}.sql`,
-  sql: `INSERT INTO public.schema_migrations(version, name) VALUES (${version}, '${name}') ON CONFLICT (version) DO NOTHING;\\n${extra}`,
+  sql: `INSERT INTO public.schema_migrations(version, name) VALUES (${version}, '${name}') ON CONFLICT (version) DO NOTHING;\n${extra}`,
 });
 
 test("accepts a contiguous migration sequence with matching history metadata", () => {
@@ -13,7 +13,7 @@ test("accepts a contiguous migration sequence with matching history metadata", (
     migration(2, "role_registration_requests"),
     migration(3, "single_role_per_account"),
   ]);
-  assert.equal(result.ok, true, result.errors.join("\\n"));
+  assert.equal(result.ok, true, result.errors.join("\n"));
   assert.equal(result.migrations.length, 3);
 });
 
