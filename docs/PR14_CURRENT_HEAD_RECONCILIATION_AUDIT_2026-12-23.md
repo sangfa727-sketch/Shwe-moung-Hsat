@@ -1,0 +1,80 @@
+# PR #14 Current-Head Reconciliation Audit
+
+**Audit date:** 2026-12-23  
+**Audited source HEAD:** `8b2a02c3ef6ad892f41289478a6387f042cc0e37`  
+**PR:** #14 — Open / Draft / Unmerged  
+**Scope:** Source, workflow, migration, role-policy, and PR-metadata reconciliation. No database writes, Auth changes, deployment, or merge.
+
+## 1. Exact-head CI
+
+GitHub Actions run `51348523684` completed successfully for the audited HEAD `8b2a02c3ef6ad892f41289478a6387f042cc0e37`.
+
+The `verify` job passed:
+- migration source sequence and metadata validation;
+- root and Neon Function dependency security audits;
+- Node 24 Neon Function bundle and artifact upload;
+- TypeScript typecheck;
+- unit tests;
+- GitHub Pages production build.
+
+This is source/CI evidence only. It does not prove live Neon Auth, OAuth, Function deployment, RLS, tenant isolation, or production readiness. Any subsequent commit requires a new exact-HEAD CI result.
+
+## 2. Actual Neon Function API surface
+
+At the audited HEAD, `backend/neon-function/index.mjs` exposes:
+- `GET /health`
+- `GET /v1/me`
+- `PATCH /v1/me`
+
+There is **no** `POST /v1/role-requests` route. Unknown routes return 404. The Function currently has no shop, menu, address-book, favourite, checkout, order, rider, Admin-review, Staff-membership, or financial business endpoints.
+
+The API uses verified Neon Managed Auth JWT identity for the caller's profile path, runtime database-identity checking, bounded request parsing, CORS allowlisting, generic errors, request IDs, no-store responses, and rate limiting. These controls do not substitute for tenant authorization or RLS.
+
+## 3. Role policy and provisioning
+
+The product policy is exactly one active application role per account. Multi-role combinations and self-switching/self-elevation are prohibited.
+
+The audited schema/API role set is currently limited to `customer`, `shop_owner`, `rider`, and `admin`. Shop Staff and Super Admin are not persisted roles in the current schema/API. Shop Staff, if later approved, must be a controlled shop-scoped membership rather than a second global role.
+
+Public signup is Customer-only. Shop Owner candidates are selected outside the app and require a controlled, invitation/allowlist-gated signup and explicit Admin approval of the exact authenticated account before Shop Owner provisioning. Rider accounts are externally recruited and Admin-provisioned only. The invite-gated candidate signup and Admin provisioning flows are not implemented. Do not expose public Shop/Rider signup or rely on a client-side role selection.
+
+## 4. Database, runtime and tenant boundary
+
+- Development migration 0003 enforces `UNIQUE(user_id)` on `public.user_roles` and prevents Customer bootstrap from overwriting an existing role.
+- The committed migration sequence does not by itself reproduce all privileged runtime prerequisites, including the restricted `smh_api_runtime` identity, exact grants, and the live `ensure_customer_role(uuid)` helper. Clean-install reproducibility remains unproven.
+- Development application tables were previously audited with RLS disabled and no application policies. This remains a hard blocker for operational data access.
+- The signed-context helper/prototype is not an integrated database-verified RLS identity boundary.
+- No shop-membership persistence, Admin Shop Owner/Rider provisioning API, or business API authorization model is complete.
+
+Do not grant operational table access or enable business endpoints until the trusted transaction identity context, RLS policies, server-side authorization, least-privilege grants, and adversarial cross-user/cross-shop tests are implemented together.
+
+## 5. Frontend and persistence status
+
+The app has Customer, Shop, and Rider routes plus the root route; this does not mean four production-ready app shells exist. A dedicated production Admin Control Panel and its provisioning workflow are not complete.
+
+Neon mode deliberately locks operational workflows while the corresponding Neon APIs are absent. Customer browsing/cart and remaining UI interactions must not be represented as server-persisted or as a successfully submitted order. Local/demo state is not a production multi-device data store.
+
+The legacy Supabase adapter is intentionally disabled by the current configuration guard; Neon is the approved backend. Do not re-enable Supabase as a fallback.
+
+## 6. Workflow safety
+
+- CI verifies source/build/tests but does not deploy the Function or Pages.
+- The Neon Development deployment workflow is manual/trusted-main gated and targets the Development branch only; it has not been run in this audit.
+- The Pages workflow is manual-only and requires a successful CI push run for the selected main-branch SHA; it has not been dispatched.
+- No Production branch operation, migration, Auth configuration change, deployment, or merge was performed.
+
+## 7. Required remaining gates
+
+1. Complete the full 109-file PR diff audit against current `main`, including regression and security impact review.
+2. Make clean Development initialization reproducible with strict migration drift checks and separately reviewed runtime provisioning; rehearse only after explicit approval for a disposable Development branch.
+3. Design and implement invitation-gated Shop Owner candidate signup, exact-account Admin approval, and atomic owner/shop provisioning.
+4. Implement Admin-only Rider provisioning and canonical rider linkage.
+5. Resolve trusted database identity context, implement tenant-aware RLS and least-privilege grants, and run adversarial cross-tenant/IDOR/revocation tests.
+6. Implement the existing Customer, Shop, Rider, and Admin business workflows as authorized Neon APIs, then connect the frontend.
+7. Run real Development Neon Auth/Google OAuth and browser E2E, including session restoration, logout, role mismatch, mobile layout, and multi-device persistence.
+8. Re-run CI for the exact latest commit after this documentation/PR metadata update.
+9. Keep the PR Draft/Open/Unmerged until all required gates pass and the user explicitly approves merge.
+
+## 8. Explicit non-actions
+
+This audit does not authorize or perform Development/Production DDL, migration application, grants/revokes, RLS changes, Auth configuration, role provisioning, data backfill, Neon Function deployment, Pages deployment, Production operations, or PR merge. App install packages must wait until all four apps, workflows, and security controls are production-ready.
