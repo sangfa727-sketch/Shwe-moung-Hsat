@@ -181,20 +181,87 @@ export function migrateState(parsed: AppState): AppState {
  * Older v1 records may not contain orders (the migration creates them),
  * but every supported stored version must retain a cart with a lines array.
  */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasString(record: Record<string, unknown>, key: string): boolean {
+  return typeof record[key] === "string";
+}
+
+function hasFiniteNumber(record: Record<string, unknown>, key: string): boolean {
+  return typeof record[key] === "number" && Number.isFinite(record[key]);
+}
+
+/**
+ * Validate every nested collection that migrations and operational helpers
+ * dereference. Invalid snapshots are retained byte-for-byte and never saved
+ * over; this is deliberately structural, not a replacement for domain rules.
+ */
 export function isValidStoredStateShape(value: unknown): value is AppState {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<AppState>;
-  if (!Array.isArray(candidate.wards) || !Array.isArray(candidate.shops) || !Array.isArray(candidate.items)) {
-    return false;
+  if (!isRecord(value)) return false;
+  const candidate = value;
+  if (candidate.schemaVersion !== undefined &&
+      (!Number.isSafeInteger(candidate.schemaVersion) || (candidate.schemaVersion as number) < 1)) return false;
+  if (!hasString(candidate, "cityName") ||
+      !hasString(candidate, "selectedWardId") ||
+      !Array.isArray(candidate.wards) ||
+      !Array.isArray(candidate.shops) ||
+      !Array.isArray(candidate.items)) return false;
+
+  if (!candidate.wards.every((entry) => isRecord(entry) &&
+      hasString(entry, "id") && hasString(entry, "name") &&
+      hasFiniteNumber(entry, "deliveryFee") && hasFiniteNumber(entry, "deliveryMinutes"))) return false;
+
+  if (!candidate.shops.every((entry) => isRecord(entry) &&
+      hasString(entry, "id") && hasString(entry, "name") &&
+      hasString(entry, "wardId") && hasString(entry, "category") &&
+      hasString(entry, "description") && hasFiniteNumber(entry, "prepMinutes") &&
+      typeof entry.isOpen === "boolean" &&
+      (entry.menuCategories === undefined || (Array.isArray(entry.menuCategories) && entry.menuCategories.every((x) => typeof x === "string"))) &&
+      (entry.closedDays === undefined || (Array.isArray(entry.closedDays) && entry.closedDays.every((x) => Number.isInteger(x))))) return false;
+
+  if (!candidate.items.every((entry) => isRecord(entry) &&
+      hasString(entry, "id") && hasString(entry, "shopId") &&
+      hasString(entry, "name") && hasFiniteNumber(entry, "price") &&
+      hasString(entry, "category") && hasString(entry, "description") &&
+      typeof entry.isAvailable === "boolean" &&
+      (entry.options === undefined || (Array.isArray(entry.options) && entry.options.every((x) => typeof x === "string"))) &&
+      (entry.optionPrices === undefined || isRecord(entry.optionPrices))) return false;
+
+  if (!isRecord(candidate.cart) ||
+      !(candidate.cart.shopId === null || typeof candidate.cart.shopId === "string") ||
+      !Array.isArray(candidate.cart.lines) ||
+      !candidate.cart.lines.every((line) => isRecord(line) &&
+        hasString(line, "itemId") && Number.isSafeInteger(line.qty) && (line.qty as number) >= 1 &&
+        (line.option === undefined || typeof line.option === "string") &&
+        (line.note === undefined || typeof line.note === "string"))) return false;
+
+  if (Number.isFinite(candidate.schemaVersion) && (candidate.schemaVersion as number) >= 2) {
+    if (!Array.isArray(candidate.orders)) return false;
   }
-  if (!candidate.cart || typeof candidate.cart !== "object" || !Array.isArray(candidate.cart.lines)) {
-    return false;
-  }
-  if (Number.isFinite(candidate.schemaVersion)
-    && (candidate.schemaVersion as number) >= 2
-    && !Array.isArray(candidate.orders)) {
-    return false;
-  }
+  if (candidate.orders !== undefined && (!Array.isArray(candidate.orders) ||
+      !candidate.orders.every((entry) => isRecord(entry) &&
+        hasString(entry, "id") && hasString(entry, "shopId") &&
+        hasString(entry, "status") && Array.isArray(entry.items) &&
+        entry.items.every((item) => isRecord(item) &&
+          hasString(item, "itemId") && hasString(item, "name") &&
+          hasFiniteNumber(item, "unitPrice") && Number.isSafeInteger(item.qty)) &&
+        Array.isArray(entry.history) &&
+        entry.history.every((event) => isRecord(event) &&
+          hasString(event, "status") && hasFiniteNumber(event, "at"))))) return false;
+
+  if (candidate.riders !== undefined && (!Array.isArray(candidate.riders) ||
+      !candidate.riders.every((entry) => isRecord(entry) &&
+        hasString(entry, "id") && hasString(entry, "name") &&
+        hasString(entry, "phone") && hasString(entry, "vehicleNote") &&
+        typeof entry.isActive === "boolean"))) return false;
+
+  if (candidate.settings !== undefined && (!isRecord(candidate.settings) ||
+      !hasFiniteNumber(candidate.settings, "acceptTimeoutMinutes") ||
+      !(candidate.settings.commissionPercent === null ||
+        (typeof candidate.settings.commissionPercent === "number" && Number.isFinite(candidate.settings.commissionPercent))))) return false;
+
   return true;
 }
 
