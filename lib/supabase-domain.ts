@@ -153,6 +153,8 @@ export function riderToRow(r: Rider): Row {
 export function orderFromRow(r: Row, items: Row[]): Order {
   return {
     id: String(r.id), code: String(r.code ?? ""),
+    customerUserId: typeof r.customer_user_id === "string" && r.customer_user_id
+      ? r.customer_user_id : undefined,
     shopId: String(r.shop_id ?? ""), shopName: String(r.shop_name ?? ""),
     customerName: String(r.customer_name ?? ""), phone: String(r.phone ?? ""),
     wardId: String(r.ward_id ?? ""), wardName: String(r.ward_name ?? ""),
@@ -208,7 +210,8 @@ export function orderToRow(o: Order, customerId?: string | null): Row {
     delivery_fail_reason: o.deliveryFailReason ?? null,
     failed_at: iso(o.failedAt), is_demo: Boolean(o.isDemo),
   };
-  if (customerId !== undefined) row.customer_id = customerId;
+  const ownerId = customerId !== undefined ? customerId : o.customerUserId;
+  if (typeof ownerId === "string" && ownerId.trim()) row.customer_user_id = ownerId;
   return row;
 }
 
