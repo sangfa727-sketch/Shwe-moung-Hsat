@@ -24,7 +24,7 @@
     "build:pages": "GITHUB_PAGES=true next build",
     "dev": "next dev",
     "start": "next start",
-    "test": "vitest run && node --test tests/*.test.mjs",
+    "test": "vitest run && node --test tests/*.node.mjs",
     "typecheck": "tsc --noEmit",
     "migrations:check": "node scripts/validate-migrations.mjs"
   },
