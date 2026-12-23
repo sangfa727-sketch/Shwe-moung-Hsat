@@ -1,12 +1,12 @@
 name: Deploy to GitHub Pages
 
 on:
+  # Publishing is explicit; merging code never publishes the site automatically.
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -18,19 +18,39 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - name: Require successful main-branch CI for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=100" --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .head_branch == \"main\" and .conclusion == \"success\")] | length")"
+          if [ "$count" -lt 1 ]; then
+            echo "No successful main-branch push CI run exists for exact SHA $GITHUB_SHA"
+            exit 1
+          fi
+          echo "Exact-SHA CI verification passed: $GITHUB_SHA"
+      - name: Checkout the exact manually selected commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: 20
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
           cache: npm
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
       - name: Build static export for GitHub Pages
         env:
           GITHUB_PAGES: "true"
-        run: npm run build
+          NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
+          NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
+        run: |
+          set -euo pipefail
+          test -n "$NEXT_PUBLIC_NEON_AUTH_URL"
+          test -n "$NEXT_PUBLIC_NEON_API_URL"
+          npm run build
       - name: Set up Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
