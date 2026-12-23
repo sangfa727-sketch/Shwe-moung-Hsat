@@ -1,46 +1,68 @@
-# Neon API foundation — Phase C1
+# Neon API Foundation — Current Source Contract
 
-## Development Function deployment
+**Audited source HEAD:** `1d95e5388932f46887f0dc0fa4b70afb0d810bcb` (documentation correction is included in the current branch history; refresh this SHA when this file is next changed).
+**Status:** Source/CI contract only. It does not prove the current Function deployment matches this source.
+**Backend:** Neon only. Supabase is disabled and is not a fallback.
+
+## Development Function
+
 - Neon project: `steep-hill-42532956`
-- Branch: `development` (`br-cool-grass-bid0kcxw`)
+- Development branch: `br-cool-grass-bid0kcxw`
 - Function slug: `smhapi`
-- Runtime: Node.js 24
-- The Development deployment workflow is triggered by completion of the `CI` workflow on `main`. It proceeds only when the completed run was caused by a `push` event and its conclusion is `success`; it checks out the exact `workflow_run.head_sha` and deploys that commit to the Neon Development branch.
-- Pull-request CI runs do not deploy because the deployment job requires `workflow_run.event == 'push'`. The PR CI artifact is not automatically deployed while this PR remains unmerged.
-- This gate is committed in the PR branch but has not yet been exercised on `main`; verify its first trusted-main run and post-deployment smoke tests after an explicitly approved merge.
-- Invocation URL: `https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech/`
-- Source of truth: `backend/neon-function/index.mjs`, `backend/neon-function/auth-utils.mjs`, `backend/neon-function/http-utils.mjs`, and `backend/neon-function/package.json`.
+- Runtime target: Node.js 24
+- Function URL: `https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech`
+- The committed `.github/workflows/deploy-neon-development.yml` is **manual-only** (`workflow_dispatch`). It requires a successful `push` CI run for the exact selected SHA, then deploys that SHA to the Development branch. PR CI alone does not satisfy this gate. Dispatching the workflow is a separate deployment action and is not implied by merge or CI success.
+- The workflow requires `NEON_API_KEY`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` GitHub secrets. It performs post-deployment health, unauthenticated/JWT rejection, and disallowed-CORS smoke checks.
+- The GitHub Pages workflow is also manual-only. It requires successful main-branch push CI for the exact selected SHA. Merging does not automatically publish Pages.
+- No current-branch deployment is implied by this documentation. The last read-only live metadata observation recorded Development Function deployment #43, created 2026-12-20; that deployment predates the current source and must not be represented as current code.
 
-## Implemented endpoints
-- `GET /health`: public liveness/readiness check; executes `SELECT 1` against the branch DB and returns no DB metadata or credentials.
-- `GET /v1/me`: requires a Bearer token; verifies the Managed Neon Auth JWT signature using `NEON_AUTH_JWKS_URL`, enforces the Auth URL **origin** as both issuer and audience, restricts the algorithm to `EdDSA`, and validates the UUID subject. It upserts the caller profile, calls the existing `public.ensure_customer_role($1::uuid)` helper, then reads and returns the caller's profile and assigned roles. The helper's live definition is not present in tracked migrations and must be verified before Shop/Rider provisioning; the frontend rejects any account with zero, multiple, or app-mismatched roles.
-- `PATCH /v1/me`: requires a Bearer token; validates and updates the authenticated caller's display name and phone. The user ID is always derived from the verified token.
-- Public `POST /v1/role-requests` has been removed. Shop Owner/Rider self-service applications and public role switching are prohibited.
-- Public registration cannot request or receive `admin`; elevated roles must be assigned through a separate trusted admin workflow.
-- Other routes, including the retired `POST /v1/role-requests`, return JSON 404.
-- CORS allows only the configured GitHub Pages origin and local development origins. Unknown browser origins are rejected.
-- Request JSON is streamed with a 4 KB byte limit for profile updates, rejecting oversized bodies before buffering them in full.
-- Responses use `Cache-Control: no-store`, request IDs, generic error bodies, and no token/PII logging.
-- PostgreSQL uses the injected pooled `DATABASE_URL`, with a small per-isolate pool.
-- Development Function connects as `smh_api_runtime`, a non-admin login role with no `CREATEROLE`, `CREATEDB`, `REPLICATION`, or `BYPASSRLS` privileges. Its current table grants include `profiles`, `user_roles`, and the legacy `role_requests` table; the removed route does not use the latter, but its grants have not been revoked. It cannot access operational shop/order tables. `user_roles` is SELECT-only for the runtime; the narrowly scoped `ensure_customer_role(uuid)` SECURITY DEFINER function is the only path for customer-role bootstrap.
+## Implemented HTTP surface
 
-## Security boundary
-- The Function URL is public. Authentication is verified inside the Function; CORS is not treated as authentication.
-- The API takes identity only from the verified JWT `sub`, never from request-supplied user IDs.
-- The profile is bootstrapped on the first authenticated `GET /v1/me` call; the authenticated `PATCH /v1/me` route updates only that caller's contact details.
-- Application roles are read from `public.user_roles`. No endpoint permits a user to grant their own role.
-- No order, shop, rider or admin write endpoints are exposed yet.
-- Do not expose the database connection string or auth secrets to GitHub Pages/browser code.
+Only these routes exist in `backend/neon-function/index.mjs`:
 
-## Not yet verified / next gates
-- The currently deployed Development Function is deployment **#43**. The PR's latest JWT issuer/audience/algorithm hardening is present in the CI artifact but has **not** been deployed; do not treat the live Function as containing that fix until a new deployment is verified.
-- The PR CI workflow builds and uploads a Node 24 Function bundle, then runs typecheck, unit tests and the GitHub Pages build. This CI is separate from the current `push: main` deployment workflow.
-- CI's live post-deployment smoke tests are not part of the PR CI workflow; the separate deployment workflow runs health, unauthenticated/malformed JWT, and disallowed-CORS checks after deployment.
-- A real user-token success path and profile database integration still require a test account and end-to-end verification.
-- Deterministic JWT unit tests cover matching issuer/audience, missing Bearer token, wrong/missing audience, untrusted signature, wrong issuer, expired token, non-UUID subject, and unsupported signing algorithm. The latest verified exact-head CI run is #177 (`50752219852`) on commit `6d43a1687b843556b8d40542d72b9e28d9ae6329`; any subsequent commit requires a fresh exact-head CI result.
-- Runtime role provisioning and `ensure_customer_role(uuid)` are documented as manual Development preflight steps, not reproduced by the committed migrations. A clean database initialized from migrations alone is therefore not yet API-runnable.
-- Development application tables do not yet have RLS policies; no business data endpoints are exposed. Add tenant-aware RLS and API role/resource authorization guards before enabling business endpoints.
-- Add transactional checkout and order-state transition services only after authorization tests.
-- Configure production SMTP before production account verification; shared development mail is not a production mail plan.
-- API profile reads/writes currently use endpoint-specific limits (60/minute, 10/minute). When shared rate-limit credentials are absent, a bounded isolate-local in-memory limiter is used so Development API flows remain available without an additional paid service. This is best-effort only: counters are not shared across Function instances and reset when an instance restarts. It is not a production abuse-control boundary; configure a shared limiter or edge-level rate limiting before public launch.
-- The Development deployment workflow does not require or inject Upstash credentials. The shared Redis adapter remains optional for a later rollout; a Redis/network error when explicitly configured still fails closed with 503.
+| Method / route | Authentication | Current behavior |
+|---|---|---|
+| `GET /health` | Public | Checks the configured restricted DB runtime identity and executes `SELECT 1`; returns generic service/database status. |
+| `GET /v1/me` | Neon Managed Auth Bearer JWT | Reads the caller profile and exactly one assigned role. In Customer context only, it bootstraps the caller profile and invokes `public.ensure_customer_role($1::uuid)`. Shop Owner/Rider contexts are read-only checks and do not provision roles. |
+| `PATCH /v1/me` | Neon Managed Auth Bearer JWT | Updates only the authenticated caller's display name and Myanmar phone number. |
+
+All other paths, including `POST /v1/role-requests`, return 404. There are no operational Shop, menu, address, favourite, cart/checkout, Customer order, Rider delivery, Admin provisioning/review, Staff membership, notification, support, COD, or settlement APIs.
+
+## Authentication and request controls
+
+- JWT signature verification uses the configured Neon Managed Auth JWKS. Issuer and audience are both checked against the Auth URL origin; the verified subject must be a UUID.
+- User identity is derived from the verified token, never from a request-supplied user ID.
+- Profile writes have a 4 KB JSON body limit, name/phone validation, parameterized SQL, generic error responses, request IDs, and `Cache-Control: no-store`.
+- CORS is an origin allowlist, not an authentication or authorization boundary.
+- Profile read/write rate limits are 60/minute and 10/minute per user, respectively.
+- Shared rate limiting requires valid HTTPS Upstash REST URL and token. If shared configuration is absent or unavailable, requests fail closed with HTTP 503 by default. Isolate-local fallback exists only when `ALLOW_LOCAL_RATE_LIMIT_FALLBACK=true`; it is not shared across Function instances and is not production-safe.
+
+## Database and authorization boundary
+
+- The Function must connect as `smh_api_runtime`; startup request handling fails closed if `current_user` differs.
+- The provisioning SQL source reconciles table and column ACLs, grants only profile/role columns needed by the current API, revokes runtime access to `role_requests`, and denies operational-table/sequence access. This SQL has been rehearsed on disposable branches; it has **not** been applied to the persistent Development or Production database.
+- The Development database audit found application RLS disabled and no application policies. Runtime operational-table access must remain denied.
+- `inAuthenticatedTransaction` transports verified claims through transaction-local PostgreSQL settings. A custom GUC is forgeable by a SQL-capable role and is not cryptographic proof to PostgreSQL. It must not be treated as a completed RLS identity verifier.
+- The signed-context HMAC helper is a transport/prototype only. The database-side verifier, protected key store, complete RLS policies, and adversarial tests are not implemented.
+- Historical migration `0002_role_registration_requests.sql` still creates a role_requests table that includes `rider` as a requested role. The route is absent and current provisioning SQL revokes runtime grants; the historical migration must not be edited as though it were never applied. A later corrective migration may be required.
+- The single-role constraint exists in migration 0003, but the full approved Shop Owner/Admin provisioning workflow and Admin-only Rider provisioning are not implemented.
+
+## Frontend and persistence status
+
+- Neon Auth mode intentionally avoids loading or writing legacy device-local business state.
+- The Customer shell currently allows browsing/cart UI, but checkout is blocked with an explicit message because the Neon Order API is absent. Order history is not presented as server-backed.
+- Shop management and Rider delivery capabilities are disabled/read-only in Neon mode. Admin provisioning is not available as a production workflow.
+- The legacy Supabase adapter/package remain temporarily in source for compatibility and tests, but configuration is hard-disabled; do not reconnect or enable Supabase.
+- GitHub Pages is the primary frontend target. Vercel is not a production dependency.
+
+## Production blockers
+
+1. Implement and independently verify a trusted DB identity verifier and transaction-pool reset behavior.
+2. Apply and test RLS/FORCE RLS with explicit policies for every user-, shop-, order-, rider-, and financial-data table; test cross-user/cross-shop denial and allowed cases.
+3. Complete exact-UUID Admin approval and atomic Shop Owner/shop ownership provisioning; complete Admin-only Rider provisioning.
+4. Implement transactional catalog, cart/checkout, order lifecycle, rider assignment/delivery, COD/settlement, support and Admin APIs with idempotency, immutable events, and least-privilege grants.
+5. Connect frontend workflows only after API authorization and RLS pass adversarial tests.
+6. Complete browser/mobile E2E, concurrency, backup/restore, monitoring, and real Development Auth/OAuth smoke tests.
+7. Require exact-SHA CI Green, complete diff audit, and safe branch reconciliation before merge consideration. Production migration and deployment require separate explicit approval.
+
+**No database migration, persistent grant/RLS change, Function deployment, Pages deployment, Production operation, or PR merge is authorized by this document.**
