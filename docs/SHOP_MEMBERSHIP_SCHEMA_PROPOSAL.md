@@ -188,3 +188,70 @@ Every read path must be covered: direct get, list, search, count, export, nested
 ## 10. Approval boundary
 
 This is a design proposal only. It does not authorize or perform DDL, grants, RLS changes, backfills, runtime privilege changes, API exposure, Production changes, deployment changes, or PR merge. Obtain explicit approval before any database schema or privilege mutation.
+
+
+## 11. Security review findings — decisions required before DDL
+
+The following are implementation-level gaps that must be resolved in the migration specification. They are not authorization to create or alter database objects.
+
+### 11.1 Enforce the single-owner invariant in PostgreSQL
+
+The prose rule "exactly one active owner membership matching `shops.owner_user_id`" is not enforced by the proposed ordinary foreign keys or row CHECK constraints alone; it spans two tables.
+
+Before DDL is approved, specify and test all of the following:
+- A partial unique index on `shop_memberships(shop_id)` for rows where `membership_role = 'owner' AND status = 'active'`, preventing two active owners for one shop.
+- A database-enforced cross-table consistency mechanism for the active owner membership and `shops.owner_user_id` (for example, a carefully designed deferred constraint trigger), or an explicitly justified alternative with equivalent integrity under every write path.
+- A single controlled ownership-transfer transaction that locks the shop and relevant membership rows, changes both representations, appends both audit events, and commits atomically.
+- Defined behavior for shop creation, pending/rejected/suspended shops, owner suspension/revocation, failed transfer, concurrent transfer, and deletion. An approved operational shop must never be left without exactly one matching active owner.
+- Runtime direct writes to either owner representation remain denied; do not rely on the Function alone to preserve a cross-table invariant.
+
+A normal CHECK constraint cannot query another table. Do not describe this invariant as database-enforced until the actual mechanism and concurrency tests exist.
+
+### 11.2 Complete the invitation persistence contract
+
+Section 2.4 currently describes token behavior but does not define a complete invitation table or its constraints. Before implementation, define a dedicated invitation record with at least:
+- Stable invitation ID; exact `shop_id`, `membership_id`, and intended `target_user_id`; inviter user ID.
+- Unique token hash (never raw token); creation and expiry timestamps; accepted, revoked, and consumed timestamps/state; bounded attempt or abuse controls where appropriate.
+- State constraints and consistency rules so an invitation cannot be both accepted and revoked, cannot be reused, and cannot activate a different user or shop.
+- Atomic acceptance: verify token hash, authenticated subject equals intended target user, invitation is pending/unexpired, membership is still invited, and shop/owner authority is still valid; then consume invitation, activate membership, and append audit event in one transaction.
+- Atomic revoke/expire behavior and safe re-invitation rules. Reusing the membership row must not revive an old invitation token.
+- No invitation token, raw email address, or secret in audit metadata or logs.
+
+Initial-release identity rule: invitations must resolve to one existing Neon Auth user and acceptance must bind to that exact immutable user UUID. Email text or a client-supplied user ID is never identity proof. Because current Development Auth has email verification disabled, do not treat an unverified email address as proof of invitee identity. If the product requires inviting users before they have accounts, design a separate verified-email binding flow before enabling that feature.
+
+### 11.3 Define platform capability persistence separately
+
+The current proposal defines Admin capabilities conceptually but does not define their authoritative persistence or lookup model. The current `user_roles` row only says `admin`; it cannot represent per-Admin capability grants, grant expiry, suspension, or revocation.
+
+Before any Admin route is enabled, decide and specify:
+- Whether platform capabilities are stored as explicit grants linked to an Admin user, with a server-owned allowlist and actor/reason/timestamps, or implemented by another equally auditable mechanism.
+- How Admin activation, capability grant/revoke, expiry, suspension, and emergency access are represented and audited.
+- How Super Admin is represented separately from ordinary Admin, with no public role request and no self-elevation path.
+- How high-risk capabilities (role review, customer PII support, settlement reconciliation, shop suspension, ownership recovery) are separated and tested.
+- How RLS and the API read current platform authority without a broad `is_admin()` bypass.
+
+Do not infer that the conceptual capability names in the Authorization Contract are implemented merely because the `admin` role exists.
+
+### 11.4 Resolve the signed-context verifier gate before RLS DDL
+
+The existing `RLS_CONTEXT_INTEGRITY_DESIGN.md` records an unresolved feasibility blocker: the Development catalog review did not identify a vetted constant-time MAC comparison primitive, and strict canonical payload parsing is not yet proven. The Function-side signer prototype alone does not establish database identity integrity.
+
+Therefore:
+- Do not implement or apply RLS policies that trust the raw `app.signed_context` GUC or a raw user UUID.
+- Do not invent a PL/pgSQL comparison loop or treat ordinary `bytea` equality as constant-time without an explicit threat-model decision.
+- Complete an independently reviewed verifier feasibility/design decision, including canonical byte parsing, key custody/rotation, expiry/audience checks, and fail-closed behavior, before authorizing any RLS policy that depends on this context.
+- If the verifier cannot be safely implemented in the target Neon environment, redesign the identity/RLS trust boundary rather than weakening it silently.
+
+### 11.5 Migration acceptance additions
+
+In addition to Section 9, the migration rehearsal must prove:
+- No duplicate active owner memberships and no owner-user mismatch for approved operational shops.
+- No pending/rejected shop receives an active owner membership or becomes customer-visible.
+- Concurrent create/approve/transfer/invite/accept/revoke operations preserve every uniqueness and lifecycle invariant.
+- Old, expired, revoked, consumed, or wrong-user invitation tokens cannot activate a membership.
+- Admin without the exact current platform capability is denied; role `admin` alone grants no business endpoint.
+- No Admin/Super Admin role or capability can be created through public signup, role requests, or client metadata.
+- Every table and helper privilege is checked under the actual restricted runtime role; missing or invalid signed identity context denies all protected access.
+- Migration failure and rollback preserve existing shops, owners, role requests, orders, and audit history.
+
+**Gate:** Sections 11.1–11.4 are design blockers. Keep operational runtime grants closed and all business endpoints disabled until they are resolved, implemented, and adversarially tested.
