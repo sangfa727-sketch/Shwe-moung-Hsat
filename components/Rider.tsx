@@ -11,8 +11,9 @@ import {
   settlementForDay, settlementText, togglePickedItem,
 } from "@/lib/rider-logic";
 import { Chip, ConfirmDialog, EmptyState, Field, PrimaryBtn, Sheet, Toggle, copyToClipboard, inputCls } from "./ui";
-import { settlementMarkKey, toggleSettlementMark } from "@/lib/admin-logic";
+import { findUniqueRider, settlementMarkKey, toggleSettlementMark } from "@/lib/admin-logic";
 import { assignRider } from "@/lib/rider-logic";
+import { findUniqueOrder } from "@/lib/order-logic";
 import { formatClock, useNow } from "./Orders";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
@@ -1003,8 +1004,10 @@ export function AdminRiders({ state, setState, showToast }: {
 function AssignBoard({ state, setState, showToast, now }: {
   state: AppState; setState: SetState; showToast: (m: string) => void; now: number;
 }) {
-  const waiting = state.orders.filter((o) => o.status === "ready" && !o.riderId);
-  const activeRiders = state.riders.filter(isRiderOnline);
+  const waiting = state.orders.filter((o) => o.status === "ready" && !o.riderId
+    && findUniqueOrder(state.orders, o.id, o.shopId) === o);
+  const activeRiders = state.riders.filter((r) => isRiderOnline(r)
+    && findUniqueRider(state.riders, r.id) === r);
   if (waiting.length === 0) {
     return (
       <section className="card-premium rounded-[16px] p-3.5" data-testid="assign-board">
@@ -1017,7 +1020,7 @@ function AssignBoard({ state, setState, showToast, now }: {
     <section className="card-premium space-y-2.5 rounded-[16px] p-3.5" data-testid="assign-board" aria-label="Rider ပေးရန်">
       <h3 className="font-extrabold text-danger">Rider ပေးရန် စောင့်နေသည် ({waiting.length})</h3>
       {waiting.map((order) => (
-        <div key={order.id} className="rounded-[12px] bg-white/70 px-3 py-2.5 ring-1 ring-danger/20">
+        <div key={`${order.shopId}:${order.id}`} className="rounded-[12px] bg-white/70 px-3 py-2.5 ring-1 ring-danger/20">
           <p className="text-sm font-extrabold">
             {order.code} · {order.shopName}
             <span className="block text-[13px] font-semibold text-ink/60">
@@ -1030,10 +1033,10 @@ function AssignBoard({ state, setState, showToast, now }: {
           ) : (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {activeRiders.map((r) => (
-                <Chip key={r.id} testId={`board-assign-${order.id}-${r.id}`}
+                <Chip key={r.id} testId={`board-assign-${order.shopId}-${order.id}-${r.id}`}
                   onClick={() => {
                     applyOrder(setState, order, (current, currentState) => {
-                      const latestRider = currentState.riders.find((candidate) => candidate.id === r.id);
+                      const latestRider = findUniqueRider(currentState.riders, r.id);
                       if (!latestRider) return null;
                       const result = assignRider(current, latestRider);
                       return result.ok ? result.order : null;
