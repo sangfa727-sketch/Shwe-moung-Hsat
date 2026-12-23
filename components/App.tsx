@@ -323,7 +323,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   if (authEnabled && authChecked && neonSessionActive && !profile && !guest) {
     return (
       <>
-        <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />
+        <NeonSessionBridge appContext={appContext} onProfile={handleNeonProfile} retryKey={profileRetryKey} />
         <div className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] flex-col justify-center px-4 py-8">
           <section className="card-premium space-y-3 rounded-[18px] p-5" data-testid="neon-profile-recovery">
             <h1 className="text-lg font-extrabold">Account Session ရှိနေပါသည်</h1>
@@ -344,7 +344,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   if (authEnabled && authChecked && !profile && !guest) {
     return (
       <>
-      <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />
+      <NeonSessionBridge appContext={appContext} onProfile={handleNeonProfile} retryKey={profileRetryKey} />
       <AuthScreen appContext={appContext} showToast={showToast}
         onDone={(remote: NeonAppProfile) => handleNeonProfile(remote)}
         onGuest={() => setGuest(true)} />
@@ -353,7 +353,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   }
 
   if (!state || (connected && !authChecked) || (authEnabled && !authChecked)) {
-    return <><NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} /><SplashScreen /></>;
+    return <><NeonSessionBridge appContext={appContext} onProfile={handleNeonProfile} retryKey={profileRetryKey} /><SplashScreen /></>;
   }
 
   const selectedWard = state.wards.find((w) => w.id === state.selectedWardId) ?? state.wards[0] ?? {
@@ -461,7 +461,7 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
   const cartBarVisible = totals.itemCount > 0 && view === "home";
   return (
     <>
-    <NeonSessionBridge onProfile={handleNeonProfile} retryKey={profileRetryKey} />
+    <NeonSessionBridge appContext={appContext} onProfile={handleNeonProfile} retryKey={profileRetryKey} />
     <div className={`app-column mx-auto min-h-dvh w-full max-w-[440px] ${cartBarVisible ? "pb-52" : "pb-28"}`}>
       <header className="glass-header sticky top-0 z-30 text-ink">
         <div className="px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -691,7 +691,8 @@ export default function App({ appContext = "customer" }: { appContext?: AppConte
 }
 
 /** Keeps BetterAuthReactAdapter session state reactive, including cross-tab sign-out. */
-function NeonSessionBridge({ onProfile, retryKey }: {
+function NeonSessionBridge({ appContext, onProfile, retryKey }: {
+  appContext: AppContext;
   onProfile: (profile: NeonAppProfile | null, errorMessage?: string, sessionPresent?: boolean, sessionUserId?: string) => void;
   retryKey: number;
 }) {
@@ -709,7 +710,7 @@ function NeonSessionBridge({ onProfile, retryKey }: {
       onProfile(null, undefined, false);
       return () => { alive = false; };
     }
-    void loadNeonProfile().then((remote) => {
+    void loadNeonProfile(appContext).then((remote) => {
       assertNeonProfileSessionIdentity(remote.id, session.user.id);
       if (alive) onProfile(remote, undefined, true, session.user.id);
     }).catch(() => {
