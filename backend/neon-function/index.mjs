@@ -1,7 +1,8 @@
 import { createRemoteJWKSet } from "jose";
 import { createAuthenticator } from "./auth-utils.mjs";
 import pg from "pg";
-import { inTransaction, readJsonLimited } from "./http-utils.mjs";
+import { readJsonLimited } from "./http-utils.mjs";
+import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
 import { createRateLimiter, RATE_LIMIT_POLICIES } from "./rate-limit.mjs";
@@ -118,7 +119,7 @@ export default {
         return json(request, { error: "Invalid profile details", requestId: id }, 400, id);
       }
       try {
-        const result = await inTransaction(pool, (client) => client.query(
+        const result = await inAuthenticatedTransaction(pool, user, (client) => client.query(
           `UPDATE public.profiles
            SET display_name = $2, phone = $3, updated_at = now()
            WHERE user_id = $1::uuid
@@ -137,7 +138,7 @@ export default {
       const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.profileRead, id);
       if (limited) return limited;
       try {
-        const profileData = await inTransaction(pool, async (client) => {
+        const profileData = await inAuthenticatedTransaction(pool, user, async (client) => {
           const profileResult = await client.query(
             `INSERT INTO public.profiles(user_id, display_name)
              VALUES ($1::uuid, $2)
