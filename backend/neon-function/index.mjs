@@ -137,27 +137,50 @@ export default {
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
       const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.profileRead, id);
       if (limited) return limited;
+      const appContext = url.searchParams.get("context") || "customer";
+      if (!["customer", "shop_owner", "rider"].includes(appContext)) {
+        return json(request, { error: "Invalid app context", requestId: id }, 400, id);
+      }
       try {
         const profileData = await inAuthenticatedTransaction(pool, user, async (client) => {
-          const profileResult = await client.query(
-            `INSERT INTO public.profiles(user_id, display_name)
-             VALUES ($1::uuid, $2)
-             ON CONFLICT (user_id) DO UPDATE SET
-               display_name = CASE WHEN public.profiles.display_name = '' THEN EXCLUDED.display_name ELSE public.profiles.display_name END,
-               updated_at = now()
-             RETURNING user_id, display_name, phone`,
-            [user.id, user.name],
-          );
-          await client.query("SELECT public.ensure_customer_role($1::uuid)", [user.id]);
+          let profile;
+          if (appContext === "customer") {
+            // Public self-registration is restricted to Customer. Never run this
+            // bootstrap from Shop/Rider shells, where OAuth may create an Auth identity.
+            const profileResult = await client.query(
+              `INSERT INTO public.profiles(user_id, display_name)
+               VALUES ($1::uuid, $2)
+               ON CONFLICT (user_id) DO UPDATE SET
+                 display_name = CASE WHEN public.profiles.display_name = '' THEN EXCLUDED.display_name ELSE public.profiles.display_name END,
+                 updated_at = now()
+               RETURNING user_id, display_name, phone`,
+              [user.id, user.name],
+            );
+            profile = profileResult.rows[0];
+            await client.query("SELECT public.ensure_customer_role($1::uuid)", [user.id]);
+          } else {
+            // Privileged app shells are read-only identity checks until Admin provisioning
+            // has created both the profile and the exact single active role.
+            const profileResult = await client.query(
+              `SELECT user_id, display_name, phone
+               FROM public.profiles WHERE user_id = $1::uuid`,
+              [user.id],
+            );
+            profile = profileResult.rows[0];
+          }
           const rolesResult = await client.query(
             "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
             [user.id],
           );
           return {
-            profile: profileResult.rows[0],
+            profile,
             roles: rolesResult.rows.map((row) => row.role),
           };
         });
+        const expectedRole = appContext === "customer" ? "customer" : appContext;
+        if (!profileData.profile || profileData.roles.length !== 1 || profileData.roles[0] !== expectedRole) {
+          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
+        }
         return json(request, {
           user: profileData.profile,
           roles: profileData.roles,
