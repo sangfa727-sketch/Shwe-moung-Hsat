@@ -32,7 +32,7 @@
 | `GET /health` | Database connectivity check |
 | `GET /v1/me` | Authenticated user's own profile and assigned roles |
 | `PATCH /v1/me` | Own display name and phone update |
-| `POST /v1/role-requests` | Shop Owner/Rider application submission; does not grant elevated roles |
+| `POST /v1/role-requests` | Legacy self-service endpoint still present; prohibited by the approved single-role policy and must be removed before release |
 
 အခြား business endpoints များ မရှိသေးပါ။ ထို့ကြောင့် အောက်ပါလုပ်ငန်းများကို Neon-backed multi-device production workflow အဖြစ် မသုံးနိုင်သေးပါ။
 
@@ -49,11 +49,13 @@
 
 Logical roles: `customer`, `shop_owner`, `shop_staff`, `rider`, `admin`, `super_admin`.
 
-- Public registration: Customer, Shop Owner application, Rider application.
-- Shop Staff: Shop Owner invitation only.
+- Public registration: Customer only.
+- Shop Owner: externally recruited; candidate signs up with their own email through the Shop App; Admin explicitly approves and provisions a single Shop Owner role.
+- Rider: externally recruited and provisioned by Admin; no public Rider application.
+- Shop Staff: hired outside the app; no public signup or role application. Any future access must use a controlled, shop-scoped least-privilege process.
 - Admin and Super Admin: controlled internal provisioning only.
-- Shop Owner/Rider applications remain Customer until an authorized approval and provisioning workflow grants the role.
-- Current persisted role schema supports only Customer, Shop Owner, Rider and Admin. Shop Staff and Super Admin are not yet implemented end-to-end.
+- Every account must have exactly one active application role. Customer + Shop Owner, Customer + Rider, and all other multi-role combinations are prohibited.
+- Current persisted schema and frontend/backend still contain legacy multi-role and role-request assumptions; see `docs/SINGLE_ROLE_ADMIN_PROVISIONING_POLICY.md`. The policy is not yet enforced end-to-end.
 
 ## Security and readiness constraints
 
