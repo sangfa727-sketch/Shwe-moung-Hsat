@@ -44,12 +44,29 @@ jobs:
       - name: Build static export for GitHub Pages
         env:
           GITHUB_PAGES: "true"
-          NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
-          NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
+          # Public runtime endpoints are configured per deployment target in
+          # GitHub Actions repository Variables. Never bake Development URLs
+          # into the production Pages artifact.
+          NEXT_PUBLIC_NEON_AUTH_URL: ${{ vars.PAGES_NEON_AUTH_URL }}
+          NEXT_PUBLIC_NEON_API_URL: ${{ vars.PAGES_NEON_API_URL }}
         run: |
           set -euo pipefail
-          test -n "$NEXT_PUBLIC_NEON_AUTH_URL"
-          test -n "$NEXT_PUBLIC_NEON_API_URL"
+          if [ -z "$NEXT_PUBLIC_NEON_AUTH_URL" ] || [ -z "$NEXT_PUBLIC_NEON_API_URL" ]; then
+            echo "Set PAGES_NEON_AUTH_URL and PAGES_NEON_API_URL in GitHub Actions Variables before publishing."
+            exit 1
+          fi
+          case "$NEXT_PUBLIC_NEON_AUTH_URL" in
+            *"ep-quiet-surf-biew92on"*|*"br-cool-grass-bid0kcxw"*)
+              echo "Refusing to publish with the known Development Neon Auth endpoint."
+              exit 1
+              ;;
+          esac
+          case "$NEXT_PUBLIC_NEON_API_URL" in
+            *"br-cool-grass-bid0kcxw"*)
+              echo "Refusing to publish with the known Development Neon API endpoint."
+              exit 1
+              ;;
+          esac
           npm run build
       - name: Set up Pages
         uses: actions/configure-pages@v5
