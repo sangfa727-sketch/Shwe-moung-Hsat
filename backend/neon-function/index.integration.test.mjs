@@ -291,10 +291,10 @@ describe("Neon Function fetch integration", () => {
       `https://api.example.test/v1/me?user_id=${attackerUserId}&context=customer`,
     ));
     expect(response.status).toBe(200);
-    const profileRead = state.clientQuery.mock.calls.find(([sql]) =>
-      sql.includes("FROM public.profiles WHERE user_id"));
-    expect(profileRead[1]).toEqual([verifiedUserId]);
-    expect(profileRead[1]).not.toContain(attackerUserId);
+    const profileBootstrap = state.clientQuery.mock.calls.find(([sql]) =>
+      sql.includes("INSERT INTO public.profiles"));
+    expect(profileBootstrap[1][0]).toBe(verifiedUserId);
+    expect(profileBootstrap[1]).not.toContain(attackerUserId);
   });
 
   it("ignores caller-supplied owner IDs in profile PATCH and writes only the verified JWT subject", async () => {
