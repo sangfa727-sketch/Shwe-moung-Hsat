@@ -1045,7 +1045,7 @@ export function AdminRiders({ state, setState, showToast }: {
               };
             });
             setDeleteId(null);
-            showToast("Rider ဖျဖျပြီးပါပြီ");
+            showToast("Rider ဖျက်ပြီးပါပြီ");
           }}
         />
       )}
