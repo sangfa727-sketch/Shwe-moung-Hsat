@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { validateMigrationFiles } from "../scripts/validate-migrations.mjs";
 
 const migration = (version, name, extra = "") => ({
-  name: `${String(version).padStart(4, "0")}_${name}.sql`,
-  sql: `INSERT INTO public.schema_migrations(version, name) VALUES (${version}, '${name}') ON CONFLICT (version) DO NOTHING;\n${extra}`,
+  name: String(version).padStart(4, "0") + "_" + name + ".sql",
+  sql: "INSERT INTO public.schema_migrations(version, name) VALUES (" + version + ", '" + name + "') ON CONFLICT (version) DO NOTHING;\n" + extra,
 });
 
 test("accepts a contiguous migration sequence with matching history metadata", () => {
@@ -12,9 +13,10 @@ test("accepts a contiguous migration sequence with matching history metadata", (
     migration(1, "core_schema"),
     migration(2, "role_registration_requests"),
     migration(3, "single_role_per_account"),
+    migration(4, "restrict_customer_role_helper"),
   ]);
   assert.equal(result.ok, true, result.errors.join("\n"));
-  assert.equal(result.migrations.length, 3);
+  assert.equal(result.migrations.length, 4);
 });
 
 test("rejects a filename/history version mismatch", () => {
@@ -56,4 +58,20 @@ test("rejects unexpected migration filenames", () => {
   const result = validateMigrationFiles([{ name: "README.sql", sql: "SELECT 1;" }]);
   assert.equal(result.ok, false);
   assert.match(result.errors.join(" "), /Unexpected migration filename/);
+});
+
+test("migration 0004 revokes PUBLIC helper execution without granting runtime in the app migration", async () => {
+  const sql = await readFile(new URL("../db/migrations/0004_restrict_customer_role_helper.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes("REVOKE EXECUTE ON FUNCTION public.ensure_customer_role(uuid) FROM PUBLIC"));
+  assert.ok(!sql.includes("GRANT EXECUTE ON FUNCTION public.ensure_customer_role(uuid) TO smh_api_runtime"));
+});
+
+test("runtime provisioning is profile-only and rejects unsafe or inherited roles", async () => {
+  const sql = await readFile(new URL("../db/provisioning/0001_profile_runtime_grants.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes("rolsuper") && sql.includes("rolbypassrls"));
+  assert.ok(sql.includes("pg_auth_members"));
+  assert.ok(sql.includes("GRANT SELECT (user_id, role)"));
+  assert.ok(sql.includes("GRANT EXECUTE ON FUNCTION public.ensure_customer_role(uuid) TO smh_api_runtime"));
+  assert.ok(sql.includes("REVOKE ALL PRIVILEGES ON TABLE public.role_requests"));
+  assert.ok(!sql.includes("ALTER ROLE") && !sql.includes("PASSWORD "));
 });

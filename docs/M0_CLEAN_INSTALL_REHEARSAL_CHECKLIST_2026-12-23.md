@@ -1,107 +1,45 @@
 # M0 Clean-Install Rehearsal — Execution Checklist
 
-**Status:** Prepared checklist; no branch creation, SQL, grants, Auth changes, Function deployment, or Production access performed.
-**Code target:** `feat/neon-backend-foundation`
-**Database target for a future rehearsal:** disposable child branch of Neon Development only.
+**Status:** Source artifacts prepared; migrations 0001–0003 were rehearsed on a disposable Development child branch. Migration 0004 and runtime provisioning have not been applied.
+**Code target:** feat/neon-backend-foundation
+**Database target:** Disposable child branch m0-clean-install-rehearsal-2026-12-23 only.
 **Production:** Explicitly excluded.
 
-## 1. Release decision
+## 1. Verified rehearsal evidence
 
-A clean install is **not yet reproducible** from the committed application migrations alone. Do not label M0 complete and do not proceed to Production bootstrap.
+- Neon project: steep-hill-42532956.
+- Parent Development branch: br-cool-grass-bid0kcxw.
+- Disposable child branch: br-floral-queen-bia1g46l.
+- Database: shwe_mong_hsat, PostgreSQL 17.12.
+- Fresh public schema was created on the child branch; Neon Auth schema/table was preserved.
+- neon_auth."user" exists and contained zero users at rehearsal time.
+- pgcrypto was installed in public.
+- Migration 0001–0003 applied successfully in order.
+- Post-apply verification found 18 public tables, history rows 1–3, the unique user_roles(user_id) constraint, and the expected SECURITY DEFINER helper definition.
+- RLS remains disabled on the 18 public tables; no operational API is authorized.
 
-The minimum source set currently consists of:
+## 2. Findings and remediation source artifacts
 
-1. `db/migrations/0001_core_schema.sql`
-2. `db/migrations/0002_role_registration_requests.sql`
-3. `db/migrations/0003_single_role_per_account.sql` (Development has already applied version 3; a fresh branch needs the complete ordered migration chain)
+1. Migration 0003 left default PUBLIC EXECUTE on ensure_customer_role(uuid) in the clean rehearsal. Migration 0004 now revokes it.
+2. Fresh schema had no profile privileges for smh_api_runtime; a separate profile-only provisioning artifact is prepared at db/provisioning/0001_profile_runtime_grants.sql.
+3. The runtime artifact checks role existence, safe role attributes and absence of inherited memberships before granting access.
+4. The current API source exposes only health and profile GET/PATCH. It has no role-request API. No role_requests access is granted.
+5. The current migration source validator checks filename sequence/history metadata; it is not a database migration runner and does not prove live schema equivalence.
 
-These SQL files do not provision the restricted Function runtime role, its exact grants, or the `public.ensure_customer_role(uuid)` helper. Migration 0001 also depends on Neon Managed Auth's `neon_auth."user"` relation and pgcrypto availability/privileges.
+## 3. Remaining acceptance gates
 
-## 2. Preconditions before a disposable rehearsal
+- [ ] Review and run the migration source tests and CI.
+- [ ] Review migration 0004 on the disposable branch before applying.
+- [ ] Apply migrations 0001–0004 transactionally with a strict runner.
+- [ ] Apply the separate provisioning artifact after explicit approval.
+- [ ] Verify helper ACL has no PUBLIC EXECUTE and runtime EXECUTE only.
+- [ ] Verify exact profile column privileges and denied operational/role_requests access.
+- [ ] Run authenticated profile GET/PATCH using the actual restricted runtime credential.
+- [ ] Run unauthenticated 401 and fail-closed rate-limit tests.
+- [ ] Test role bootstrap with a pre-provisioned non-Customer role.
+- [ ] Prove rerun/drift behavior against the live catalog.
+- [ ] Complete M0 report with exact branch, commit, catalog timestamp and test evidence.
 
-- [ ] Confirm Neon project `steep-hill-42532956`.
-- [ ] Confirm source branch is Development `br-cool-grass-bid0kcxw`.
-- [ ] Create/use a disposable child branch only after explicit approval for branch creation.
-- [ ] Confirm the child branch has the required Neon Managed Auth schema and user relation; record the supported way it is provisioned.
-- [ ] Confirm pgcrypto availability, owner, schema, and migration-actor privileges.
-- [ ] Capture the exact migration actor and ensure it is not the Function runtime identity.
-- [ ] Capture exact live role attributes, role membership/inheritance, schema ACLs, table/column ACLs, sequence ACLs, function definitions/ACLs, object ownership, and default privileges.
-- [ ] Do not copy the privileged `shwe_mong_hsat_app` credential into Function configuration.
+## 4. Change-control boundary
 
-## 3. Migration runner requirements
-
-Before running migrations on a clean branch, the runner must:
-
-1. Apply migrations in ascending version order.
-2. Compare every existing `schema_migrations.version` row with the exact expected migration name; stop on a mismatch.
-3. Execute each migration transactionally where supported.
-4. Insert the migration-history row only after all statements for that migration succeed.
-5. Fail closed on object-definition drift. `IF NOT EXISTS` and `ON CONFLICT DO NOTHING` are not schema-equivalence checks.
-6. Reject duplicate role rows before enforcing the unique `user_roles(user_id)` invariant.
-7. Verify the expected constraint and helper definition after execution, not only the history row.
-8. Never silently skip an unknown or out-of-order migration.
-
-**Known migration concern:** Migration 0003 adds `user_roles_one_role_per_user` without checking whether an equivalent constraint already exists. It is not safely rerunnable as written. Do not edit an already-applied migration in place; if hardening is required, prepare a separately reviewed forward migration or runner guard.
-
-## 4. Runtime provisioning is a separate privileged stage
-
-Do not create a speculative SQL provisioning script from the prose ACL summary. The authoritative script can only be generated after exact live definitions and grants have been captured and reconciled.
-
-The reviewed artifact must specify:
-
-- Exact restricted role attributes and LOGIN status.
-- Explicit role memberships (prefer none unless proven necessary).
-- `public` schema USAGE only as required; no CREATE.
-- Narrow column-level privileges matching the current Function SQL.
-- No runtime privileges on operational tables, sequences, or unrelated schemas.
-- Exact `ensure_customer_role(uuid)` definition, owner, SECURITY DEFINER, fixed search_path, and ACL.
-- No PUBLIC EXECUTE on the application helper.
-- No secrets or connection strings in Git.
-
-Current least-privilege review identified excess table-level SELECT on `profiles`, `role_requests`, and `user_roles`, plus `role_requests` UPDATE grants not used by current routes. The currently inspected Function source has no role-request endpoint, so the live Development role-request grants are legacy/excess relative to this source snapshot. Treat the proposed revocation/narrowing as a review delta only; it has not been approved or applied.
-
-## 5. Identity and role-policy gates
-
-- Public signup is Customer-only.
-- Shop Owner candidate is recruited externally, receives Shop App access from Admin, signs up with their own email, and receives no Shop permission until Admin approves the exact authenticated account UUID.
-- Shop Owner approval must atomically replace the previous role with the exclusive Shop Owner role and bind the approved Shop.
-- Rider is Admin-provisioned only; no public Rider application.
-- Shop Staff are hired externally and, if later enabled, receive shop-scoped membership through a controlled process; no public Staff signup.
-- Admin and Super Admin are internal provisioning only.
-- No account may hold two active application roles. Customer must not remain assigned alongside Shop Owner, Rider, Admin, or another exclusive role.
-
-The current Function source has no Admin provisioning endpoint and no Shop Owner candidate approval workflow. Do not infer completion from the frontend app shell.
-
-## 6. Signed context / RLS gate
-
-The Node HMAC signed-context helper is an isolated prototype. There is no committed PostgreSQL verifier/key-custody implementation or RLS policy set that makes its GUC trustworthy. A SQL-capable runtime can set a custom GUC unless PostgreSQL independently validates the MAC and claims.
-
-Therefore:
-
-- Do not wire the signer into protected routes.
-- Do not configure a signing secret.
-- Do not treat `app.signed_context` as authenticated identity.
-- Do not enable RLS based on the prototype.
-- Resolve database-side cryptographic verification, key custody, replay semantics, and cross-runtime known-answer tests first.
-- Test connection-pool A→B reuse and negative cross-user/cross-shop access before enabling operational APIs.
-
-## 7. Disposable rehearsal acceptance
-
-A future rehearsal may be called successful only when all of the following are evidenced on the disposable Development child branch:
-
-- [ ] Neon Auth prerequisite is present and verified.
-- [ ] All migrations apply in order on an empty application schema.
-- [ ] Re-running the migration runner safely verifies exact state without silently accepting drift.
-- [ ] Migration history exactly matches expected versions and names.
-- [ ] Role constraint and helper definition match reviewed expectations.
-- [ ] Runtime role is least-privileged and cannot access operational tables/sequences.
-- [ ] Profile GET/PATCH work using the restricted runtime identity. The currently inspected `backend/neon-function/index.mjs` exposes no `/v1/role-requests` route; do not include role-request API tests unless a later audited commit restores that route.
-- [ ] Unauthenticated protected requests return 401.
-- [ ] Role bootstrap cannot add Customer to a pre-provisioned non-Customer account.
-- [ ] No multi-role account can be persisted.
-- [ ] Function health and authenticated API smoke tests pass against that child branch.
-- [ ] No Production resource was selected or modified.
-
-## 8. Change-control boundary
-
-This checklist authorizes no Neon branch creation, SQL execution, migration, DDL, role creation/alteration, GRANT/REVOKE, RLS, Auth configuration, secret change, Function deployment, Production operation, or PR merge. Obtain explicit approval for the exact target and change set before any such operation.
+This checklist does not authorize SQL execution, migration, DDL, role changes, GRANT/REVOKE, RLS, Auth configuration, credential changes, Function deployment, Production operations, or PR merge. Obtain explicit approval for the exact target and operation.

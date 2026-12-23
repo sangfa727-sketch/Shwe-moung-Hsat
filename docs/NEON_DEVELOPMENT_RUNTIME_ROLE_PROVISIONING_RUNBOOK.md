@@ -1,138 +1,70 @@
 # Neon Development Runtime Role — Reproducible Provisioning Runbook
 
-Status: operational runbook / preflight only. This document does not execute SQL and does not authorize DDL, grants, role changes, RLS changes, Production changes, or deployment.
+Status: reviewed source artifacts and preflight only. No SQL, grants, role changes, RLS changes, Production changes, or deployment are authorized by this document.
 
-## 1. Purpose and current gap
+## 1. Current source scope
 
-The application migrations `db/migrations/0001_core_schema.sql` and `db/migrations/0002_role_registration_requests.sql` create application tables and role-request structures. They do **not** provision the restricted API runtime role or its grants/helper function.
+The audited Function source currently exposes only:
+- GET /health
+- GET /v1/me
+- PATCH /v1/me
 
-Development was manually configured with a restricted role named `smh_api_runtime`. The Neon Function must connect with that restricted role, not the highly privileged bootstrap/migration role `shwe_mong_hsat_app`.
+There is no /v1/role-requests endpoint in the current source. Do not grant role_requests access or test role-request APIs unless a later audited source commit adds that route.
 
-A clean branch restored from committed migrations alone is therefore not yet guaranteed to be API-runnable. Treat runtime-role provisioning as a separate, controlled infrastructure prerequisite until it is made reproducible and verified.
+The Function must connect as smh_api_runtime, never as the elevated migration/bootstrap role shwe_mong_hsat_app.
 
-## 2. Known verified Development state (2026-12-20)
+## 2. Application migrations
 
-The following were read-only verified against the Development branch:
+The current ordered application migration chain is:
+1. db/migrations/0001_core_schema.sql
+2. db/migrations/0002_role_registration_requests.sql (legacy table only; no current API route)
+3. db/migrations/0003_single_role_per_account.sql
+4. db/migrations/0004_restrict_customer_role_helper.sql
 
-- `smh_api_runtime` has `rolsuper=false`, `rolcreaterole=false`, `rolcreatedb=false`, `rolreplication=false`, and `rolbypassrls=false`.
-- Runtime access is intentionally limited to:
-  - `profiles`: SELECT plus column-level INSERT/UPDATE for the approved profile fields.
-  - `role_requests`: SELECT plus column-level INSERT/UPDATE for the approved request fields.
-  - `user_roles`: SELECT only.
-  - `public.ensure_customer_role(uuid)`: EXECUTE granted to the runtime role; PUBLIC EXECUTE revoked.
-- The helper is `SECURITY DEFINER`, owned by `shwe_mong_hsat_app`, with fixed `search_path = pg_catalog, public`.
-- Runtime role has no SELECT/INSERT/UPDATE/DELETE on operational tables including shops, menus, orders, riders, settlements, wards, and related operational tables.
-- Development application tables had no RLS policies at the time of verification.
-- The original `shwe_mong_hsat_app` role has elevated capabilities including CREATEROLE, CREATEDB, REPLICATION and BYPASSRLS. It must not be used as the application runtime identity.
-- Production `main` was not changed as part of this verification.
+Migration 0004 revokes PostgreSQL-default PUBLIC EXECUTE on public.ensure_customer_role(uuid). It does not grant runtime access. Restricted runtime grants are kept in a separate privileged provisioning artifact.
 
-These facts are a dated snapshot, not a substitute for rechecking the live catalog before any provisioning or deployment.
+## 3. Reviewed provisioning artifact
 
-## 2.1 Updated least-privilege findings (2026-12-23)
+File: db/provisioning/0001_profile_runtime_grants.sql
 
-A later read-only Development ACL inventory supersedes the older summary above for the exact privilege shape. It confirms:
+The artifact:
+- Requires a pre-existing smh_api_runtime login role.
+- Fails closed if the role is absent, has elevated attributes, or inherits another role.
+- Grants schema USAGE only.
+- Grants profile column SELECT/INSERT/UPDATE needed by current GET/PATCH queries.
+- Grants user_roles(user_id, role) SELECT and helper EXECUTE.
+- Revokes role_requests and all operational table privileges, plus sequence privileges.
+- Contains no credentials and does not create/change a password.
 
-- `profiles`, `role_requests`, and `user_roles` have table-level SELECT for `smh_api_runtime`; this is broader than column-level SELECT and, with RLS currently disabled, permits row/column reads at the database privilege layer. Current API query predicates constrain the implemented profile/request routes, but this is not a substitute for RLS or least-privilege grants.
-- `role_requests` has column-level UPDATE on `applicant_name`, `phone`, `requested_role`, `requested_at`, `shop_name`, and `vehicle_note`. The current API has no role-request edit endpoint, so these UPDATE privileges appear unnecessary and should be reviewed for reduction.
-- Runtime column-level INSERT remains limited to the approved profile/request fields described in `M0_REPRODUCIBLE_BASELINE_AUDIT_2026-12-23.md`.
-- Runtime has `USAGE` on `public` but no `CREATE`; it has no explicit access to the inspected application sequences. The application helper remains separately EXECUTE-granted to runtime, with no PUBLIC EXECUTE.
-- `shwe_mong_hsat_app` has `USAGE` on `neon_auth` with grant option and SELECT/REFERENCES grant-option access on inspected Neon Auth tables. Keep this provisioning identity separate from Function runtime.
-- PostgreSQL-default PUBLIC EXECUTE on inspected pgcrypto functions is distinct from the restricted application helper ACL.
+The artifact does not create the login role or configure its secret. Those are separate Neon credential-management operations and require independent review.
 
-**Action:** Update the intended provisioning artifact only after the exact required API column set is approved. Do not copy the current Development grants wholesale into a clean branch. No GRANT/REVOKE or role change was made during this audit.
+## 4. Required verification
 
-## 3. Non-negotiable security invariants
+On a disposable Development child branch only:
+- Apply migrations 0001–0004 transactionally through the reviewed runner.
+- Apply the separate provisioning artifact using a privileged migration identity, only after explicit approval.
+- Verify role attributes, no inherited memberships, schema USAGE/no CREATE, exact column ACLs, no role_requests/operational table access, no sequence access, and no PUBLIC helper EXECUTE.
+- Connect using the actual runtime credential and execute profile GET/PATCH queries.
+- Verify ensure_customer_role cannot add Customer to an account that already has another role.
+- Verify unauthenticated protected routes return 401 and missing rate-limit configuration fails closed.
+- Verify no direct runtime mutation of user_roles and no access to operational tables.
 
-1. The Function's `DATABASE_URL` must authenticate as `smh_api_runtime` (or a future equally restricted role), never the migration/bootstrap owner.
-2. The runtime role must not be superuser, role creator, database creator, replication-capable, or RLS-bypass capable.
-3. Do not grant schema-wide or table-wide privileges where column-level grants are required.
-4. Do not grant runtime access to operational tables until their authorization model, RLS policies, and cross-tenant tests are approved and complete.
-5. The customer-role helper must remain narrow, SECURITY DEFINER, fixed-search-path, and non-executable by PUBLIC.
-6. The helper must validate/insert only the permitted base customer role; it must not become a generic role-grant function.
-7. No secret, connection string, password, API key, or credential may be committed to Git.
-8. Runtime grants must be checked using the actual runtime role, not inferred from the migration owner.
-9. All setup and verification in this runbook is Development-only. Production requires a separate explicit approval and independent review.
+## 5. Important remaining security limitation
 
-## 4. Required provisioning artifact before calling setup reproducible
+The helper accepts a caller-supplied UUID. The current Node API passes the verified JWT subject, but the database helper itself does not cryptographically bind that UUID to the authenticated request. Keep its EXECUTE privilege limited to the trusted Function runtime; do not treat it as a generic role-management interface.
 
-Do not copy SQL from memory or recreate grants from an incomplete description. First capture and review the authoritative Development definitions for:
+RLS is not yet enabled on the application tables. Do not expose operational APIs or grant operational privileges until database-verifiable actor context, tenant-scoped RLS policies, and adversarial cross-user/cross-shop tests are complete.
 
-- role attributes and membership/inheritance;
-- schema USAGE;
-- exact table-level and column-level privileges;
-- helper function body, owner, SECURITY DEFINER flag, function configuration/search_path, and ACL;
-- default privileges affecting future tables/functions;
-- current migration versions and object ownership.
+## 6. Approval boundary
 
-The reviewed artifact should be version-controlled as a dedicated, idempotent provisioning script or migration **only after** the exact SQL is derived from the live catalog and approved. It must contain no credentials. Prefer a separate infrastructure-provisioning step over embedding privileged role creation in ordinary application migrations.
-
-## 5. Safe execution sequence (future, approval-gated)
-
-### Preflight — read-only
-
-- Confirm the target is Neon project `steep-hill-42532956`, Development branch `br-cool-grass-bid0kcxw`, database `shwe_mong_hsat`.
-- Confirm the Production branch is not selected.
-- Export/record current role attributes, grants, function definition/ACL, object owners, and migration versions.
-- Confirm the existing API connection identity and do not display credentials.
-- Compare current catalog state with the reviewed provisioning artifact.
-- Stop on unexpected role ownership, grants, policies, or object drift.
-
-### Apply — requires fresh explicit approval
-
-- Apply only the reviewed Development provisioning artifact.
-- Do not use a broad owner credential as the Function's runtime secret.
-- Do not add operational table privileges, RLS policies, new application schema, or data backfill as part of this setup unless separately approved.
-- Record exact branch, script hash, operator, timestamp, and outcome.
-
-### Verify — read-only after apply
-
-Run checks as both the restricted runtime role and an administrative read-only auditor:
-
-- role attributes are all least-privilege;
-- expected profile/request column privileges are present;
-- `user_roles` is read-only;
-- all operational table privileges remain denied;
-- helper owner, SECURITY DEFINER, fixed search_path, and ACL are correct;
-- PUBLIC cannot execute the helper;
-- no unexpected default privileges or grants exist;
-- the Function health endpoint connects using the restricted identity;
-- unauthenticated protected API requests still return 401.
-
-A verification report must identify the branch and catalog timestamp. Do not include secrets.
-
-## 6. Clean-branch reproducibility test
-
-Before describing setup as reproducible, use a disposable Development/test branch or equivalent isolated clone:
-
-1. Apply only committed application migrations in order.
-2. Apply the separately reviewed provisioning artifact using its intended privileged setup identity.
-3. Configure the Function with a secret reference to the restricted runtime connection string.
-4. Verify the role/grant invariants above.
-5. Run authenticated API tests with a safe test account.
-6. Confirm the runtime cannot read operational tables or mutate user_roles directly.
-7. Confirm the helper can bootstrap only the customer role.
-8. Confirm no test or setup step touches Production.
-
-Do not use Production as a test target.
-
-## 7. Current limitations / blockers
-
-- The exact live SQL definition for all manual grants/helper provisioning has not yet been committed as a reviewed, reproducible artifact.
-- The real Neon Auth user-token E2E sequence is still pending.
-- The application schema currently has no tenant-aware RLS policies.
-- The current Function endpoints are limited to `GET /health`, `GET /v1/me`, and `PATCH /v1/me`. There is no role-request API route in the audited source; operational order/address APIs must remain unavailable until authorization/RLS are ready.
-- No automated migration currently provisions `smh_api_runtime` from a clean branch.
-
-## 8. Approval boundary
-
-This runbook is documentation only. It does not authorize:
-
+This runbook and SQL artifact do not authorize:
+- running migration 0004 or the provisioning script;
 - CREATE/ALTER/DROP ROLE or FUNCTION;
-- GRANT/REVOKE;
-- any schema migration or DDL;
-- RLS enablement or policy changes;
-- changing the Function's database credential;
-- Production branch access or mutation;
+- GRANT/REVOKE on any live branch;
+- RLS or policy changes;
+- changing Function credentials or Auth configuration;
+- deploying the Function;
+- Production access or changes;
 - PR merge.
 
-Obtain explicit approval for the concrete Development SQL/artifact and its exact target before execution.
+Obtain explicit approval for the exact Development target and SQL set before execution.
