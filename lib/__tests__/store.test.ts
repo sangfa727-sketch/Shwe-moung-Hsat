@@ -57,6 +57,24 @@ describe("persisted state shape validation", () => {
     expect(isValidStoredStateShape({ ...state, orders: undefined })).toBe(false);
     expect(isValidStoredStateShape({ ...state, schemaVersion: 1, orders: undefined })).toBe(true);
   });
+
+  it("rejects malformed nested records before migrations dereference them", () => {
+    const state = seedState();
+    expect(isValidStoredStateShape({ ...state, wards: [null] })).toBe(false);
+    expect(isValidStoredStateShape({ ...state, wards: [{ ...state.wards[0], deliveryFee: "free" }] })).toBe(false);
+    expect(isValidStoredStateShape({ ...state, shops: [null] })).toBe(false);
+    expect(isValidStoredStateShape({ ...state, items: [{ ...state.items[0], optionPrices: [] }] })).toBe(false);
+    expect(isValidStoredStateShape({ ...state, cart: { ...state.cart, lines: [null] } })).toBe(false);
+    expect(isValidStoredStateShape({ ...state, riders: [null] })).toBe(false);
+    expect(isValidStoredStateShape({ ...state, orders: [{ ...state.orders[0], history: [null] }] })).toBe(false);
+    expect(isValidStoredStateShape({ ...state, orders: [{ ...state.orders[0], items: [null] }] })).toBe(false);
+  });
+
+  it("keeps supported v1 snapshots without orders valid when their core collections are sound", () => {
+    const state = seedState();
+    const { orders: _orders, ...v1 } = state;
+    expect(isValidStoredStateShape({ ...v1, schemaVersion: 1 })).toBe(true);
+  });
 });
 
 describe("multi-tab localStorage compare-and-set", () => {
