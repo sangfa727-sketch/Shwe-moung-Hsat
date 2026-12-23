@@ -43,7 +43,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
       if (socialError) throw socialError;
       // If the SDK completes through its popup flow, hydrate the server-owned profile here.
       // Full-page OAuth redirects reload the app and are hydrated by App's session effect.
-      const profile = await loadNeonProfile();
+      const profile = await loadNeonProfile(appContext);
       showToast("Google အကောင့်ဖြင့် ဝင်ပြီးပါပြီ");
       onDone(profile);
     } catch (err) {
@@ -135,10 +135,10 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
           setAccountCreated(true);
         }
         // Customer self-registration is the only public signup flow.
-        await loadNeonProfile(); // Bootstrap the server-owned profile before updating contact details.
+        await loadNeonProfile(appContext); // Bootstrap the server-owned profile before updating contact details.
         await saveNeonProfile({ name: name.trim(), phone: normalizePhone(phone) });
         // Reload the server-owned profile after contact details are saved.
-        const profile = await loadNeonProfile();
+        const profile = await loadNeonProfile(appContext);
         showToast("Customer အကောင့်ဖွင့်ပြီးပါပြီ");
         setAccountCreated(false);
         onDone(profile);
@@ -147,7 +147,7 @@ export function AuthScreen({ appContext, onDone, onGuest, showToast }: {
           email: email.trim(), password,
         });
         if (signInError) throw signInError;
-        const profile = await loadNeonProfile();
+        const profile = await loadNeonProfile(appContext);
         showToast("အကောင့်ဝင်ပြီးပါပြီ");
         onDone(profile);
       }
