@@ -1,5 +1,6 @@
 import type { Order, OrderItem, Rider } from "./types";
 import { formatMMK } from "./logic";
+import { mutateOrder, type OrderMutationResult } from "./order-logic";
 
 /**
  * Milestone 3 — rider delivery + settlement (pure logic, unit-tested).
@@ -626,6 +627,17 @@ export function findRiderOrder(orders: Order[], riderId: string, orderId: string
   if (!riderId || !orderId) return undefined;
   const matches = orders.filter((order) => order.id === orderId && order.riderId === riderId);
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Revalidate rider ownership against the latest order snapshot before any rider-side mutation. */
+export function mutateRiderOrder(
+  orders: Order[], riderId: string, orderId: string, shopId: string,
+  update: (current: Order) => Order | null,
+): OrderMutationResult {
+  if (!riderId?.trim()) return { ok: false, reason: "rejected", orders };
+  return mutateOrder(orders, orderId, shopId, (current) =>
+    current.riderId === riderId ? update(current) : null,
+  );
 }
 
 /** The rider's work queue, each group sorted by promised ETA deadline. */
