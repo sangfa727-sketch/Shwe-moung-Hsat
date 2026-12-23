@@ -67,6 +67,18 @@ Files inspected: `backend/neon-function/signed-context.mjs`, `backend/neon-funct
 
 Keep the signed-context code as an isolated, tested source prototype only. Do not set signing-key secrets, wire it into API routes, trust the GUC, create a verifier/key table, or enable RLS on its basis. First resolve the database-verifier cryptographic comparison and key-custody design; then implement known-answer cross-runtime tests, tampering/expiry/audience tests, replay decision, same-client transaction tests, pool A→B reuse tests, and two-user RLS adversarial tests.
 
+### 3.1 Follow-up source verification against the current PR branch
+
+A follow-up read-only fetch of `backend/neon-function/index.mjs`, `http-utils.mjs`, `signed-context.mjs`, and `signed-context.test.mjs` confirms:
+
+- `index.mjs` imports `inTransaction` and the existing authentication/rate-limit helpers, but does not import `createContextSigner` or `inSignedContextTransaction`.
+- The current authenticated `/v1/me` and `/v1/role-requests` routes continue to bind SQL predicates/parameters to `user.id` from the verified Better Auth JWT. They do not use `app.signed_context`.
+- The Function's current PostgreSQL pool is created from `process.env.DATABASE_URL`; no signed-context key or signer configuration is read by this source.
+- Existing signed-context unit tests validate deterministic Node-side envelope construction, input/configuration rejection, transaction-local GUC setup on the same checked-out client, rollback/release on setup failure, and oversized-envelope rejection.
+- There is no PostgreSQL verifier implementation or verifier integration test in the inspected source. The tests do not establish that PostgreSQL can authenticate the envelope, prevent replay, or enforce cross-user RLS.
+
+This confirms the prototype is isolated from live route authorization. It is not a defect in the currently implemented `/v1/me` route by itself; it is a hard blocker to enabling future RLS-protected operational routes using this proposed mechanism.
+
 ## 4. Next actions
 
 1. Finish the read-only ACL inventory and reconcile it with the least-privilege grant proposal.
