@@ -125,34 +125,20 @@ Sources:
 
 No Function connection setting, deployment, extension, Data API, database schema, grant, RLS, Auth, or Production change was made by this assessment.
 
-## 5.3 Alternative worth testing — Neon Data API as a server-side RLS gateway (2026-12-23)
+## 5.3 Neon Data API — not selected for the current Function architecture (reviewed 2026-12-23)
 
-A separate possibility is to retain the existing Neon Function as the public application API, but have it call the Neon Data API over HTTPS for user-scoped database operations, forwarding the user's already-verified Managed Better Auth bearer JWT. This is **not** the same as exposing direct browser-to-database access, and it does not require changing the Function's existing pooled PostgreSQL connection for unrelated internal operations. The Data API would independently validate the JWT using the configured Neon Auth/JWKS integration and apply PostgreSQL role privileges and RLS.
+The earlier proposal to use Neon Data API as an RLS gateway is **superseded and should not be pursued for the current application architecture**.
 
-Relevant documented behavior:
+The current application is a custom Neon Function API using the Node.js `pg` driver and a server-side pooled PostgreSQL connection. It is not using PostgREST or a browser-side `supabase-js` database client that needs compatibility. The current Neon agent guidance positions Data API as a compatibility/migration path for existing PostgREST or Supabase database-client applications, not as the default authorization gateway for a new Function-backed application.
 
-- Neon Data API supports Managed Better Auth and is available on all Neon plans without a separate Data API charge; its database queries still consume compute and network transfer.
-- Managed Better Auth issues the `role: authenticated` claim; Data API uses that claim to select the PostgreSQL role, and `sub` supplies the identity used by `auth.user_id()` / `auth.uid()`.
-- Data API requests are authorized only by PostgreSQL GRANTs and RLS. With RLS disabled, an authenticated role with table grants can read all rows. The API itself is not an additional permission layer.
-- Data API supports CRUD and RPC. A single database function invoked through RPC is a candidate for preserving atomic multi-step business operations.
-- Data API's JWT/JWKS validation does not check the provider's live session state. A token issued before sign-out or revocation can remain usable until expiry; sensitive actions needing immediate revocation require a separate server-side session check.
-- The Data API can be provisioned with `add_default_grants: false`; this avoids automatically granting broad read/write access to all public tables. Its exposed schema list can also be restricted.
+Consequently:
+- Do not enable Data API merely to obtain `authenticated` roles, `auth.uid()`, or an alternate route to RLS.
+- Do not add a Data API HTTP hop between the existing Function and PostgreSQL without a separately demonstrated requirement and architecture review.
+- Do not expose the database directly to the browser. The browser continues to call the existing Function API.
+- If a future product decision introduces a real PostgREST/Supabase database-client compatibility requirement, reassess Data API then as a separate, explicitly approved architecture change.
 
-Read-only Development findings on 2026-12-23:
+**Preferred current direction:** retain Neon Function as the sole public business API and retain its existing PostgreSQL access path. Implement route-level authorization in the Function using the verified Managed Better Auth JWT subject, current database role/membership/capability state, parameterized SQL, and bounded transactions. Keep the runtime role least-privileged and operational routes disabled until their complete authorization and adversarial test suites pass.
 
-- Data API is currently **disabled** for `shwe_mong_hsat`.
-- Roles `authenticated`, `anonymous`, and `authenticator` are not currently present in the queried Development database catalog.
-- The current runtime role has only the existing narrow SELECT table grants on `profiles`, `role_requests`, and `user_roles`; no authenticated Data API grants were found.
-- All 18 public application tables currently have RLS disabled and FORCE RLS disabled. Therefore the database is **not safe to expose through Data API now**.
+This direction does **not** solve the separate database-side identity-context problem. A custom GUC is forgeable by a SQL role that can issue arbitrary SQL, and the Function must not treat a caller-supplied UUID or unverified claim as database-authenticated identity. The HMAC verifier still has an unresolved constant-time comparison requirement; `pg_session_jwt` still has the documented pooled-connection/JWK startup incompatibility and unverified Managed Auth `jti` compatibility. Do not implement RLS policies that rely on either unresolved mechanism. Continue evaluating a Neon-supported, pool-compatible way to establish database-verifiable request identity, or explicitly document and approve a threat model in which Function authorization plus least-privilege database access is the primary boundary and RLS is not yet enabled.
 
-Proposed isolated proof-of-concept gates (no action authorized yet):
-
-1. Use only a disposable Development child branch and explicit approval before enabling Data API there. Configure Managed Better Auth and `add_default_grants: false`; do not enable broad default grants.
-2. Prefer exposing a dedicated `api` schema containing only reviewed RPC entry points, rather than exposing every table in `public`. Confirm schema exposure, function EXECUTE privileges, underlying table/column privileges, and RLS semantics before writing any SQL.
-3. Keep the browser talking to the existing Function API. The Function forwards the end-user JWT to the Data API; never place a database owner/runtime connection string or privileged service token in the browser.
-4. Implement only a minimal profile/role-request proof first. Use invoker-safe RPC functions where possible, subject-bound RLS policies, and narrowly scoped grants. Any SECURITY DEFINER function must have a fixed search_path, a non-login owner, explicit subject checks, and an audited ACL.
-5. Prove that invalid signatures, wrong issuer/audience, wrong subject, missing role claim, expired tokens, cross-user reads/writes, and unauthorized RPC calls all fail closed. Test two distinct users and transaction atomicity.
-6. Confirm logout/revocation semantics; keep the Function's own session checks for operations requiring immediate revocation.
-7. Run Data API security advisors and inspect actual GRANT/RLS catalogs before considering any production design.
-
-**Current decision:** Data API is the strongest alternative to prototype before changing the existing pooled Function connection or implementing custom SQL HMAC verification. It is not approved for enablement yet. Do not enable it on Development or Production, create roles/schema/functions, add grants or RLS, change Function code/configuration, deploy, or merge without separate explicit approval. The current application remains on its existing API/DB path and all operational routes remain disabled.
+No Data API, extension, Auth, Function, DDL, grant, RLS, or Production change was made by this review. The previous Data API proof-of-concept checklist is withdrawn for the current architecture; it must not be interpreted as an implementation task or authorization.
