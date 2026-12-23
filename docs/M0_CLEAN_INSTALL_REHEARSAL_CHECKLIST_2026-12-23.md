@@ -58,7 +58,7 @@ The reviewed artifact must specify:
 - No PUBLIC EXECUTE on the application helper.
 - No secrets or connection strings in Git.
 
-Current least-privilege review identified excess table-level SELECT on `profiles`, `role_requests`, and `user_roles`, plus `role_requests` UPDATE grants not used by current routes. Treat the proposed revocation/narrowing as a review delta only; it has not been approved or applied.
+Current least-privilege review identified excess table-level SELECT on `profiles`, `role_requests`, and `user_roles`, plus `role_requests` UPDATE grants not used by current routes. The currently inspected Function source has no role-request endpoint, so the live Development role-request grants are legacy/excess relative to this source snapshot. Treat the proposed revocation/narrowing as a review delta only; it has not been approved or applied.
 
 ## 5. Identity and role-policy gates
 
@@ -95,7 +95,7 @@ A future rehearsal may be called successful only when all of the following are e
 - [ ] Migration history exactly matches expected versions and names.
 - [ ] Role constraint and helper definition match reviewed expectations.
 - [ ] Runtime role is least-privileged and cannot access operational tables/sequences.
-- [ ] Profile GET/PATCH and any still-enabled role-request route work using the restricted runtime identity.
+- [ ] Profile GET/PATCH work using the restricted runtime identity. The currently inspected `backend/neon-function/index.mjs` exposes no `/v1/role-requests` route; do not include role-request API tests unless a later audited commit restores that route.
 - [ ] Unauthenticated protected requests return 401.
 - [ ] Role bootstrap cannot add Customer to a pre-provisioned non-Customer account.
 - [ ] No multi-role account can be persisted.
