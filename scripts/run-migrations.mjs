@@ -45,13 +45,16 @@ export function planMigrations(source, appliedRows) {
     applied.set(version, String(row.name));
   }
   const sourceByVersion = new Map(source.map((m) => [m.version, m]));
+  const highestApplied = applied.size ? Math.max(...applied.keys()) : 0;
+  for (let version = 1; version <= highestApplied; version++) {
+    if (!applied.has(version)) errors.push(`Applied migration history has a gap at version ${version}`);
+  }
   for (const [version, name] of applied) {
     const file = sourceByVersion.get(version);
     if (!file) errors.push(`Database has unknown migration version ${version}; source file is missing`);
     else if (file.name !== name) errors.push(`Migration ${version} name drift: database="${name}", source="${file.name}"`);
   }
   const pending = source.filter((m) => !applied.has(m.version));
-  const highestApplied = applied.size ? Math.max(...applied.keys()) : 0;
   for (let i = 0; i < pending.length; i++) {
     if (pending[i].version !== highestApplied + i + 1) {
       errors.push(`Pending migration sequence is not contiguous at version ${pending[i].version}`);
