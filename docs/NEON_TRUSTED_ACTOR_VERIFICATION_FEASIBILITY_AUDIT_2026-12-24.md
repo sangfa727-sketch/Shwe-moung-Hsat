@@ -860,7 +860,7 @@ Read-only review of exact HEAD `b74aba57e55ed3f11ed389b53a66c5d0b72ae0cd`:
 
 - In Neon Auth mode, operational data starts from `seedState()`, not Neon business APIs. Operational workflow flags remain read-only/false.
 - Checkout handler explicitly refuses to submit an order in Neon mode. Customer order history, Owner management, Admin, and Rider operations are disabled or blocked.
-- Guest browsing can still render seeded local catalogue data; the source includes `isDemo` shop markers and a visible "နမူနာ" badge on marked shop cards. This is demonstration content, not live inventory, availability, pricing, or an actual fulfilment promise.
+- In the reviewed Neon Auth path, `seedState()` returns empty wards, shops, items, orders, and riders. Guest browsing therefore does not receive a populated catalogue from this initializer. `demoSeedState()` is a separate fixture builder and is not called by the reviewed App initialization path. If legacy localStorage/demo mode is ever re-enabled, retain explicit demo labels and never present those records as live inventory, availability, pricing, or fulfilment.
 - Customer addresses, favourites, and cart are client AppState fields. No Neon persistence/API for these records was found in the reviewed client/API scope. In Neon mode they are in-memory only and are not durable across reloads.
 - `lib/supabase.ts` still contains a broad legacy Supabase data adapter, including reads and diff-based writes for shops, menu items, orders, riders, wards, and settings. It is currently unreachable through the hard-disabled Supabase configuration guard; keep the guard intact until the adapter is retired or replaced under a separately tested change.
 
