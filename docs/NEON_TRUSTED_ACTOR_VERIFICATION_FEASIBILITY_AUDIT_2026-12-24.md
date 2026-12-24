@@ -886,3 +886,48 @@ The App initializes local operational/customer state once. When the Neon session
 **Blocker:** successful account switching does not reset/partition existing in-memory AppState. Keep operational/customer-data persistence and business workflows disabled until the client state isolation defect is fixed and verified. The seeded catalogue must continue to be identified as demo data.
 
 No application code, database, ACL, RLS, role, Auth configuration, secrets, deployment, or Production resources were changed by this audit. Only this evidence document is to be updated.
+
+## 21. Customer, Owner, Rider, Admin component and workflow-lock audit (2026-12-24)
+
+Read-only review at source HEAD `e216ab6b8bb1a881c1364f6293aa03fe2e8f1a87`:
+- `components/Customer.tsx`, `components/Orders.tsx`, `components/Owner.tsx`, `components/Rider.tsx`, `components/Admin.tsx`, `lib/seed.ts`, `lib/neon-operational-capabilities.ts`
+- App routing/prop wiring in `components/App.tsx`
+- Page wrappers: `app/customer/page.tsx`, `app/shop/page.tsx`, `app/rider/page.tsx`, `app/admin/page.tsx`
+
+### 21.1 Neon workflow lock controls confirmed
+
+- Customer cart entry checks `authEnabled` and refuses navigation to checkout, showing an explicit Neon backend-not-connected message.
+- Customer order-history entry is similarly blocked in Neon mode; the UI says Neon Order History API is not ready and does not present local demo orders as real history.
+- Shop Owner component receives `neonReadOnly` from the false `shopManagement` capability and returns a dedicated locked state before rendering local shop operations.
+- Rider component receives `neonReadOnly` from the false `riderDelivery` capability and returns a dedicated locked state before rendering local rider selection, delivery mutations, or settlement views.
+- Admin route is a static locked page and does not mount the Admin component. The customer/shop/rider page wrappers bind fixed app contexts; actual role enforcement still depends on Neon profile validation in App/session handling and server-side Function authorization.
+- The legacy local/demo Owner/Rider/Admin components still contain extensive local-state mutation paths. They are not Neon server-backed capabilities; keep the Neon read-only guards and Admin route lock intact.
+
+### 21.2 Customer data handling
+
+- Customer address CRUD, default-address selection, and favourites update React AppState only. In Neon mode the UI explicitly labels address storage as current-session temporary and warns that reload/sign-out loses it.
+- Customer profile name/phone are sourced from Neon profile and saved through the Neon profile API path; legacy non-Neon profile updates remain local state.
+- Checkout component itself contains a local order-building path and displays COD/KBZPay/Wave options, estimated delivery, and submit controls. The reviewed Neon route blocks entry before this component is mounted. These controls must not be interpreted as a working payment or order-placement integration.
+- No customer address/favourite/cart server persistence or operational order API was found in this reviewed component scope.
+
+### 21.3 Demo fixture boundaries
+
+- `demoSeedState()` contains explicit `isDemo: true` sample wards, shops, menu items, riders, and sample orders. Several UI surfaces render a visible “နမူနာ” marker for demo shops/orders/riders/wards.
+- Production `seedState()` is empty for operational records. The reviewed Neon App initializer uses this empty state rather than `demoSeedState()`.
+- Demo fixture content is therefore not loaded by the reviewed Neon initialization path. If demo mode is later enabled, every sample transaction and catalogue record must remain clearly marked and excluded from live customer promises, sales, settlement, and operational reports.
+
+### 21.4 Remaining risks and limits
+
+- Section 20's successful account-switch in-memory AppState retention finding remains open. Customer address/favourite/cart state is in this AppState, so the privacy impact is relevant even though these fields are temporary and not server-persisted.
+- Admin's UI lock is not an authorization boundary. No Admin backend provisioning/authorization implementation was established by this client review; server-side deny-by-default remains mandatory.
+- Shop Owner/Rider local components are feature-rich and include owner/rider selection and local state mutation when not in Neon read-only mode. The safety of any legacy non-Neon mode depends on the existing adapter/configuration and must not be generalized to Neon or production authorization.
+- Static source review did not execute browser flows. No authenticated E2E, payment-provider settlement, live order placement, two-account isolation, or cross-tab session test was performed.
+- The checkout component's local submit path is not proof of a Neon order endpoint. In the current Neon flow the user cannot reach it through the cart action; server-side order creation remains absent/unverified.
+
+### 21.5 Decision
+
+**GO only for the restricted Neon identity/profile shell and explicitly locked operational UI. NO-GO for customer checkout, payments, Shop Owner management, Rider delivery, Admin operations, and live catalogue/order/settlement claims.**
+
+Keep operational capability flags false, preserve the checkout/order-history guards and Owner/Rider read-only branches, and retain the static Admin lock until server-side actor authorization, tenant isolation, data integrity, and authenticated E2E evidence pass.
+
+No application code, database, ACL, RLS, role, Auth configuration, secrets, deployment, or Production resources were changed by this audit. Only the audit document is updated.
