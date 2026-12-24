@@ -1480,7 +1480,7 @@ This removes the special-case role_requests revoke gap: role_requests is covered
 ### 29.2 Source and test changes
 
 - `db/provisioning/0001_profile_runtime_grants.sql` — final blob at this audit stage: `6c3db18f921f88ebafbd729243db664b639798fb`
-- `tests/migration-validator.node.mjs` — final blob: `2bd6a604edbd082cc177bc03eaabc11bea4d1143`
+- `tests/migration-validator.node.mjs` — final blob: `16116b1b4cc0cd543d22ee59d76cc6366ecd8326`
 - `docs/STRICT_MIGRATION_RUNNER.md` — final blob: `f3d6ceb0f585f2e34d96ae02ec7e39354dace8e7`
 
 Node source-contract tests now check the transaction boundary, all-table revocation, all supported public relation kinds, column-level revocation, profile-only regrant allowlist, catalog privilege postconditions, and absence of the old role_requests-only revoke pattern.
