@@ -754,52 +754,21 @@ Next: finish the remaining PR changed-path source audit, reconcile migration/pro
 
 
 
-## 18. Development DB all-non-system-schema ACL/default-privilege inventory — critical role_requests drift (2026-12-24)
+### 18.9 Critical provisioning/live ACL discrepancy — role_requests
 
-Read-only catalog inspection was run against Development branch `br-cool-grass-bid0kcxw`, database `shwe_mong_hsat`, connected as `smh_api_runtime`. The inventory covered non-system schemas, functions, relations, column privileges, sequences, schema privileges, and default ACLs. No SQL writes or privilege changes were performed.
+The live catalog ACL detail requires a correction and a stronger risk classification than the summary in 18.2–18.3:
+- `role_requests` has table-level `SELECT` for `smh_api_runtime`.
+- Column-level `INSERT`: `user_id`, `requested_role`, `applicant_name`, `phone`, `shop_name`, `vehicle_note`.
+- Column-level `UPDATE`: `requested_role`, `applicant_name`, `phone`, `shop_name`, `vehicle_note`, `requested_at`.
+- No UPDATE privilege was observed for `status`, `reviewed_by`, `review_note`, or `reviewed_at`.
+- ACL entries show `shwe_mong_hsat_app` as grantor.
 
-### 18.1 Function inventory
+This contradicts the source provisioning statement `REVOKE ALL PRIVILEGES ON TABLE public.role_requests FROM smh_api_runtime`. The live table SELECT and column DML privileges remain present. Table-level REVOKE does not necessarily clear separately granted column ACLs; the remaining table-level SELECT also proves the expected table revocation is not reflected in the live state.
 
-- The all-non-system-schema function query returned 37 functions, all in `public`; no functions were returned from `neon_auth` or another non-system schema.
-- The sole application SECURITY DEFINER function remains `public.ensure_customer_role(uuid)`, owner `shwe_mong_hsat_app`, fixed `search_path=pg_catalog, public`, runtime EXECUTE true, PUBLIC EXECUTE false.
-- The other 36 are pgcrypto functions owned by `cloud_admin`, non-SECURITY DEFINER, with PUBLIC EXECUTE default.
-- Scope is the inspected Development database and visible catalog objects; this is not an inventory of Neon control-plane internals.
+**Impact:** A party holding the runtime DB credential can read role request data and insert a request with a caller-selected existing profile UUID, or alter request detail columns. This is not an HTTP role escalation path in the current Function because no role-request route exists, and the runtime cannot update approval/reviewer fields from the observed ACL. It is still unnecessary personal-data exposure and request-forgery capability at the database boundary.
 
-### 18.2 Relation, schema, and sequence privileges
+The earlier statement in 18.2 that runtime INSERT/UPDATE is false refers only to table-level privileges; it must not be interpreted as absence of column-level INSERT/UPDATE. Section 18.3 lists the actual column ACLs.
 
-- Runtime has `USAGE` but not `CREATE` on `public`; no `USAGE` or `CREATE` on `neon_auth`.
-- All nine inspected Neon Auth tables have no runtime SELECT/INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER privileges.
-- Operational business tables and their sequences have no runtime table/sequence privileges in the live catalog.
-- Runtime has no privileges on the two application sequences inspected.
-- The default ACL inventory returned three entries: `cloud_admin` defaults for public sequences/tables and `neon_auth` defaults for neon_auth tables. No default ACL entry directly grants privileges to `smh_api_runtime`.
-- The runtime role is not superuser, BYPASSRLS, CREATEROLE, or CREATEDB. Public schema CREATE is false.
+The `profiles` table also has column INSERT on `phone`, although the current bootstrap query inserts only `user_id` and `display_name`. Remove this unnecessary privilege in a separately approved ACL remediation.
 
-### 18.3 Critical live mismatch — role_requests
-
-The live Development catalog contradicts the provisioning source's stated intent to revoke all runtime access to `public.role_requests`.
-
-Observed live ACL:
-- Table-level `SELECT` is granted to `smh_api_runtime`.
-- Column-level `INSERT` is granted on `user_id`, `requested_role`, `applicant_name`, `phone`, `shop_name`, and `vehicle_note`.
-- Column-level `UPDATE` is granted on `requested_role`, `applicant_name`, `phone`, `shop_name`, `vehicle_note`, and `requested_at`.
-- No column-level UPDATE was observed for `status`, `reviewed_by`, `review_note`, or `reviewed_at`; the runtime cannot directly approve/reject through those columns based on this observed ACL.
-- The ACL entries identify `shwe_mong_hsat_app` as grantor.
-
-This is material because `db/provisioning/0001_profile_runtime_grants.sql` contains `REVOKE ALL PRIVILEGES ON TABLE public.role_requests FROM smh_api_runtime`, but the live catalog still shows the table SELECT and column INSERT/UPDATE grants. A table-level REVOKE does not necessarily clear separately granted column privileges; additionally, the live table ACL proves the intended table-level SELECT revocation is not reflected in the current catalog. Source text alone is therefore not proof of effective ACL state.
-
-**Impact:** A holder of the runtime DB credential can read role-request records and can insert role requests with a caller-selected existing profile UUID, or edit the listed request-detail columns. There is no current HTTP role-request endpoint, and the runtime cannot update approval status/reviewer fields based on the observed ACL, so this is not proof of an HTTP role-escalation route. It is nevertheless an unnecessary data-exposure and request-forgery capability at the DB boundary. A compromised Function/runtime credential or future SQL path could misuse it.
-
-### 18.4 Additional profile column ACL observation
-
-The `profiles` table has table-level SELECT and column-level INSERT on `user_id`, `display_name`, and `phone`; column-level UPDATE on `display_name`, `phone`, and `updated_at`. The API currently inserts only `user_id` and `display_name`, then updates the authenticated user's display name and phone. The extra INSERT privilege on `phone` is not required by the current profile bootstrap query and should be removed during a separately approved least-privilege ACL remediation.
-
-### 18.5 Required remediation gate — not executed
-
-Before any role-request feature or operational API is enabled:
-1. Reconcile the live `role_requests` table ACL and every `attacl` entry against the intended deny-all runtime policy.
-2. Revoke table-level and column-level grants explicitly, including grants from every grantor, then verify with both ACL expansion and `has_*_privilege` checks as `smh_api_runtime`.
-3. Remove the unnecessary `profiles.phone` INSERT privilege while preserving the exact current API profile bootstrap/update contract.
-4. Add a repeatable read-only ACL assertion to CI/deployment preflight so source provisioning and live database privileges cannot silently diverge.
-5. Do not implement role-request writes until a dedicated authenticated, subject-bound API and Admin approval workflow exist.
-
-**Status: HIGH-PRIORITY ACL DRIFT / NO-GO.** No REVOKE, GRANT, migration, RLS, role, schema, data, Function, or deployment change was made. This finding must be resolved by a separately reviewed and explicitly approved Development ACL remediation before operational expansion.
+**Remediation gate — not executed:** explicitly revoke role_requests table-level SELECT and every column-level SELECT/INSERT/UPDATE/REFERENCES privilege from runtime, verify ACL expansion and `has_*_privilege` as `smh_api_runtime`, and add a repeatable live ACL assertion to preflight. Remove unnecessary `profiles.phone` INSERT while preserving the current profile API contract. No GRANT/REVOKE or migration is authorized by this audit entry.
