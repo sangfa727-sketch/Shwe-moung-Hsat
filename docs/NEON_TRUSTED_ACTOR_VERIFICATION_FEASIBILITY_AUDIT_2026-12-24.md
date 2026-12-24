@@ -1373,3 +1373,87 @@ Keep the existing Neon Function as the only public business API. For each future
 The current narrow API plus static parameterized SQL is a useful first boundary, not the final production security architecture. A narrow stored-procedure layer may improve consistency but cannot substitute for database-verifiable actor identity. The HMAC verifier and `pg_session_jwt` alternatives remain blocked by previously documented cryptographic/runtime compatibility gates.
 
 No application source, tests, SQL migrations, provisioning scripts, roles, grants, RLS, database data, secrets, Auth configuration, Function configuration/deployment, Production, or PR merge was changed by this section.
+
+
+## Section 28 — Clean Development Environment Reproducibility and Migration/Runtime Provisioning Audit (2026-12-25)
+
+Audited source HEAD: `27d988b5cbbe1c4bb21ba3d51507a74d8501b664`. Scope was read-only review of migrations 0001–0005, the migration runner/validator, tests, and the separate runtime provisioning artifact. No SQL was executed against Neon.
+
+### 28.1 Source artifacts
+
+- `db/migrations/0001_core_schema.sql` — `605122b739975ca49d91adc93bede869a88963a7`
+- `db/migrations/0002_role_registration_requests.sql` — `49dc3c3e9060f491f10ec83a1ca998e95615bbfb`
+- `db/migrations/0003_single_role_per_account.sql` — `fcb0267c916f3275d9c1caae400190b243fd578c`
+- `db/migrations/0004_restrict_customer_role_helper.sql` — `6059634d8d058bd51025c8c380739fcd2179b76d`
+- `db/migrations/0005_migration_checksums.sql` — `91eb67e75289bf1d651e78cfa537687fb26bc18b`
+- `db/provisioning/0001_profile_runtime_grants.sql` — `2a0325f4128cec9a330ac04cc5aac7edb8bcc9bb`
+- `scripts/run-migrations.mjs` — `bf570132185ee6a3991b158b93fa10018b4d0c37`
+- `scripts/validate-migrations.mjs` — `a199e9983bafbd790d8df9a2ee86f08bd0e2878e`
+- `tests/migration-runner.node.mjs` — `4764f038b667435b68fbc9e08b7034278b53a025`
+- `tests/migration-validator.node.mjs` — `550c5d5387f5bbfd09421e850234640f30d62a31`
+- `docs/STRICT_MIGRATION_RUNNER.md` — `00e405dcd82abcd67577c38d346d40a0f074c162`
+
+### 28.2 Migration runner — positive controls
+
+- Validates migration filename/sequence/history metadata and rejects migration-owned transaction-control statements.
+- Uses a session advisory lock; verifies the Neon Auth `neon_auth.user` prerequisite; rejects unknown, gapped, or name-drifted history.
+- Applies each pending migration in its own transaction, verifies the expected history row before commit, and rolls back the current migration on failure.
+- Migration 0005 adds SHA-256 source checksums; subsequent runs reject missing/malformed or changed checksums.
+- Legacy checksum adoption requires an explicit flag and is limited to a run where migration 0005 is pending and no later migration is included.
+- Supports a clean database without an existing `schema_migrations` table; migration 0001 creates it.
+
+These are source-level safeguards. They do not prove SQL execution on a fresh Neon branch, live schema equivalence, or complete runtime provisioning.
+
+### 28.3 Migration and upgrade-path caveats
+
+1. Migration 0001 depends on Neon Auth already exposing `neon_auth.user` and on the migration identity having schema/table/extension privileges. The repository does not provision that Auth prerequisite or the migration identity.
+2. Migration 0003 takes an ACCESS EXCLUSIVE lock, rejects duplicate role rows, adds the single-role constraint, and creates the SECURITY DEFINER helper. Runner transactions protect ordinary execution; the migration is not intrinsically rerunnable after out-of-band partial DDL without its matching history row.
+3. Migration 0004 revokes PUBLIC EXECUTE but deliberately does not grant the runtime role. That grant exists only in the separate provisioning artifact.
+4. Checksum adoption establishes a baseline from the source files present at adoption time; it cannot prove historical source immutability before adoption.
+5. Each migration commits separately. If a later migration fails, earlier migrations remain committed; inspect history/schema before resuming.
+6. The validator checks naming/history metadata and obvious transaction-control statements, not SQL semantics, dependency correctness, catalog state, or successful DDL execution.
+
+### 28.4 Critical provisioning defect — incomplete column-level ACL revocation
+
+The provisioning artifact explicitly clears table and column ACLs for `profiles` and `user_roles`. Its catalog-driven column loop is limited to those two tables.
+
+For `role_requests`, it executes only `REVOKE ALL PRIVILEGES ON TABLE public.role_requests FROM smh_api_runtime`. PostgreSQL table-level and column-level privileges are distinct ACL surfaces. A pre-existing column-level INSERT/UPDATE grant can therefore survive this table-level revoke. This is a concrete source-level explanation for why the checked-in provisioning script may fail to remove the live Development role_requests column privileges recorded in the earlier ACL audit. The prior live SELECT/table grant must be rechecked separately; this source audit did not re-read live ACLs.
+
+Required correction before treating this as an idempotent reconciler:
+- Revoke all column-level privileges on every `role_requests` column using the same catalog-driven approach already used for profiles/user_roles.
+- Verify effective table, column, sequence, schema, database, and function privileges after execution.
+- Add a PostgreSQL ACL regression test with pre-existing table-level and column-level grants. Current tests assert source substrings; they do not execute PostgreSQL ACL semantics.
+
+### 28.5 Provisioning atomicity and completeness gaps
+
+- The provisioning artifact has no explicit BEGIN/COMMIT wrapper and is not executed by the migration runner. If statements are committed individually and a later statement fails, earlier ACL changes may remain applied. Provide a transaction-controlled execution path.
+- It assumes `smh_api_runtime` already exists and has a securely provisioned login credential. No checked-in bootstrap artifact creates that role or manages its secret lifecycle.
+- It grants schema USAGE but does not explicitly revoke schema CREATE, reconcile database CONNECT/TEMP privileges, or prove absence of every inherited/default privilege path. The earlier live audit observed some of these properties on the current Development role; this script alone does not guarantee them on an arbitrary fresh/drifted target.
+- No ALTER DEFAULT PRIVILEGES policy is defined. Future objects may inherit different effective ACLs depending on object owner/default ACLs.
+- There are no final catalog assertions that fail unless effective privileges match an explicit allowlist.
+- The artifact is Development-only and is not wired into CI or an automated clean-install pipeline.
+
+### 28.6 Reproducibility verdict
+
+**Migration source path:** structurally controlled with per-migration transactions, history checks, and post-v5 source checksums.
+
+**Full clean Development environment:** NOT YET REPRODUCIBLE from checked-in artifacts alone. Neon Auth, migration identity privileges, runtime role creation/secret lifecycle, and runtime ACL provisioning remain external prerequisites. The provisioning artifact has incomplete column-level reconciliation and lacks enforced transaction/postcondition verification.
+
+**Upgrade path:** guarded against ordinary history gaps/name drift/checksum drift and rolls back a failed current migration. Legacy checksum adoption and out-of-band partial DDL still require explicit review. No live upgrade rehearsal was performed.
+
+### 28.7 Required next gates
+
+1. Correct role_requests column-level ACL revocation and add a real PostgreSQL ACL regression test.
+2. Make provisioning atomic and assert exact effective privileges, including schema/database/function/default ACL surfaces.
+3. Document non-secret bootstrap prerequisites; keep runtime credential creation/rotation outside source control.
+4. Rehearse on a disposable Development branch: Neon Auth prerequisite → migrations 0001–0005 → separately approved runtime provisioning → catalog ACL assertions → profile-only Function smoke tests.
+5. Rehearse upgrade from current v1–v3 history, including explicit legacy checksum adoption, failure/rollback, rerun, and checksum-drift rejection.
+6. Compare the rehearsal catalog against current Development without changing the existing branch.
+
+### 28.8 Decision and change boundary
+
+**GO:** Continue read-only audit and prepare a narrowly scoped correction to the Development provisioning artifact and tests.
+
+**NO-GO:** Claiming full clean-install reproducibility, expanding operational grants, enabling RLS, applying migrations/provisioning to the existing Development branch, or using this process in Production until the gates above pass.
+
+No migration, provisioning SQL, role, grant/revoke, RLS policy, database data, secret, Auth configuration, Function deployment, or Production resource was changed by this audit. This section is a documentation-only record.
