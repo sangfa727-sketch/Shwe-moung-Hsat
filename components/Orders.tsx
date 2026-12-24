@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, Order, OrderStatus, PaymentMethod, Shop, Ward } from "@/lib/types";
-import { cartTotals, formatMMK, unitPriceWithOption } from "@/lib/logic";
+import { cartTotals, formatMMK, hasUnavailableCartItems, unitPriceWithOption } from "@/lib/logic";
 import {
   PAYMENT_LABELS, STATUS_LABELS, createOrder, filterOrders, isActiveOrder,
   isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, mutateOrder, findUniqueOrder, type OrderAction,
@@ -259,7 +259,8 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
 }) {
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
-  const totalsValid = [totals.itemCount, totals.subtotal, totals.deliveryFee, totals.total]
+  const unavailableCartItems = hasUnavailableCartItems(state.cart, state.items, shop?.id);
+  const totalsValid = !unavailableCartItems && [totals.itemCount, totals.subtotal, totals.deliveryFee, totals.total]
     .every((value) => Number.isSafeInteger(value) && value >= 0);
   const customer = ensureCustomer(state.customer);
   const savedDefault = defaultAddress(customer);
@@ -361,6 +362,11 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
         <span className="primary-grad h-5 w-1 rounded-full" aria-hidden />Order တင်ရန် · {shop.name}
       </h2>
 
+      {unavailableCartItems && (
+        <p role="alert" data-testid="checkout-unavailable-items" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+          ခြင်းထဲရှိ ပစ္စည်းတစ်ခု မရှိတော့ခြင်း၊ ကုန်သွားခြင်း သို့မဟုတ် Option ပြောင်းလဲသွားခြင်း ဖြစ်နိုင်ပါတယ်။ ခြင်းသို့ပြန်ပြီး ပစ္စည်းကို ဖယ်ရှား/ပြင်ဆင်ပေးပါ။
+        </p>
+      )}
       <section className="space-y-1.5 card-premium rounded-[16px] p-3" aria-label="Order အကျဉ်း">
         {state.cart.lines.map((line) => {
           const item = state.items.find((i) => i.id === line.itemId);
