@@ -931,3 +931,76 @@ Read-only review at source HEAD `e216ab6b8bb1a881c1364f6293aa03fe2e8f1a87`:
 Keep operational capability flags false, preserve the checkout/order-history guards and Owner/Rider read-only branches, and retain the static Admin lock until server-side actor authorization, tenant isolation, data integrity, and authenticated E2E evidence pass.
 
 No application code, database, ACL, RLS, role, Auth configuration, secrets, deployment, or Production resources were changed by this audit. Only the audit document is updated.
+
+
+## 22. Frontend security and business-logic deep audit — checkout, money, order lifecycle, COD, and actor boundaries (2026-12-24)
+
+### 22.1 Source evidence and scope
+
+Read-only review at exact PR head `42ac5ded215809fcfa2f65fc653f4da5e1f19384`:
+- `components/App.tsx` — AppState initialization, Neon session/profile bridge, checkout navigation, order action queue, role-specific route rendering.
+- `components/Orders.tsx` — Checkout submit path, customer/owner/admin order views, rider assignment controls.
+- `components/Rider.tsx` — Rider view lock, delivery confirmation UI.
+- `components/Owner.tsx` and `components/Admin.tsx` — Owner/Admin local workflows and Neon lock boundaries.
+- `lib/logic.ts` — cart mutations, option pricing, totals, availability checks.
+- `lib/order-logic.ts` — local order construction, order status transitions, composite order/shop identity mutation.
+- `lib/rider-logic.ts` — rider assignment, pickup/delivery, COD recording, delivery-failure handling.
+- `lib/admin-logic.ts` — dashboard and reporting calculations.
+- `lib/seed.ts` — production-empty seed and explicitly marked demo fixtures.
+- Relevant source blob SHAs: `components/App.tsx` `6e8db28e66af50622724b7a259bb09771d4eb782`; `components/Orders.tsx` `1119412aa4b02a3427e6b881b6b1ee2dc2719b57`; `lib/logic.ts` `f53e54e9caf8c1b4aec8e09c46dd7ef108a0faf7`; `lib/order-logic.ts` `b16cbc2001f91f76b40e5c0f8fb8b6b88ae3e37d`; `lib/rider-logic.ts` `e3af3386bbde243841a0ac1d14de46bb7e01729f`; `lib/admin-logic.ts` `3259933f2333030103f8989bdd8676589be65fdb`; `lib/seed.ts` `9ef7401bbd6b948cbf4b7b06ceff2f2bd3383b7f`.
+
+### 22.2 Cart, price, fee, and quantity validation
+
+- MMK formatting rounds for display, but rejects non-finite, negative, and unsafe rounded values. Business totals use whole-number MMK and safe-integer checks rather than floating-point currency arithmetic.
+- Option prices are non-negative safe integers; malformed configured option deltas propagate as invalid. Cart add validates item/shop relationship, availability, option membership, positive safe-integer quantity, unit-price multiplication, and one-shop-per-cart.
+- Checkout recalculates from menu item snapshots, option prices, selected ward delivery fee, shop minimum order, and ETA. It rejects missing/unavailable/cross-shop items, malformed quantities/options, invalid ward/shop settings, and unsafe subtotal/total arithmetic. Stale menu item IDs are rejected by order creation even though cart display totals intentionally skip deleted items.
+- **No finite business quantity ceiling or inventory/stock reservation was found.** Quantities are constrained by safe-integer arithmetic only; there is no per-item maximum, stock quantity decrement, atomic stock check, or reservation. A safe integer is not a commercially safe order limit. Add server-enforced item/order quantity limits and atomic stock validation before enabling real checkout.
+- No discount, coupon, tax, or promotion calculation was found in the reviewed checkout path. This audit therefore makes no claim that discount arithmetic is implemented or verified.
+
+### 22.3 Checkout reachability and persistence boundary
+
+- In Neon Auth mode, the cart's `onCheckout` callback explicitly refuses navigation and displays a backend-not-connected message. Order-history navigation is also blocked.
+- The Checkout component is still imported and rendered by the internal `view === "checkout"` branch; its submit handler calls local `createOrder()`, updates local AppState, clears the cart, and displays a successful local order message. No Neon order-creation API is called.
+- In the reviewed App component, the only assignment to `view = "checkout"` is inside the guarded cart callback. No external URL/query route or separate checkout page was found in this path. This is a source-level navigation barrier, not a server authorization boundary; the Checkout component itself has no `authEnabled`/capability guard. Retain the navigation guard and add a component-level fail-closed guard or remove the local checkout component from Neon builds before any route refactor.
+- `createOrder()` constructs a local Order and does not set the optional `customerUserId`. There is no server-generated order ID/code, customer ownership binding, idempotency key, or persistent order endpoint in this flow. Client-side order creation is not a production transaction.
+- Local order code is derived from date plus `existingOrderCount + 1`; this is not a concurrency-safe unique sequence across tabs/devices or independent clients. Production order codes and IDs must be allocated transactionally by the backend with unique constraints and idempotent request handling.
+
+### 22.4 Order lifecycle and actor authorization
+
+- Pure local order logic defines allowed state transitions and validates order/shop composite identity; mutation helpers reject missing or duplicate `(orderId, shopId)` identities. App-level order action processing re-resolves the latest order before applying a transition and serializes the pending action slot.
+- These checks improve local-state consistency but do not authenticate the actor. `transitionOrder` and `applyOrderActionToOrders` are client-side logic; no server-side actor identity, shop membership, rider assignment authorization, Admin permission, or immutable transaction receipt is established by these checks.
+- Owner, Admin, Rider, and Customer components contain direct local AppState mutation paths in non-Neon mode. Neon currently hides/locks the operational Owner/Rider/Admin UI and blocks checkout/history entry; this is a capability/UI boundary only. It must not be used as proof that legacy local mutation paths are secure or that a user cannot forge requests against a future API.
+- Production implementation must enforce role + resource scope on every server command, use a server-verified session subject, bind Owner actions to the authenticated owner's shop, bind Rider actions to the currently assigned rider, reserve Admin actions for explicitly provisioned Admin identities, and reject Customer attempts to mutate other users' orders. Persist each transition and audit event atomically with idempotency and concurrency control.
+
+### 22.5 COD and manual prepaid accounting
+
+- Rider `deliverOrder()` accepts only `picked_up` orders and validates whole, non-negative safe-integer COD amounts. If collected cash differs from order total, a note is required. KBZPay/Wave are recorded with zero COD cash.
+- **COD amount is not bounded by the order total.** With a non-empty note, the local function accepts zero, under-collection, or over-collection. This may be useful for documented exceptions but does not itself enforce refund/shortfall/overpayment approval, evidence, or reconciliation. Production settlement must represent the variance as a separately classified, authorized adjustment; do not silently treat an arbitrary entered amount as reconciled cash.
+- Admin dashboard and sales-by-day calculations use `codCollected ?? total` for delivered COD orders. Thus a delivered legacy/corrupt record with missing COD collection is reported as if the full order total had been collected, whereas Rider day summary treats missing/invalid COD as an issue and suppresses the summary. These reporting rules are inconsistent and can overstate collected cash. Missing COD collection must be an exception/unknown value, not silently defaulted to total.
+- KBZPay/Wave checkout text explicitly says transfer occurs outside the app and that the app does not directly transfer money. However, delivered non-COD orders are included in prepaid/revenue reports using the order total without a provider transaction reference, verified payment status, settlement callback, or reconciliation evidence in this reviewed source. These figures are order-value claims, not verified cash receipts. Production reports must separate `prepaid claimed`, `provider confirmed`, and `settled/reconciled`.
+- Shop commission percentage may remain unset and the UI presents it as unset rather than inventing a rate. Delivery fee ownership is explicitly shown as undecided/separate. Do not treat owner/rider local settlement summaries or local settlement marks as financial ledger evidence.
+
+### 22.6 Demo fixture and Neon shell boundary
+
+- `seedState()` contains empty operational wards/shops/items/orders/riders. `demoSeedState()` separately creates `isDemo: true` sample records. Neon App initialization uses `seedState()`; the reviewed Neon Owner/Rider locks and Admin static lock prevent local demo operations from being presented as live workflows.
+- No evidence in this reviewed path shows demo fixtures entering Neon operational state. This remains source-level evidence only; no authenticated browser E2E or two-account test was run.
+
+### 22.7 Findings, severity, and required gates
+
+**Critical — production blockers**
+1. No server-backed checkout/order creation, customer ownership binding, server-side totals, or idempotent transaction endpoint.
+2. No server-side actor/tenant authorization or trusted order lifecycle mutation. Client role UI and pure TypeScript transition helpers are not authorization boundaries.
+3. No stock quantity/inventory reservation or finite commercial quantity limit; overselling and unbounded order quantities remain possible if this local flow is adapted directly into production.
+4. Manual KBZPay/Wave values are reported as prepaid revenue after delivery without payment-provider verification or reconciliation evidence.
+
+**High — accounting/integrity blockers**
+5. COD collection may be any non-negative integer, including zero or greater than order total, if accompanied by a note; no variance approval/reconciliation workflow is enforced.
+6. Admin dashboard and daily sales calculations default missing COD collection to full order total, potentially overstating cash collected; Rider summary instead flags missing values.
+7. Client-generated order code sequence is not safe for concurrent production order creation; no backend uniqueness/idempotency evidence.
+8. Checkout component itself has no Neon guard, although the only reviewed navigation callback into it is guarded. This is defense-in-depth debt, not evidence of a currently reachable public bypass.
+
+### 22.8 Decision
+
+**NO-GO for production checkout, order placement, stock control, Owner/Admin/Rider operations, COD settlement, or KBZPay/Wave revenue recognition.** Keep Neon operational capability flags false and retain existing UI locks. Before enabling any workflow, implement server-authoritative price/fee calculation, stock reservation, authenticated actor/resource authorization, atomic order transitions, idempotency, immutable audit records, COD variance controls, payment-provider verification/reconciliation, and adversarial authenticated E2E tests across distinct accounts/shops/riders.
+
+This was a read-only source audit plus audit-document update only. No application code, database schema/data, ACL, RLS, Auth configuration, secrets, deployment, Production resource, or merge was changed.
