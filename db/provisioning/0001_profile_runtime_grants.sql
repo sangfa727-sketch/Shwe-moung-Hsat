@@ -134,32 +134,32 @@ BEGIN
        OR has_table_privilege('smh_api_runtime', format('public.%I', target.table_name), 'TRIGGER') THEN
       RAISE EXCEPTION 'Runtime role has unexpected table-level privileges on public.%', target.table_name;
     END IF;
+  END LOOP;
 
-    FOR column_target IN
-      SELECT c.relname AS table_name, a.attname AS column_name
-      FROM pg_catalog.pg_class c
-      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-      JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
-      WHERE n.nspname = 'public'
-        AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-        AND a.attnum > 0
-        AND NOT a.attisdropped
-    LOOP
-      allowed_select :=
-        (column_target.table_name = 'profiles' AND column_target.column_name IN ('user_id', 'display_name', 'phone'))
-        OR (column_target.table_name = 'user_roles' AND column_target.column_name IN ('user_id', 'role'));
-      allowed_insert :=
-        column_target.table_name = 'profiles' AND column_target.column_name IN ('user_id', 'display_name');
-      allowed_update :=
-        column_target.table_name = 'profiles' AND column_target.column_name IN ('display_name', 'phone', 'updated_at');
+  FOR column_target IN
+    SELECT c.relname AS table_name, a.attname AS column_name
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+      AND a.attnum > 0
+      AND NOT a.attisdropped
+  LOOP
+    allowed_select :=
+      (column_target.table_name = 'profiles' AND column_target.column_name IN ('user_id', 'display_name', 'phone'))
+      OR (column_target.table_name = 'user_roles' AND column_target.column_name IN ('user_id', 'role'));
+    allowed_insert :=
+      column_target.table_name = 'profiles' AND column_target.column_name IN ('user_id', 'display_name');
+    allowed_update :=
+      column_target.table_name = 'profiles' AND column_target.column_name IN ('display_name', 'phone', 'updated_at');
 
-      IF has_column_privilege('smh_api_runtime', format('public.%I', column_target.table_name), column_target.column_name, 'SELECT') IS DISTINCT FROM allowed_select
-         OR has_column_privilege('smh_api_runtime', format('public.%I', column_target.table_name), column_target.column_name, 'INSERT') IS DISTINCT FROM allowed_insert
-         OR has_column_privilege('smh_api_runtime', format('public.%I', column_target.table_name), column_target.column_name, 'UPDATE') IS DISTINCT FROM allowed_update
-         OR has_column_privilege('smh_api_runtime', format('public.%I', column_target.table_name), column_target.column_name, 'REFERENCES') THEN
-        RAISE EXCEPTION 'Runtime column ACL mismatch on public.%.%', column_target.table_name, column_target.column_name;
-      END IF;
-    END LOOP;
+    IF has_column_privilege('smh_api_runtime', format('public.%I', column_target.table_name), column_target.column_name, 'SELECT') IS DISTINCT FROM allowed_select
+       OR has_column_privilege('smh_api_runtime', format('public.%I', column_target.table_name), column_target.column_name, 'INSERT') IS DISTINCT FROM allowed_insert
+       OR has_column_privilege('smh_api_runtime', format('public.%I', column_target.table_name), column_target.column_name, 'UPDATE') IS DISTINCT FROM allowed_update
+       OR has_column_privilege('smh_api_runtime', format('public.%I', column_target.table_name), column_target.column_name, 'REFERENCES') THEN
+      RAISE EXCEPTION 'Runtime column ACL mismatch on public.%.%', column_target.table_name, column_target.column_name;
+    END IF;
   END LOOP;
 
   FOR target IN
