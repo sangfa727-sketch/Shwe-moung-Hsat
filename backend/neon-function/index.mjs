@@ -184,13 +184,13 @@ export default {
               [bootstrapToken],
             );
             bootstrapStatus = bootstrapResult.rows?.[0]?.status;
-            if (bootstrapStatus === "role_conflict" || bootstrapStatus === "invalid_or_replayed") {
+            if (!["created", "already_customer", "role_conflict", "invalid_or_replayed"].includes(bootstrapStatus)) {
+              throw new Error("Unexpected customer bootstrap result");
+            }
+            if (bootstrapStatus === "invalid_or_replayed") {
               const error = new Error("Customer bootstrap rejected");
               error.code = "CUSTOMER_BOOTSTRAP_REJECTED";
               throw error;
-            }
-            if (bootstrapStatus !== "created" && bootstrapStatus !== "already_customer") {
-              throw new Error("Unexpected customer bootstrap result");
             }
           } else {
             // Privileged app shells are read-only identity checks until Admin provisioning
@@ -202,16 +202,23 @@ export default {
             );
             profile = profileResult.rows[0];
           }
-          const rolesResult = await client.query(
-            "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
-            [user.id],
-          );
+          const rolesResult = bootstrapStatus === "role_conflict"
+            ? { rows: [] }
+            : await client.query(
+              "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+              [user.id],
+            );
           return {
             profile,
             roles: rolesResult.rows.map((row) => row.role),
+            bootstrapStatus,
           };
         });
         const expectedRole = appContext === "customer" ? "customer" : appContext;
+        if (appContext === "customer"
+          && profileData.bootstrapStatus === "role_conflict") {
+          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
+        }
         if (!profileData.profile || profileData.roles.length !== 1 || profileData.roles[0] !== expectedRole) {
           return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
         }
