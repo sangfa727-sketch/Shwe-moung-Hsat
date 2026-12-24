@@ -178,8 +178,11 @@ describe("menu and ward CRUD", () => {
 });
 
 describe("format", () => {
-  it("formats MMK with thousands separators", () => {
+  it("formats MMK with thousands separators and rejects invalid amounts", () => {
     expect(formatMMK(4500)).toBe("4,500 ကျပ်");
     expect(formatMMK(1000)).toBe("1,000 ကျပ်");
+    expect(formatMMK(Number.NaN)).toBe("ဈေးနှုန်း မမှန်ကန်ပါ");
+    expect(formatMMK(Number.POSITIVE_INFINITY)).toBe("ဈေးနှုန်း မမှန်ကန်ပါ");
+    expect(formatMMK(-1)).toBe("ဈေးနှုန်း မမှန်ကန်ပါ");
   });
 });
