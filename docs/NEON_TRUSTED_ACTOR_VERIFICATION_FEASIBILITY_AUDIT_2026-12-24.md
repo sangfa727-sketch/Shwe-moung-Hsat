@@ -446,3 +446,76 @@ Required next actions:
 4. Complete the full PR source/security audit, including every frontend import path and every database function/EXECUTE surface, before treating this targeted review as complete.
 
 **No deployment, secret values, tokens, database grants, roles, RLS, schema, migration, or Production resources were changed.**
+
+
+
+## 15. Full-source security audit continuation — frontend adapter reachability and PostgreSQL function ACLs (2026-12-24)
+
+This continuation is pinned to GitHub PR #14 exact HEAD `cc8b8deda51e34654449ae292f11ad620a5804b3`. The PR changed-file listing returned 127 paths. The compare endpoint reports `main` and this HEAD as diverged (689 commits ahead, 4 behind); therefore this audit is limited to the exact PR head and does not imply merge readiness. No code, database, role, grant, Function, secret, or deployment change was made.
+
+### 15.1 Legacy Supabase adapter import/reachability
+
+Reviewed exact-HEAD source:
+- `components/App.tsx`
+- `lib/supabase.ts`
+- `lib/supabase-config.ts`
+- `lib/supabase-domain.ts`
+- `lib/store.ts`
+- `components/Rider.tsx`
+- `app/admin/page.tsx`
+
+Observed path:
+- `components/App.tsx` imports the legacy Supabase adapter (`getSupabase`, `fetchProfile`, `fetchRemoteSlice`, `syncStateDiff`, etc.) and configuration guard.
+- `getSupabase()` immediately returns null because `lib/supabase-config.ts` hardcodes empty URL/key and `isSupabaseConfigured()` unconditionally returns false.
+- `App` computes `connected = !authEnabled && isSupabaseConfigured() && sb !== null`; with the current guard, the Supabase-connected data path is unreachable even if stale Supabase environment variables exist.
+- Neon Auth mode uses the Neon auth/profile flow. The App explicitly avoids hydrating the old device-local store in Neon mode and initializes the UI state from `seedState()`.
+- Neon mode sets the operational tabs (orders, owner, admin, rider) unavailable; RiderView also has an explicit `neonReadOnly` locked state. The Admin route independently renders an access-locked page.
+- `lib/store.ts` explicitly documents that its localStorage records are legacy device-local/demo state, not Neon-backed, cross-device, multi-tenant or an authorization boundary.
+
+**Assessment:** Supabase is not an active approved backend in the reviewed entry path. The legacy adapter remains imported and shipped, so it is not fully retired. Its current configuration guard is a positive fail-closed control. Do not reconnect Supabase or populate legacy credentials. Retire the adapter/dependency only in a separately tested cleanup after repository-wide import/reference verification.
+
+**Important product limitation:** The current Neon-authenticated UI is not evidence of operational data persistence. The local seed state is demo/preview data; the app explicitly keeps operational workflows locked until Neon APIs exist. Do not represent local UI interactions as real customer orders, shop operations, rider delivery, or settlement records.
+
+The reviewed paths do not establish a complete repository-wide import graph: the available GitHub connector exposed PR filenames and file contents, but no repository-wide code-search result. Treat the import-path scan as targeted, not exhaustive.
+
+### 15.2 Live PostgreSQL public function inventory and EXECUTE ACL
+
+Read-only catalog query was run on Development branch `br-cool-grass-bid0kcxw`, database `shwe_mong_hsat`, connected as `smh_api_runtime`. It enumerated all 37 functions in schema `public`, including owner, SECURITY DEFINER flag, function settings, runtime EXECUTE, and PUBLIC EXECUTE.
+
+Results:
+- Exactly one application-owned SECURITY DEFINER function was found: `public.ensure_customer_role(uuid)`, owner `shwe_mong_hsat_app`, `search_path=pg_catalog, public`, runtime EXECUTE true, PUBLIC EXECUTE false.
+- The remaining 36 public functions are pgcrypto-provided functions owned by `cloud_admin`; they are not SECURITY DEFINER and have default PUBLIC EXECUTE. No application-defined SECURITY DEFINER function beyond `ensure_customer_role(uuid)` appeared in this live public-schema inventory.
+- Runtime EXECUTE on pgcrypto functions is inherited through the normal PUBLIC execute default; this does not itself grant table DML or role membership. No evidence in this query indicates a route-level use of those functions.
+- The function ACL inventory is scoped to schema `public` on this Development database. It does not inventory Neon Auth internal schemas, extensions in other schemas, or future/other branches.
+
+**Reconciliation:** This live catalog result matches Section 13's finding that `ensure_customer_role(uuid)` is the sole application SECURITY DEFINER exception and remains an arbitrary-UUID role-squatting/denial-of-service capability when invoked by a SQL-capable runtime principal. The exact-HEAD source and provisioning SQL still grant this helper to `smh_api_runtime`; the migration revokes PUBLIC EXECUTE. No change is authorized here.
+
+### 15.3 Schema/source authorization risks confirmed
+
+The exact-HEAD core schema still defines:
+- `user_roles` primary key `(user_id, role)`; migration 0003 adds unique `(user_id)` to enforce one role per account.
+- `role_requests` accepts only `shop_owner` or `rider`; provisioning explicitly revokes all runtime privileges on this table because no role-request endpoint exists.
+- `orders` allows COD delivery completion when either `cod_collected_mmk = total_mmk` **or** a non-empty `cod_note` exists. A free-text note is not independent payment evidence. Keep this schema gate as a known financial-integrity blocker until a separately reviewed migration replaces it with verifiable collection/settlement evidence.
+- `order_status_events` records only status/time/actor/reason and does not by itself enforce a transition graph or immutable assignment episodes.
+- `order_rider_notes` has independent order and rider foreign keys but no composite constraint proving that the note's rider is the currently assigned rider.
+- All operational workflows remain outside the current Function API and are not enabled by the reviewed capability lock.
+
+These are source/schema design findings, not proof that current production operations are exposed. The current API scope remains profile-only and operational capabilities must remain disabled.
+
+### 15.4 Audit status and remaining work
+
+Completed in this continuation:
+1. Confirmed the exact-HEAD legacy Supabase configuration is hard-disabled, while its adapter remains imported from the App entry path.
+2. Confirmed Neon mode does not hydrate local legacy records and locks operational role workflows in the reviewed UI path.
+3. Enumerated all 37 public-schema functions on Development and reconciled the sole application SECURITY DEFINER function and its EXECUTE grants.
+4. Reconfirmed material schema-level financial/lifecycle integrity blockers from the exact PR migration source.
+
+Still incomplete:
+- Repository-wide import/reference search and full client-side trust/IDOR/unsafe query/secret scan across all 127 changed files.
+- Full review of all 127 file contents against the merge base and current `main` (the compare reports divergence, so a normal base-to-head file stat is not equivalent to a clean linear PR review).
+- Complete PostgreSQL function/ACL inventory across all schemas, not only `public`, plus sequence/table/column grants and ownership reconciliation beyond the previously inspected runtime subset.
+- Live authenticated Function E2E, deployed-source provenance, and real-account cross-user adversarial tests.
+
+**Decision remains NO-GO for merge or Production operation.** Keep Supabase disabled, operational APIs disabled, and all Production/Development DB security configuration unchanged. The current CI evidence must be rechecked for this exact HEAD; an empty status/workflow result is not CI Green.
+
+**No application code, database schema/data, role membership, grant, RLS, secret, Function configuration, deployment, or Production resource was changed.**
