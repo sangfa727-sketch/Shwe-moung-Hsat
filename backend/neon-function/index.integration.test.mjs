@@ -75,7 +75,7 @@ describe("Neon Function fetch integration", () => {
       if (sql === "SELECT 1") return { rows: [{ "?column?": 1 }] };
       throw new Error("Unexpected pool query: " + sql);
     });
-    state.clientQuery.mockImplementation(async (sql) => {
+    state.clientQuery.mockImplementation(async (sql, args) => {
       if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
       if (sql.includes("set_config('request.jwt.claims'")) return { rows: [] };
       if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
