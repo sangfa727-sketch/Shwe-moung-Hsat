@@ -38,6 +38,12 @@ $preflight$;
 GRANT USAGE ON SCHEMA public TO smh_api_runtime;
 REVOKE CREATE ON SCHEMA public FROM smh_api_runtime;
 
+DO $database_acl_reconcile$
+BEGIN
+  EXECUTE format('REVOKE CREATE ON DATABASE %I FROM smh_api_runtime', current_database());
+END;
+$database_acl_reconcile$;
+
 -- Clear table-level privileges on every existing public table, not just
 -- currently-known operational tables. This also handles future table names.
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM smh_api_runtime;
@@ -111,6 +117,9 @@ BEGIN
   END IF;
   IF has_schema_privilege('smh_api_runtime', 'public', 'CREATE') THEN
     RAISE EXCEPTION 'Runtime role unexpectedly has public schema CREATE';
+  END IF;
+  IF has_database_privilege('smh_api_runtime', current_database(), 'CREATE') THEN
+    RAISE EXCEPTION 'Runtime role unexpectedly has database CREATE';
   END IF;
   IF NOT has_function_privilege(
     'smh_api_runtime', 'public.ensure_customer_role(uuid)', 'EXECUTE'
