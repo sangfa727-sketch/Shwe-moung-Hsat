@@ -519,3 +519,9 @@ Still incomplete:
 **Decision remains NO-GO for merge or Production operation.** Keep Supabase disabled, operational APIs disabled, and all Production/Development DB security configuration unchanged. The current CI evidence must be rechecked for this exact HEAD; an empty status/workflow result is not CI Green.
 
 **No application code, database schema/data, role membership, grant, RLS, secret, Function configuration, deployment, or Production resource was changed.**
+
+
+
+### 15.5 Correction to historical Section 14 HEAD reference
+
+Section 14 above is a historical audit entry and records the then-observed HEAD as `d1c5337f96b40ec16fa8b0d2e0e26fd3e20fcb22`. That SHA is stale for the present continuation. The source review and live catalog reconciliation in Section 15 use PR source commit `cc8b8deda51e34654449ae292f11ad620a5804b3`. Section 15 was committed as `3850dfd24d926fe348a87b4fea0034e4d453b58b`; the audit document itself is therefore current at that new commit. CI/status checks must be evaluated against the new commit, not the source-review parent SHA.
