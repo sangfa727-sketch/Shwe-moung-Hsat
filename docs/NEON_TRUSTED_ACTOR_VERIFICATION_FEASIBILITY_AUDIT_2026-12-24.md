@@ -525,3 +525,89 @@ Still incomplete:
 ### 15.5 Correction to historical Section 14 HEAD reference
 
 Section 14 above is a historical audit entry and records the then-observed HEAD as `d1c5337f96b40ec16fa8b0d2e0e26fd3e20fcb22`. That SHA is stale for the present continuation. The source review and live catalog reconciliation in Section 15 use PR source commit `cc8b8deda51e34654449ae292f11ad620a5804b3`. Section 15 was committed as `3850dfd24d926fe348a87b4fea0034e4d453b58b`; the audit document itself is therefore current at that new commit. CI/status checks must be evaluated against the new commit, not the source-review parent SHA.
+
+
+## 16. Exact-current-HEAD frontend route, checkout and adapter revalidation (2026-12-24)
+
+This pass is pinned to PR #14 current observed HEAD `c53b827eba2782ab13d447835ba0f00ab93dc88c`, not the historical source SHA recorded in Section 15. Read-only GitHub source inspection only. No application code, database, role, grant, secret, deployment, or runtime configuration was changed.
+
+### 16.1 Exact HEAD and PR metadata reconciliation
+
+- PR #14 head branch: `feat/neon-backend-foundation`.
+- Current head observed: `c53b827eba2782ab13d447835ba0f00ab93dc88c`.
+- Base: `main`; base SHA: `e3530a76f232b6db1fb23d0b1a8387103ce2aa9a`.
+- Compare result: `diverged`, 691 commits ahead and 4 behind; merge base `ec26ec5c6614764e97adf73afc5ff9b1aaeedb29`.
+- Compare endpoint returned 127 changed paths. The PR description body still contains older head/file-count statements (including a stale `6dc8b2e...` head and 118-file statement); do not treat that body metadata as current.
+- PR remains open, Draft, unmerged, and reported non-mergeable.
+
+### 16.2 Current frontend adapter and demo-state boundary
+
+Re-fetched at exact HEAD:
+- `components/App.tsx` blob `6e8db28e66af50622724b7a259bb09771d4eb782`
+- `lib/supabase.ts` blob `08be6ca9ff885bb7a209af2c2f20306f1d1a6f9d`
+- `lib/supabase-config.ts` blob `bf41eaf43ed28996b9bd8c73dfbac66f1dda42c1`
+- `lib/store.ts` blob `79e89cd6b8222375de46e471faf0d167bbea62db`
+- `lib/neon-operational-capabilities.ts` blob `0d566d80606b7f77f7db22b357f378a6262707dd`
+
+Confirmed:
+1. `isSupabaseConfigured()` returns false; `getSupabase()` therefore returns null. `components/App.tsx` still imports the Supabase adapter, but the connected Supabase data path is unreachable under this hard-disabled guard.
+2. Neon Auth mode initializes app state from `seedState()`, deliberately does not hydrate legacy localStorage, and disables Supabase synchronization. `lib/store.ts` still contains localStorage demo/legacy persistence for non-Neon mode.
+3. `shopManagement` and `riderDelivery` remain false.
+4. Neon-mode cart browsing/editing is local UI state only. The cart checkout handler explicitly blocks navigation into checkout and displays a message that order APIs are not connected. The checkout component's local order creation path is therefore not reached through the inspected Neon-mode cart action.
+5. The Orders/Owner/Admin/Rider operational tabs remain disabled in Neon mode. The Admin route renders an explicit locked page.
+
+**Assessment:** No evidence in these inspected paths that Neon-authenticated cart activity creates a server order. However, the app still renders seeded catalogue/demo data and allows local cart interaction. This must remain clearly presented as preview/demo behavior, not live availability, stock, pricing, checkout, or customer service.
+
+### 16.3 Role-route and public-signup policy revalidation
+
+Re-fetched exact-HEAD route and policy files:
+- `app/page.tsx` blob `89c71dd0fb60ace68ca05dbdbaf3635179e45c5c`
+- `app/customer/page.tsx` blob `38725df32c8cc9d6ec966f20d444fe6c206d78ac`
+- `app/shop/page.tsx` blob `e7b818c7e30508254f82ae3f00c2f66450039b99`
+- `app/rider/page.tsx` blob `17f97b5dbbbca70807a63cb40ec9f377148f5fd8`
+- `app/admin/page.tsx` blob `00cfe7429a7bede4dbecd12af12a3c5bdcd0ec3f`
+- `lib/app-shells.ts` blob `f8ef101a96793f3d8d427f91fdc292d6d9ab85e5`
+- `components/Auth.tsx` blob `c846c9da3f5a8277a5ebc546d35b9362374025f1`
+
+Confirmed:
+- `/customer`, `/shop`, and `/rider` bind to their respective `customer`, `shop_owner`, and `rider` contexts; `/admin` is a locked page. No route-context mismatch was found in these files.
+- Public signup policy is `customer` only. `AuthScreen` rejects signup for non-Customer app contexts, and Shop Owner/Rider contexts are login-only.
+- Client-side route and role mapping is explicitly documented as a UI contract, not authorization. The Neon profile handler separately requires exactly one role and requires that role to match the current app context; a mismatched session is rejected and signed out.
+- The role mapping/profile check is still not a substitute for server-side authorization on future operational APIs. No Shop Owner invitation/approval or Admin/Rider provisioning endpoint was identified in the current API scope.
+
+### 16.4 Database and authorization controls rechecked
+
+Exact-HEAD source re-fetch confirms:
+- `db/migrations/0003_single_role_per_account.sql` blob `fcb0267c916f3275d9c1caae400190b243fd578c` creates a unique constraint on `user_roles.user_id`, then defines `SECURITY DEFINER public.ensure_customer_role(uuid)`.
+- `db/migrations/0004_restrict_customer_role_helper.sql` blob `6059634d8d058bd51025c8c380739fcd2179b76d` revokes PUBLIC EXECUTE.
+- `db/provisioning/0001_profile_runtime_grants.sql` blob `2a0325f4128cec9a330ac04cc5aac7edb8bcc9bb` grants runtime EXECUTE on `ensure_customer_role(uuid)`, while revoking runtime privileges on role_requests and operational tables.
+- The helper still accepts a caller-selected UUID and its execution by the runtime remains a role-squatting/denial-of-service risk if invoked with an arbitrary target. Do not use it as a trusted identity assertion or expand its use.
+- `db/migrations/0001_core_schema.sql` still permits COD delivered status when `cod_note` is non-empty even if `cod_collected_mmk` does not equal the order total. This remains a financial-integrity blocker for future operational activation.
+
+### 16.5 Exact-HEAD CI verification
+
+For exact HEAD `c53b827eba2782ab13d447835ba0f00ab93dc88c`:
+- Combined commit status returned an empty status list.
+- Push workflow runs returned an empty list.
+- Pull-request workflow runs returned an empty list.
+
+**Result: CI Green is NOT established.** Empty checks are not a pass.
+
+### 16.6 Scope and remaining work
+
+Completed in this pass:
+1. Revalidated the frontend Supabase adapter hard-disable and Neon demo-state boundary on current HEAD.
+2. Confirmed Neon-mode checkout is blocked before the local checkout order-creation handler.
+3. Revalidated route-context bindings, Customer-only public signup, role-context rejection, and Admin lock.
+4. Reconfirmed exact-HEAD helper EXECUTE risk and COD note financial-integrity weakness.
+5. Reconciled current PR HEAD, divergence, 127 changed paths, stale PR-body metadata, and empty exact-HEAD CI evidence.
+
+Still incomplete:
+- Full source review of all 127 changed paths, including every client-side trust boundary, IDOR/cross-tenant access, unsafe query surface, and secret/history exposure.
+- Complete database inventory across all schemas for function owners, SECURITY DEFINER, EXECUTE, table/column/sequence ACLs, default privileges, and role memberships.
+- Real authenticated Development browser E2E and cross-account adversarial tests.
+- Deployed Function source/artifact provenance and Upstash secret-name reconciliation.
+
+**Decision: NO-GO for merge and Production operation.** Keep operational APIs disabled, keep Supabase disconnected/disabled, and do not modify database security configuration or deploy. The next audit unit is the complete database ACL/default-privilege inventory across all schemas, followed by remaining changed-source paths.
+
+**No application code, schema, data, grants, role membership, RLS, secrets, Function configuration, deployment, or Production resource was changed.**
