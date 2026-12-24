@@ -10,9 +10,14 @@ import { createRateLimiter, RATE_LIMIT_POLICIES } from "./rate-limit.mjs";
 const { Pool } = pg;
 const allowedOrigins = new Set([
   "https://sangfa727-sketch.github.io",
-  "http://localhost:3000",
-  "http://localhost:5173",
 ]);
+
+// Local browser origins are opt-in for Development only. An unset or unknown
+// APP_ENV therefore keeps localhost blocked, including Production deployments.
+if (process.env.APP_ENV === "development") {
+  allowedOrigins.add("http://localhost:3000");
+  allowedOrigins.add("http://localhost:5173");
+}
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10000 });
 let runtimeIdentityCheck;
 async function ensureRuntimeIdentity() {
