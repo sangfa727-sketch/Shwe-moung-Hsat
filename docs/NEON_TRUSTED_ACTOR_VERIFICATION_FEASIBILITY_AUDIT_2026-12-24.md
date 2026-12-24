@@ -212,3 +212,47 @@ This matches the application's existing `neonAuth.token()` retrieval path. It al
 **Keep `pg_session_jwt` NO-GO for the current Managed Better Auth + pooled Function architecture.** Even if a default token happens to contain a suitable `jti`, the existing Function's pooled connection incompatibility remains. If no suitable default `jti` exists, the Managed Auth no-custom-claims contract blocks satisfying that requirement without an identity architecture change.
 
 The next investigation should prioritize a Neon-supported, vetted asymmetric verifier or another independently proven non-forgeable DB authorization boundary that does not require modifying Managed Auth claims. If no such supported mechanism is proven, keep operational capabilities disabled. No auth settings, tokens, DB schema, extensions, grants, RLS, Function configuration, or Production resources were changed.
+
+
+## 12. Neon-supported asymmetric PostgreSQL verifier survey (2026-12-24)
+
+A read-only review was performed against Neon's official Postgres extension catalog (last updated 2026-12-22):
+https://neon.com/docs/extensions/pg-extensions
+
+For the project's PostgreSQL 17 target, the catalog lists `pg_session_jwt` 0.5.0, `pgcrypto` 1.3, and `pgjwt` 0.2.0. It does **not** list `pg_ed25519`, `ed25519`, or `pgsodium`. The catalog states that Neon-managed roles cannot install extensions outside Neon's supported list.
+
+Candidate assessment:
+
+| Candidate | Evidence | Decision |
+|---|---|---|
+| Neon `pg_session_jwt` | Officially supported on PG17; Ed25519 JWK verification, but custom setup requires direct/unpooled connection and integer monotonic `jti` | **NO-GO** for current Managed Auth + pooled Function design |
+| `pg_ed25519` / `ed25519` | Upstream GitHub project exposes Ed25519 sign/verify functions, but it is absent from Neon's supported extension catalog. Its README describes a portable C ref10 implementation; this audit found no independently adequate constant-time/security-maintenance evidence or Neon packaging/support evidence | **Not installable/proven on Neon; reject as production candidate** |
+| `pgsodium` | Not present in Neon's supported extension catalog | **Not a Neon-supported option based on current catalog** |
+| `pgjwt` 0.2.0 | Listed by Neon on PG17, but upstream implementation depends on `pgcrypto` and implements HMAC JWT operations; it is not an Ed25519/public-key verifier. PostgreSQL's pgcrypto side-channel warning remains relevant | **Does not satisfy asymmetric verifier gate** |
+
+Sources reviewed:
+- Neon extension catalog: https://neon.com/docs/extensions/pg-extensions
+- Neon PostgreSQL compatibility / managed extension constraints: https://neon.com/docs/reference/compatibility
+- `pg_ed25519` upstream README and source tree: https://github.com/cardano-community/pg_ed25519
+- `pgjwt` upstream project: https://github.com/michelp/pgjwt
+- PostgreSQL pgcrypto security warning: https://www.postgresql.org/docs/17/pgcrypto.html
+
+The upstream existence of an extension is not evidence that Neon packages or supports it. Likewise, an exposed `verify` function name is not proof of constant-time behavior, maintenance quality, or suitability as a database authorization boundary.
+
+### Updated asymmetric-verifier conclusion
+
+**No Neon-supported, independently vetted asymmetric PostgreSQL verifier has been identified for PG17.12 in this survey.** Do not attempt to install an arbitrary extension, compile custom native code, or substitute `pgjwt`/HMAC equality. The asymmetric-verifier path remains **NO-GO / unsupported by current evidence**.
+
+### Next architecture investigation
+
+The next read-only design task is to test whether the Function can be made the exclusive database access boundary without granting the runtime role arbitrary SQL capability. This must be assessed against the actual Neon Function/connection model and role grants. Any acceptable design must ensure:
+- no browser/client can connect to PostgreSQL directly;
+- runtime callers cannot submit arbitrary SQL or choose actor UUID/role;
+- all operational writes pass through a narrow, reviewed command surface;
+- database grants prevent runtime from bypassing that surface;
+- RLS/SECURITY DEFINER ownership and search_path behavior cannot be abused;
+- replay/idempotency, transaction atomicity, and cross-tenant isolation are enforced and adversarially tested.
+
+This is an investigation only, not approval to change grants, roles, RLS, schema, Function configuration, or runtime architecture.
+
+**No extension was installed; no database, auth, Function, secret, migration, deployment, or Production resource was changed.**
