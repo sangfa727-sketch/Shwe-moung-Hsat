@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { AppState, MenuItem, Order, Shop, Ward } from "@/lib/types";
 import {
   addToCart, cartTotals, clearCart, etaMinutes, formatMMK,
-  isShopOpenNow, lineKey, optionDelta, setLineQty, unitPriceWithOption, updateCartLine,
+  hasUnavailableCartItems, isShopOpenNow, lineKey, optionDelta, setLineQty, unitPriceWithOption, updateCartLine,
 } from "@/lib/logic";
 import {
   SHOP_SORT_LABELS, ensureCustomer, isFavourite, minOrderProgress,
@@ -1291,6 +1291,7 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
 
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
+  const unavailableCartItems = hasUnavailableCartItems(state.cart, state.items, shop?.id);
 
   if (state.cart.lines.length === 0) {
     return (
@@ -1357,6 +1358,11 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
         })}
       </div>
 
+      {unavailableCartItems && (
+        <p role="alert" data-testid="cart-unavailable-items" className="rounded-2xl bg-danger-soft px-4 py-3 font-semibold text-danger ring-1 ring-danger/20">
+          ခြင်းထဲရှိ ပစ္စည်းတစ်ခု မရှိတော့ခြင်း၊ ကုန်သွားခြင်း သို့မဟုတ် Option ပြောင်းလဲသွားခြင်း ဖြစ်နိုင်ပါတယ်။ ပြထားသော ပစ္စည်းကို ဖယ်ရှားပြီးမှ Order ဆက်တင်နိုင်ပါမယ်။
+        </p>
+      )}
       <section className="hero-dark space-y-2.5 rounded-[18px] p-4 text-white shadow-[0_10px_24px_-14px_rgba(7,46,44,0.6)] ring-1 ring-primary/30" aria-label="စုစုပေါင်း">
         <Row label="အစားအစာ စုစုပေါင်း" value={formatMMK(totals.subtotal)} />
         <Row label={`ပို့ဆောင်ခ (${selectedWard.name})`} value={formatMMK(totals.deliveryFee)} testId="cart-fee" />
@@ -1383,7 +1389,7 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
         </p>
       )}
       <PrimaryBtn testId="cart-checkout"
-        disabled={!shop || !isShopOpenNow(shop) || !Number.isSafeInteger(totals.total) || totals.total < 0 || Boolean(shop.minOrder && totals.subtotal < shop.minOrder)}
+        disabled={!shop || unavailableCartItems || !isShopOpenNow(shop) || !Number.isSafeInteger(totals.total) || totals.total < 0 || Boolean(shop.minOrder && totals.subtotal < shop.minOrder)}
         onClick={onCheckout}>
         Order တင်ရန် · {formatMMK(totals.total)}
       </PrimaryBtn>
