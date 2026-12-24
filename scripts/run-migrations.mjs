@@ -65,7 +65,7 @@ export function parseTargetVersion(argv) {
   if (flags.length === 0) return null;
   const flag = flags[0];
   const value = flag.startsWith("--target-version=") ? flag.slice("--target-version=".length) : "";
-  if (!/^[1-9]\\d*$/.test(value)) {
+  if (!/^[1-9]\d*$/.test(value)) {
     throw new Error("Use --target-version=<positive-safe-integer>");
   }
   const version = Number(value);
@@ -81,6 +81,9 @@ export function planMigrations(source, appliedRows, targetVersion = null) {
   const selectedSource = targetVersion === null
     ? source
     : source.filter((migration) => migration.version <= targetVersion);
+  if (targetVersion !== null && !source.some((migration) => migration.version === targetVersion)) {
+    return { ok: false, errors: [`Target migration version ${targetVersion} does not exist in source`], pending: [] };
+  }
   const applied = new Map();
   for (const row of appliedRows) {
     const version = Number(row.version);
