@@ -1383,7 +1383,7 @@ function CartView({ state, setState, selectedWard, showToast, onBrowse, onChecko
         </p>
       )}
       <PrimaryBtn testId="cart-checkout"
-        disabled={!shop || !isShopOpenNow(shop) || Boolean(shop.minOrder && totals.subtotal < shop.minOrder)}
+        disabled={!shop || !isShopOpenNow(shop) || !Number.isSafeInteger(totals.total) || totals.total < 0 || Boolean(shop.minOrder && totals.subtotal < shop.minOrder)}
         onClick={onCheckout}>
         Order တင်ရန် · {formatMMK(totals.total)}
       </PrimaryBtn>
