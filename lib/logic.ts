@@ -12,11 +12,17 @@ export type AddResult =
   | { ok: true; cart: Cart }
   | { ok: false; reason: "other-shop" | "sold-out" | "shop-closed" | "invalid-item" | "invalid-quantity" | "invalid-option"; cart: Cart };
 
-/** Extra MMK for a chosen option (Section 1; 0 when unset/unknown). */
+/** Extra MMK for a chosen option (Section 1; missing entries mean +0).
+ * A present but malformed price must propagate as invalid, never silently
+ * become a free option or the base item price.
+ */
 export function optionDelta(item: MenuItem, option?: string): number {
-  if (!option || !item.optionPrices) return 0;
-  const v = item.optionPrices[option];
-  return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
+  if (!option || !item.optionPrices
+    || !Object.prototype.hasOwnProperty.call(item.optionPrices, option)) return 0;
+  const value: unknown = item.optionPrices[option];
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : Number.NaN;
 }
 
 /** What one unit costs with the chosen option. */
