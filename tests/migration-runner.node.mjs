@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planMigrations, sha256, validateLegacyChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { parseTargetVersion, planMigrations, sha256, validateLegacyChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -117,4 +117,50 @@ test("rejects legacy checksum adoption when migrations after v5 are also pending
   const result = validateLegacyChecksumAdoption(plan, true);
   assert.equal(result.ok, false);
   assert.match(result.error, /no later migration/);
+});
+
+
+test("parses an explicit positive target version safely", () => {
+  assert.equal(parseTargetVersion(["--apply", "--target-version=5"]), 5);
+  assert.equal(parseTargetVersion(["--apply"]), null);
+});
+
+test("rejects malformed, duplicate, zero, and unsafe target versions", () => {
+  for (const argv of [
+    ["--target-version"],
+    ["--target-version="],
+    ["--target-version=0"],
+    ["--target-version=-1"],
+    ["--target-version=1.5"],
+    ["--target-version=9007199254740992"],
+    ["--target-version=4", "--target-version=5"],
+  ]) assert.throws(() => parseTargetVersion(argv), /target-version/i);
+});
+
+test("limits pending migrations to target v5 while v6 remains pending", () => {
+  const extended = [...source, { version: 6, name: "signed_customer_bootstrap", sql: "select 6;" }];
+  const plan = planMigrations(extended, [
+    { version: 1, name: "core_schema" },
+    { version: 2, name: "role_registration_requests" },
+    { version: 3, name: "single_role_per_account" },
+  ], 5);
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.pending.map((m) => m.version), [4, 5]);
+  assert.equal(validateLegacyChecksumAdoption(plan, true).ok, true);
+});
+
+test("rejects a target below already-applied database history", () => {
+  const extended = [...source, { version: 6, name: "signed_customer_bootstrap", sql: "select 6;" }];
+  const plan = planMigrations(extended, [
+    ...source.map(({ version, name }) => ({ version, name })),
+    { version: 6, name: "signed_customer_bootstrap" },
+  ], 5);
+  assert.equal(plan.ok, false);
+  assert.match(plan.errors.join(" "), /beyond requested target/);
+});
+
+test("rejects a target version absent from the migration source", () => {
+  const plan = planMigrations(source, [], 6);
+  assert.equal(plan.ok, false);
+  assert.match(plan.errors.join(" "), /does not exist in source/);
 });
