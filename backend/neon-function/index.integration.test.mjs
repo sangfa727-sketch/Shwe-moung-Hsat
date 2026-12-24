@@ -266,8 +266,9 @@ describe("Neon Function fetch integration", () => {
     expect(response.status).toBe(403);
     expect(body).not.toContain("shop_owner");
     expect(body).not.toContain("rider");
-    expect(state.clientQuery).toHaveBeenCalledWith("ROLLBACK");
-    expect(state.clientQuery).not.toHaveBeenCalledWith("COMMIT");
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("ROLLBACK");
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("SELECT role FROM public.user_roles"))).toBe(false);
   });
 
   it("does not create a Customer role or profile from the Shop Owner app context", async () => {
