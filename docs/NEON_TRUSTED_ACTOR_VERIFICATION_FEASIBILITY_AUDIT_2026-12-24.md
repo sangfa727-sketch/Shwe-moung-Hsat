@@ -186,3 +186,29 @@ Interpretation:
 - Enabling Auth log export does not authorize retrieving or publishing user identifiers, IP addresses, user agents, token values, or other personal/authentication data. No auth event logs were queried for this audit.
 
 **Gate A remains BLOCKED** pending a dedicated Development test login and a local, safe diagnostic that reports only claim names and JSON types. Claim values and the complete token must remain redacted and must never be committed.
+
+## 11. Managed Auth JWT plugin contract — custom-claim constraint (2026-12-24)
+
+A further official Neon Agent Skill inspection was performed from `neondatabase/agent-skills`, path `plugins/neon-postgres/skills/neon-auth/SKILL.md` (source blob `300b7a73ede4f5e9334a908ea2f49e4f01891fff`).
+
+The current Managed Auth plugin matrix explicitly describes JWT support as:
+- EdDSA (Ed25519);
+- 15-minute expiry;
+- **no custom claims**;
+- default Managed client retrieval via `.token()` returning `data.token`.
+
+This matches the application's existing `neonAuth.token()` retrieval path. It also establishes an important architecture constraint: the app must not assume it can add a custom integer `jti` to Managed Auth JWTs through the supported Managed SDK/configuration surface.
+
+### Consequence for pg_session_jwt
+
+- Neon `pg_session_jwt` requires an integer `jti` and strictly increasing values for successive tokens initialized on the same backend session.
+- Managed Auth's documented no-custom-claims contract means there is no supported app-level route identified to inject the required claim.
+- The docs/skill do not explicitly enumerate every built-in claim or prove that a default `jti` is absent. Therefore this is a **strong compatibility blocker**, not a claim that an actual token was inspected.
+- A sanitized real Development token diagnostic remains useful to verify whether a default `jti` is present and what JSON type it has. It cannot be used to assume custom-claim support.
+- Do not change Managed Auth, add a custom auth server, switch identity providers, or replace the login architecture as a workaround without a separate design and explicit approval.
+
+### Updated decision
+
+**Keep `pg_session_jwt` NO-GO for the current Managed Better Auth + pooled Function architecture.** Even if a default token happens to contain a suitable `jti`, the existing Function's pooled connection incompatibility remains. If no suitable default `jti` exists, the Managed Auth no-custom-claims contract blocks satisfying that requirement without an identity architecture change.
+
+The next investigation should prioritize a Neon-supported, vetted asymmetric verifier or another independently proven non-forgeable DB authorization boundary that does not require modifying Managed Auth claims. If no such supported mechanism is proven, keep operational capabilities disabled. No auth settings, tokens, DB schema, extensions, grants, RLS, Function configuration, or Production resources were changed.
