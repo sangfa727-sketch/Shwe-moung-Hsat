@@ -1,8 +1,11 @@
 import type { AppState, Cart, CartLine, MenuItem, Shop, Ward } from "./types";
 
 export function formatMMK(amount: number): string {
-  if (!Number.isSafeInteger(amount) || amount < 0) return "ဈေးနှုန်း မမှန်ကန်ပါ";
-  return `${amount.toLocaleString("en-US")} ကျပ်`;
+  const rounded = Math.round(amount);
+  if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(rounded)) {
+    return "ဈေးနှုန်း မမှန်ကန်ပါ";
+  }
+  return `${rounded.toLocaleString("en-US")} ကျပ်`;
 }
 
 export function lineKey(line: Pick<CartLine, "itemId" | "option" | "note">): string {
