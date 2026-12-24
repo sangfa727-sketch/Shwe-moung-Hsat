@@ -201,6 +201,18 @@ describe("Neon Function fetch integration", () => {
     expect(response.status).toBe(503);
   });
 
+  it("fails closed when bootstrap signing configuration is missing", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    delete process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(503);
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
   it("returns profile data through a committed transaction for an authenticated user", async () => {
     state.authUser = {
       id: "11111111-1111-4111-8111-111111111111",
@@ -237,6 +249,8 @@ describe("Neon Function fetch integration", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error: "Account is not provisioned for this app" });
     expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("SELECT role FROM public.user_roles"))).toBe(false);
+    expect(state.clientQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("COMMIT");
   });
 
   it("does not disclose a privileged role on a bootstrap role conflict", async () => {
@@ -252,6 +266,8 @@ describe("Neon Function fetch integration", () => {
     expect(response.status).toBe(403);
     expect(body).not.toContain("shop_owner");
     expect(body).not.toContain("rider");
+    expect(state.clientQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("COMMIT");
   });
 
   it("does not create a Customer role or profile from the Shop Owner app context", async () => {
