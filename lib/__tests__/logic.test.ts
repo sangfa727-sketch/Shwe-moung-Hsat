@@ -96,6 +96,56 @@ describe("cart", () => {
     expect(updateCartLine(duplicateLines, key, {})).toEqual(duplicateLines);
   });
 
+  it("fails closed when cart quantities or item prices are malformed", () => {
+    const malformedLines = [
+      { itemId: itemA.id, qty: 0 },
+      { itemId: itemA.id, qty: -1 },
+      { itemId: itemA.id, qty: 1.5 },
+      { itemId: itemA.id, qty: Number.NaN },
+      { itemId: itemA.id, qty: Number.POSITIVE_INFINITY },
+    ];
+    for (const line of malformedLines) {
+      const totals = cartTotals({ shopId: shopA.id, lines: [line] }, seed.items, shopA, ward1);
+      expect(Number.isNaN(totals.itemCount)).toBe(true);
+      expect(Number.isNaN(totals.subtotal)).toBe(true);
+      expect(Number.isNaN(totals.total)).toBe(true);
+    }
+
+    for (const price of [-1, 1.25, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+      const malformedItem = { ...itemA, price };
+      const totals = cartTotals(
+        { shopId: shopA.id, lines: [{ itemId: itemA.id, qty: 1 }] },
+        [malformedItem], shopA, ward1,
+      );
+      expect(Number.isNaN(totals.total)).toBe(true);
+    }
+  });
+
+  it("fails closed on invalid options, line overflow, subtotal overflow and invalid delivery fees", () => {
+    const cart = (qty: number, option?: string) => ({
+      shopId: shopA.id,
+      lines: [{ itemId: itemA.id, qty, option }],
+    });
+    expect(Number.isNaN(cartTotals(cart(1, "not-an-option"), seed.items, shopA, ward1).total)).toBe(true);
+    expect(Number.isNaN(cartTotals(cart(Number.MAX_SAFE_INTEGER), seed.items, shopA, ward1).total)).toBe(true);
+
+    const hugeItem = { ...itemA, price: Number.MAX_SAFE_INTEGER };
+    expect(Number.isNaN(cartTotals(cart(2), [hugeItem], shopA, ward1).total)).toBe(true);
+
+    const invalidWard = { ...ward1, deliveryFee: -1 };
+    expect(Number.isNaN(cartTotals(cart(1), seed.items, shopA, invalidWard).total)).toBe(true);
+    const overflowingWard = { ...ward1, deliveryFee: Number.MAX_SAFE_INTEGER };
+    expect(Number.isNaN(cartTotals(cart(1), seed.items, shopA, overflowingWard).total)).toBe(true);
+  });
+
+  it("continues to exclude deleted menu items from cart totals", () => {
+    const totals = cartTotals(
+      { shopId: shopA.id, lines: [{ itemId: "deleted-item", qty: 2 }] },
+      seed.items, shopA, ward1,
+    );
+    expect(totals).toMatchObject({ itemCount: 0, subtotal: 0, deliveryFee: 0, total: 0 });
+  });
+
   it("rejects unsafe option-adjusted unit prices", () => {
     const expensive = {
       ...itemA,
