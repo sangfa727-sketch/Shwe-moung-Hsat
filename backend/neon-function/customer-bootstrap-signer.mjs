@@ -18,7 +18,7 @@ function decodeSecret(secret) {
 
 function assertField(value, name) {
   if (typeof value !== "string" || value.length < 1 || value.length > 512
-    || /[\\r\\n\\0]/.test(value)) {
+    || /[\r\n\0]/.test(value)) {
     throw new Error("Invalid customer bootstrap " + name);
   }
 }
@@ -61,7 +61,7 @@ export function createCustomerBootstrapSigner({
       "SMH-ROLE-BOOTSTRAP-V1", keyId, "customer_bootstrap",
       subject.toLowerCase(), issuer, audience, String(issuedAt),
       String(expiresAt), jti.toLowerCase(),
-    ].join("\\n");
+    ].join("\n");
     const payloadSegment = Buffer.from(payload, "utf8").toString("base64url");
     const signingInput = "v1." + keyId + "." + payloadSegment;
     const signature = createHmac("sha256", key).update(signingInput, "utf8").digest("base64url");
