@@ -180,17 +180,45 @@ export interface CartTotals {
 }
 
 export function cartTotals(cart: Cart, items: MenuItem[], shop: Shop | undefined, ward: Ward | undefined): CartTotals {
+  const invalid: CartTotals = {
+    itemCount: Number.NaN,
+    subtotal: Number.NaN,
+    deliveryFee: Number.NaN,
+    total: Number.NaN,
+    etaMinutes: null,
+  };
   let itemCount = 0;
   let subtotal = 0;
   for (const line of cart.lines) {
     const item = items.find((i) => i.id === line.itemId);
+    // Preserve the existing stale-item behavior: deleted menu items are
+    // excluded from totals and can be explicitly removed from the cart UI.
     if (!item) continue;
+    if (!Number.isSafeInteger(line.qty) || line.qty < 1
+      || !Number.isSafeInteger(item.price) || item.price < 0
+      || (line.option !== undefined && !(item.options ?? []).includes(line.option))) {
+      return invalid;
+    }
+    const unitPrice = unitPriceWithOption(item, line.option);
+    if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) return invalid;
+    const lineTotal = unitPrice * line.qty;
+    if (!Number.isSafeInteger(lineTotal) || lineTotal < 0
+      || !Number.isSafeInteger(itemCount + line.qty)
+      || !Number.isSafeInteger(subtotal + lineTotal)) {
+      return invalid;
+    }
     itemCount += line.qty;
-    subtotal += unitPriceWithOption(item, line.option) * line.qty;
+    subtotal += lineTotal;
   }
   const deliveryFee = itemCount > 0 && ward ? ward.deliveryFee : 0;
-  const etaMinutes = shop && ward ? shop.prepMinutes + ward.deliveryMinutes : null;
-  return { itemCount, subtotal, deliveryFee, total: subtotal + deliveryFee, etaMinutes };
+  if (!Number.isSafeInteger(deliveryFee) || deliveryFee < 0) return invalid;
+  const total = subtotal + deliveryFee;
+  if (!Number.isSafeInteger(total) || total < 0) return invalid;
+  const etaTotal = shop && ward ? shop.prepMinutes + ward.deliveryMinutes : null;
+  const etaMinutes = etaTotal !== null && Number.isSafeInteger(etaTotal) && etaTotal >= 0
+    ? etaTotal
+    : null;
+  return { itemCount, subtotal, deliveryFee, total, etaMinutes };
 }
 
 /** ETA shown before ordering: shop prep time + ward delivery time. */
