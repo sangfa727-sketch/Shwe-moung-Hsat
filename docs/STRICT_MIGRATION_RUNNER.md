@@ -36,8 +36,8 @@ Limitations:
 - Review the target project/branch/database and role identity before execution. Never point this artifact at Production without a separate explicit approval.
 - Execute the complete file as one script/session with client stop-on-error enabled (for example, `psql -v ON_ERROR_STOP=1 -f db/provisioning/0001_profile_runtime_grants.sql`). Do not split statements or run them with autocommit between statements.
 - The script owns a transaction. It revokes table-level grants on all existing public tables, revokes column-level grants on all public tables/views/foreign tables, then grants only the profile API column allowlist and the customer-role helper EXECUTE.
-- Before COMMIT, catalog privilege functions assert the expected schema, table, column, and sequence ACL state. Any failed assertion aborts the transaction.
+- Before COMMIT, catalog privilege functions assert the expected database CREATE denial, schema, table, column, and sequence ACL state. Any failed assertion aborts the transaction.
 - It does not create the runtime role or manage its password/secret. Provision that identity separately through the approved secure operator process.
-- It does not revoke PUBLIC function EXECUTE globally, reconcile database-level CONNECT/TEMP/CREATE ACLs, or configure ALTER DEFAULT PRIVILEGES. Those privilege surfaces require separate review; the script's assertions are not a claim that every possible PostgreSQL privilege source is globally eliminated.
+- It does not revoke PUBLIC function EXECUTE globally, reconcile database-level CONNECT/TEMP ACLs, or configure ALTER DEFAULT PRIVILEGES. Those privilege surfaces require separate review; the script's assertions are not a claim that every possible PostgreSQL privilege source is globally eliminated.
 - Static Node tests check the provisioning contract but are not a substitute for executing the script against a disposable PostgreSQL/Neon branch and querying effective ACLs afterward.
 - Never run this script against the existing Development branch until a disposable-branch rehearsal and explicit approval are complete.
