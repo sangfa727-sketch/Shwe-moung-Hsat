@@ -1473,7 +1473,7 @@ Section 28 identified that `REVOKE ALL PRIVILEGES ON TABLE public.role_requests`
 - Revoke all public-schema sequence privileges.
 - Revoke `CREATE` on schema `public`, while retaining required `USAGE`.
 - Run the preflight, revokes, grants, and postcondition assertions inside one explicit transaction.
-- Before COMMIT, assert no unexpected table-level privileges, exact expected SELECT/INSERT/UPDATE column ACLs, no REFERENCES column privileges, no public-schema CREATE, no unexpected sequence privileges, and required helper EXECUTE.
+- Before COMMIT, assert no unexpected table-level privileges, exact expected SELECT/INSERT/UPDATE column ACLs, no REFERENCES column privileges, no database/schema CREATE, no unexpected sequence privileges, and required helper EXECUTE.
 
 This removes the special-case role_requests revoke gap: role_requests is covered by the same all-relations table/column reconciliation as every other public relation.
 
