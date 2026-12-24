@@ -89,6 +89,7 @@ test("runtime provisioning clears table and column ACLs across every public tabl
   assert.match(sql, /has_table_privilege/);
   assert.match(sql, /has_sequence_privilege/);
   assert.match(sql, /has_schema_privilege\('smh_api_runtime', 'public', 'CREATE'\)/);
+  assert.match(sql, /has_database_privilege\('smh_api_runtime', current_database\(\), 'CREATE'\)/);
   assert.match(sql, /COMMIT;\s*$/);
   assert.doesNotMatch(sql, /REVOKE ALL PRIVILEGES ON TABLE public\.role_requests/);
 });
