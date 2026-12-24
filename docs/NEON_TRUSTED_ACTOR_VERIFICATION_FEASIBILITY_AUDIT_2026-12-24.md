@@ -165,3 +165,24 @@ Until a database-verifiable actor context exists:
 No extension installation, Data API enablement, JWK configuration, Function pool change, new connection string, secret provisioning, DDL, grants, roles, RLS, migrations, deployment, Production access, or PR merge was performed or authorized.
 
 **Final result: NO-GO.** The existing Neon native JWT verifier is technically real but incompatible with the current pooled architecture as documented. The HMAC + pgcrypto path does not meet the constant-time proof gate. Continue with a read-only Managed Auth claim audit and vetted asymmetric-verifier research; do not implement operational authorization yet.
+
+## 10. Managed Better Auth Development configuration follow-up (read-only)
+
+A further read-only inspection was performed against Neon Auth on Development branch `br-cool-grass-bid0kcxw` on 2026-12-24. No user token was retrieved, decoded, logged, or stored.
+
+Observed sanitized configuration:
+- Integration provider: `better_auth`.
+- Email/password authentication: enabled; sign-up allowed.
+- Organization plugin: enabled (organization limit 10; membership limit 100).
+- Magic Link plugin: disabled.
+- Phone Number plugin: disabled.
+- Neon Auth logs export: enabled.
+- JWKS URL is configured; its URL and any credentials are intentionally not reproduced here.
+
+Interpretation:
+- This confirms the Development branch is integrated with Neon Managed Better Auth and identifies its configured authentication methods/plugins.
+- It does **not** establish the claim schema of a token issued to an actual application user.
+- It does **not** prove that a session JWT contains `jti`, that `jti` is a JSON integer, or that values are monotonically increasing across newly issued tokens.
+- Enabling Auth log export does not authorize retrieving or publishing user identifiers, IP addresses, user agents, token values, or other personal/authentication data. No auth event logs were queried for this audit.
+
+**Gate A remains BLOCKED** pending a dedicated Development test login and a local, safe diagnostic that reports only claim names and JSON types. Claim values and the complete token must remain redacted and must never be committed.
