@@ -1264,3 +1264,112 @@ Any future deployment still requires exact-SHA CI Green and separate explicit De
 - Exact HEAD status remains **NOT CI Green** when the combined status has no entries and no qualifying workflow run exists.
 
 This section records read-only Neon metadata, GitHub workflow/status lookups, and the failed external-reader attempt only. No Function deployment or invocation, workflow dispatch, application change, secret access, database change, Auth change, Production access, or PR merge was performed.
+
+
+
+## 27. Function-to-PostgreSQL authorization boundary architecture review (2026-12-24)
+
+### 27.1 Exact source surface inspected
+
+Read-only source review was performed against the current feature branch for:
+- `backend/neon-function/index.mjs` — blob `23dd3d100558813243da4414927244740e9fa864`
+- `backend/neon-function/authenticated-context.mjs` — blob `d8595cda1046f1294437aae11e96ae92ad84ccc9`
+- `backend/neon-function/runtime-utils.mjs` — blob `4a46dd76baeb1c5028f3e6e958d5b7020a34585d`
+- `backend/neon-function/http-utils.mjs` — blob `98b7995cadfc9c5139b2a4d40dac817cf766d820`
+- `backend/neon-function/auth-utils.mjs` — blob `35d1506284be787b0c23f01856a77837a3e2fd44`
+- `backend/neon-function/rate-limit.mjs` — blob `f702ec1728c2a5f99491c6e2a999ec1af715527e`
+- `backend/neon-function/signed-context.mjs` — blob `34b7417489caefd65a58bea1d33ac39e1cff5b4d`
+- `backend/neon-function/signed-context.test.mjs` — blob `29233c916c9c18168442e538ba86de222eb852f5`
+- `db/migrations/0001_core_schema.sql` — blob `605122b739975ca49d91adc93bede869a88963a7`
+- `db/migrations/0003_single_role_per_account.sql` — blob `fcb0267c916f3275d9c1caae400190b243fd578c`
+- `db/migrations/0004_restrict_customer_role_helper.sql` — blob `6059634d8d058bd51025c8c380739fcd2179b76d`
+- `db/provisioning/0001_profile_runtime_grants.sql` — blob `2a0325f4128cec9a330ac04cc5aac7edb8bcc9bb`
+- Existing signed-context verifier contract, RLS context design, RLS policy matrix, runtime provisioning runbook, and least-privilege grant review.
+
+This is a source/design audit, not a penetration test against a live Function. No Function HTTP invocation or authenticated request was performed.
+
+### 27.2 Current Function boundary — verified facts
+
+The current Function creates a server-side Node `pg.Pool` from `DATABASE_URL`; the browser is not given database credentials. It verifies Managed Auth JWTs with the configured JWKS, issuer, audience and EdDSA allowlist, and derives the profile subject from verified `payload.sub`.
+
+Current routes remain limited to:
+- `GET /health`
+- `GET /v1/me`
+- `PATCH /v1/me`
+
+The inspected SQL uses fixed query text and parameterized values. No dynamic SQL construction from request input was found in these routes. The Function applies bounded JSON parsing, fixed CORS, per-subject rate limiting, and transaction-scoped profile SQL. The runtime identity check rejects a database connection whose `current_user` is not `smh_api_runtime`.
+
+These controls are useful API-layer safeguards. They do not prove deployed-source parity, do not protect against a future SQL injection defect by themselves, and do not establish PostgreSQL-verifiable actor identity.
+
+### 27.3 Critical distinction: a narrow API is not yet a database identity boundary
+
+`inAuthenticatedTransaction` sets `request.jwt.claims` using transaction-local `set_config`. Its source comment correctly states that a SQL-capable role can set a custom GUC itself. Therefore:
+- Never write RLS policies that trust `request.jwt.claims`, `app.user_id`, or another caller-writable custom setting as cryptographic identity.
+- Parameterized queries reduce SQL injection risk, but they do not turn a custom GUC into a database-verifiable identity.
+- A transaction-local setting prevents stale session context when correctly used on one transaction client; it does not prevent a SQL-capable caller from replacing the value during that transaction.
+
+The current Development runtime role has no operational table grants and no RLS policies. Its narrow table access is currently the principal database-side containment boundary. Preserve that denial. Do not describe the current setup as tenant-isolated RLS.
+
+### 27.4 SECURITY DEFINER customer-role helper — constrained but not actor-bound
+
+Migration 0003 defines `public.ensure_customer_role(p_user_id uuid)` as SECURITY DEFINER, with a pinned `search_path`, null validation, and conflict-safe insertion. Migration 0004 revokes PUBLIC EXECUTE. The separate provisioning artifact grants EXECUTE to `smh_api_runtime`.
+
+The Function currently passes only the subject obtained from its verified JWT. However, the SQL helper itself accepts any UUID and does not derive or verify the actor. A caller holding its EXECUTE privilege can supply a different UUID if it can invoke the function directly through its database session. This is not evidence that the current HTTP route accepts a client-supplied UUID; it is a database-interface limitation and a potential blast-radius concern if arbitrary SQL execution is obtained.
+
+Do not expose this helper as a general role-management API. Before expanding its use, either:
+1. make it depend on a database-verifiable actor context and enforce subject equality inside the protected database boundary; or
+2. redesign the bootstrap path and grants so its authority is no broader than the exact approved operation, with explicit abuse-case tests.
+
+Do not simply grant runtime INSERT/UPDATE on `user_roles` as a workaround; that would widen the role-assignment surface.
+
+### 27.5 Architecture options evaluated
+
+**Option A — Keep Neon Function as the sole public API; parameterized SQL; strict runtime grants.**
+
+This matches the current product architecture and is the safest immediate containment posture. Continue authenticating every protected HTTP request, deriving identity only from the verified JWT, using fixed/parameterized SQL, enforcing business authorization in server code, and keeping operational tables denied until each route is ready.
+
+Limit: this is not an independent database identity proof. If arbitrary SQL execution is achieved under the runtime credential, the database cannot distinguish the intended JWT subject from a forged custom GUC. This option alone does not justify RLS policies trusting that GUC.
+
+**Option B — Narrow stored-procedure/command API with direct table privileges revoked.**
+
+This can reduce accidental query surface and centralize atomic business invariants. It is useful only when procedures enforce authorization using a trusted database identity or a strictly constrained operation contract.
+
+A procedure that accepts `p_user_id` or `p_shop_id` from the Function and trusts it is not an identity boundary. If the runtime role can execute arbitrary SQL, it can call an exposed procedure with substituted identifiers. SECURITY DEFINER, fixed `search_path`, and EXECUTE ACLs are necessary hardening, not proof of actor identity.
+
+Decision: suitable as a future data-access shape, but **not sufficient by itself** for tenant isolation or SQL-injection-resistant RLS.
+
+**Option C — Signed short-lived actor context verified inside PostgreSQL.**
+
+The Node signer already creates a versioned HMAC-SHA-256 envelope with bounded TTL, audience, subject, and nonce. The transaction helper transports it through a transaction-local GUC. This is only a prototype: no PostgreSQL verifier, protected key store, RLS policy, or integration test exists.
+
+The current verifier contract proposes `pgcrypto.hmac`, but ordinary PostgreSQL `bytea = bytea` comparison has no documented constant-time guarantee. Do not implement or claim a secure verifier while that issue remains unresolved. Do not write custom cryptography in SQL or expose a general-purpose HMAC/key oracle.
+
+Decision: conceptually addresses forged-GUC identity only after an independently vetted verifier and key-custody model exist; currently **NOT IMPLEMENTABLE/NOT APPROVED** under the project's cryptographic gate.
+
+**Option D — Neon `pg_session_jwt` as the RLS identity provider.**
+
+Prior project review established two unresolved compatibility gates: the documented JWK mode requires connection-startup configuration incompatible with the current pooled `DATABASE_URL` path, and the actual Managed Better Auth token's integer/monotonically increasing `jti` behavior has not been verified. Do not enable Data API, switch to direct connections, or change extension/Auth settings to force this option.
+
+Decision: **not selected** for the current Function architecture unless Neon documents and the project proves a supported pool-compatible setup and actual token compatibility.
+
+### 27.6 Recommended target architecture and gates
+
+Keep the existing Neon Function as the only public business API. For each future operation:
+1. Authenticate the Managed Auth JWT at the Function boundary and derive the subject from verified `sub`; ignore client-supplied actor IDs and role claims for authorization.
+2. Resolve current role, membership, status, and permissions from authoritative database records inside a bounded transaction. Enforce one active role per account and shop-scoped membership rules.
+3. Use a narrow, reviewed repository/command layer with static SQL or narrowly defined procedures; validate every resource identifier against the authenticated actor's current authorization.
+4. Keep direct runtime grants to the minimum required. Do not grant operational table access until the corresponding API and data-integrity tests pass.
+5. Before enabling tenant RLS, require a database-verifiable actor context. The mechanism must resist caller-writable GUC forgery, protect key material, use a supported cryptographic verifier, and pass pool reuse and two-user adversarial tests.
+6. Make each business state change atomic: authorization check, conditional state transition, inventory/financial invariants, and immutable audit/event record in one transaction. Use idempotency keys and concurrency-safe constraints where relevant.
+7. Test direct SQL access, substituted UUID/shop IDs, cross-user/cross-shop IDOR, revoked membership, role changes, replay/expiry, missing context, transaction rollback, and connection-pool A→B reuse.
+8. Verify exact deployed bundle provenance before any live API behavior is accepted as evidence.
+
+### 27.7 Decision
+
+**GO:** Continue read-only source design and preserve the current profile-only API/least-privilege containment posture.
+
+**NO-GO:** Operational business API activation, operational table grants, tenant RLS based on custom GUCs, broad SECURITY DEFINER command interfaces, or claims of database-enforced tenant isolation.
+
+The current narrow API plus static parameterized SQL is a useful first boundary, not the final production security architecture. A narrow stored-procedure layer may improve consistency but cannot substitute for database-verifiable actor identity. The HMAC verifier and `pg_session_jwt` alternatives remain blocked by previously documented cryptographic/runtime compatibility gates.
+
+No application source, tests, SQL migrations, provisioning scripts, roles, grants, RLS, database data, secrets, Auth configuration, Function configuration/deployment, Production, or PR merge was changed by this section.
