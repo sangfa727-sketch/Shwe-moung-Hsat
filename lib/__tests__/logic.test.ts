@@ -106,6 +106,28 @@ describe("cart", () => {
     expect(result.cart).toEqual(clearCart());
   });
 
+  it("rejects malformed present option prices instead of treating them as zero", () => {
+    const invalidPrices: unknown[] = [-1, Number.NaN, Number.POSITIVE_INFINITY, 1.5, "500"];
+    for (const price of invalidPrices) {
+      const malformed = {
+        ...itemA,
+        optionPrices: { "အစပ်များ": price },
+      } as typeof itemA;
+      const result = addToCart(clearCart(), shopA, malformed, 1, "အစပ်များ");
+      expect(result).toMatchObject({ ok: false, reason: "invalid-item" });
+      expect(result.cart).toEqual(clearCart());
+    }
+  });
+
+  it("accepts an explicitly configured zero option price", () => {
+    const freeOption = { ...itemA, optionPrices: { "အစပ်များ": 0 } };
+    const result = addToCart(clearCart(), shopA, freeOption, 1, "အစပ်များ");
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(cartTotals(result.cart, [freeOption], shopA, ward1).subtotal).toBe(itemA.price);
+    }
+  });
+
   it("preserves omitted cart-line edit fields and allows explicitly clearing an option", () => {
     const withOption = addToCart(clearCart(), shopA, itemA, 1, "အစပ်များ", "သီးသန့်မှတ်ချက်");
     const key = lineKey({ itemId: itemA.id, option: "အစပ်များ", note: "သီးသန့်မှတ်ချက်" });
