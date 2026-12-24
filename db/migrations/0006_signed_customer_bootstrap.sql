@@ -53,8 +53,7 @@ BEGIN
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_auth_members m
-    JOIN pg_roles r ON r.oid = m.roleid
-    WHERE r.rolname = 'smh_customer_bootstrap_owner'
+    WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = 'smh_customer_bootstrap_owner')
   ) THEN
     RAISE EXCEPTION 'Bootstrap owner role must not inherit any other role';
   END IF;
