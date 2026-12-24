@@ -184,7 +184,12 @@ export default {
               [bootstrapToken],
             );
             bootstrapStatus = bootstrapResult.rows?.[0]?.status;
-            if (!["created", "already_customer", "role_conflict", "invalid_or_replayed"].includes(bootstrapStatus)) {
+            if (bootstrapStatus === "role_conflict" || bootstrapStatus === "invalid_or_replayed") {
+              const error = new Error("Customer bootstrap rejected");
+              error.code = "CUSTOMER_BOOTSTRAP_REJECTED";
+              throw error;
+            }
+            if (bootstrapStatus !== "created" && bootstrapStatus !== "already_customer") {
               throw new Error("Unexpected customer bootstrap result");
             }
           } else {
@@ -197,23 +202,16 @@ export default {
             );
             profile = profileResult.rows[0];
           }
-          const rolesResult = bootstrapStatus === "invalid_or_replayed"
-            ? { rows: [] }
-            : await client.query(
-              "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
-              [user.id],
-            );
+          const rolesResult = await client.query(
+            "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+            [user.id],
+          );
           return {
             profile,
             roles: rolesResult.rows.map((row) => row.role),
-            bootstrapStatus,
           };
         });
         const expectedRole = appContext === "customer" ? "customer" : appContext;
-        if (appContext === "customer"
-          && !["created", "already_customer"].includes(profileData.bootstrapStatus)) {
-          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
-        }
         if (!profileData.profile || profileData.roles.length !== 1 || profileData.roles[0] !== expectedRole) {
           return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
         }
@@ -222,7 +220,10 @@ export default {
           roles: profileData.roles,
           requestId: id,
         });
-      } catch {
+      } catch (error) {
+        if (error?.code === "CUSTOMER_BOOTSTRAP_REJECTED") {
+          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
+        }
         return json(request, { error: "Internal server error", requestId: id }, 500, id);
       }
     }
