@@ -75,3 +75,28 @@ test("runtime provisioning is profile-only and rejects unsafe or inherited roles
   assert.ok(sql.includes("REVOKE ALL PRIVILEGES ON TABLE public.role_requests"));
   assert.ok(!sql.includes("ALTER ROLE") && !sql.includes("PASSWORD "));
 });
+
+
+test("runtime provisioning clears table and column ACLs across every public table before regranting the profile allowlist", async () => {
+  const sql = await readFile(new URL("../db/provisioning/0001_profile_runtime_grants.sql", import.meta.url), "utf8");
+  assert.match(sql, /^BEGIN;/);
+  assert.match(sql, /REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM smh_api_runtime/);
+  assert.match(sql, /c\.relkind IN \('r', 'p'\)/);
+  assert.match(sql, /REVOKE ALL \(%s\) ON TABLE public\.%I FROM smh_api_runtime/);
+  assert.match(sql, /target\.table_name = 'profiles'/);
+  assert.match(sql, /target\.table_name = 'user_roles'/);
+  assert.match(sql, /has_column_privilege/);
+  assert.match(sql, /has_table_privilege/);
+  assert.match(sql, /has_sequence_privilege/);
+  assert.match(sql, /has_schema_privilege\('smh_api_runtime', 'public', 'CREATE'\)/);
+  assert.match(sql, /COMMIT;\s*$/);
+  assert.doesNotMatch(sql, /REVOKE ALL PRIVILEGES ON TABLE public\.role_requests/);
+});
+
+test("runtime provisioning has a transaction-scoped fail-closed postcondition block", async () => {
+  const sql = await readFile(new URL("../db/provisioning/0001_profile_runtime_grants.sql", import.meta.url), "utf8");
+  assert.match(sql, /DO \$postconditions\$/);
+  assert.match(sql, /Runtime column ACL mismatch/);
+  assert.match(sql, /Runtime role has unexpected table-level privileges/);
+  assert.match(sql, /Runtime role has unexpected sequence privileges/);
+});
