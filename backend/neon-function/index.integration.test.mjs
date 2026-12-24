@@ -43,6 +43,7 @@ describe("Neon Function fetch integration", () => {
     process.env.DATABASE_URL = "postgres://test.invalid/db";
     process.env.NEON_AUTH_BASE_URL = "https://auth.example.test/auth";
     process.env.NEON_AUTH_JWKS_URL = "https://auth.example.test/auth/.well-known/jwks.json";
+    process.env.APP_ENV = "production";
     state.role = "smh_api_runtime";
     state.authUser = null;
     state.rateResult = { status: "ok", allowed: true, limit: 60, remaining: 59, retryAfterSeconds: 1 };
@@ -78,6 +79,7 @@ describe("Neon Function fetch integration", () => {
     delete process.env.DATABASE_URL;
     delete process.env.NEON_AUTH_BASE_URL;
     delete process.env.NEON_AUTH_JWKS_URL;
+    delete process.env.APP_ENV;
   });
 
   it("answers allowed CORS preflight without opening a database session", async () => {
@@ -94,6 +96,26 @@ describe("Neon Function fetch integration", () => {
       method: "OPTIONS", headers: { Origin: "https://attacker.example" },
     }));
     expect(response.status).toBe(403);
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
+  it("blocks localhost origins when APP_ENV is production or unset", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "OPTIONS", headers: { Origin: "http://localhost:3000" },
+    }));
+    expect(response.status).toBe(403);
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
+  it("allows localhost origins only when APP_ENV explicitly enables Development", async () => {
+    process.env.APP_ENV = "development";
+    vi.resetModules();
+    fetchHandler = (await import("./index.mjs")).default.fetch;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "OPTIONS", headers: { Origin: "http://localhost:5173" },
+    }));
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
     expect(state.query).not.toHaveBeenCalled();
   });
 
