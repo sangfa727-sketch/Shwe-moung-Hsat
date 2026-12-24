@@ -259,6 +259,8 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
 }) {
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
+  const totalsValid = [totals.itemCount, totals.subtotal, totals.deliveryFee, totals.total]
+    .every((value) => Number.isSafeInteger(value) && value >= 0);
   const customer = ensureCustomer(state.customer);
   const savedDefault = defaultAddress(customer);
   const savedDefaultWardValid = !!savedDefault && isAddressWardValid(savedDefault.wardId, state.wards);
@@ -295,6 +297,10 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
 
   function submit() {
     if (submittingRef.current) return; // synchronous guard closes same-tick double taps
+    if (!totalsValid) {
+      showToast("ဈေးနှုန်း သို့မဟုတ် Order စုစုပေါင်း မမှန်ကန်ပါ — ခြင်းကို ပြန်စစ်ပေးပါ");
+      return;
+    }
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.name = "နာမည် ထည့်ပေးပါ";
     if (!isValidMyanmarPhone(phone)) errs.phone = "ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)";
@@ -496,7 +502,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
           {totals.etaMinutes !== null ? ` · ခန့်မှန်း ${totals.etaMinutes} မိနစ်` : ""}</p>
       </section>
 
-      <PrimaryBtn testId="checkout-submit" disabled={submitting} onClick={submit}>
+      <PrimaryBtn testId="checkout-submit" disabled={submitting || !totalsValid} onClick={submit}>
         {submitting ? "တင်နေပါသည်…" : `Order တင်မယ် · ${formatMMK(totals.total)}`}
       </PrimaryBtn>
       <p className="text-center text-sm leading-relaxed text-ink/55">
