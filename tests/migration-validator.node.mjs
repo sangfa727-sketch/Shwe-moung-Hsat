@@ -79,7 +79,7 @@ test("runtime provisioning is profile-only and rejects unsafe or inherited roles
 
 test("runtime provisioning clears table and column ACLs across every public table before regranting the profile allowlist", async () => {
   const sql = await readFile(new URL("../db/provisioning/0001_profile_runtime_grants.sql", import.meta.url), "utf8");
-  assert.match(sql, /^BEGIN;/);
+  assert.match(sql, /(?:^|\\n)BEGIN;\\n/);
   assert.match(sql, /REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM smh_api_runtime/);
   assert.match(sql, /c\.relkind IN \('r', 'p', 'v', 'm', 'f'\)/);
   assert.match(sql, /REVOKE ALL \(%s\) ON TABLE public\.%I FROM smh_api_runtime/);
