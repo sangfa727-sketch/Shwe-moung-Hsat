@@ -72,7 +72,7 @@ test("runtime provisioning is profile-only and rejects unsafe or inherited roles
   assert.ok(sql.includes("pg_auth_members"));
   assert.ok(sql.includes("GRANT SELECT (user_id, role)"));
   assert.ok(sql.includes("GRANT EXECUTE ON FUNCTION public.ensure_customer_role(uuid) TO smh_api_runtime"));
-  assert.ok(sql.includes("REVOKE ALL PRIVILEGES ON TABLE public.role_requests"));
+  assert.ok(sql.includes("REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public"));
   assert.ok(!sql.includes("ALTER ROLE") && !sql.includes("PASSWORD "));
 });
 
@@ -81,10 +81,10 @@ test("runtime provisioning clears table and column ACLs across every public tabl
   const sql = await readFile(new URL("../db/provisioning/0001_profile_runtime_grants.sql", import.meta.url), "utf8");
   assert.match(sql, /^BEGIN;/);
   assert.match(sql, /REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM smh_api_runtime/);
-  assert.match(sql, /c\.relkind IN \('r', 'p'\)/);
+  assert.match(sql, /c\.relkind IN \('r', 'p', 'v', 'm', 'f'\)/);
   assert.match(sql, /REVOKE ALL \(%s\) ON TABLE public\.%I FROM smh_api_runtime/);
-  assert.match(sql, /target\.table_name = 'profiles'/);
-  assert.match(sql, /target\.table_name = 'user_roles'/);
+  assert.match(sql, /column_target\.table_name = 'profiles'/);
+  assert.match(sql, /column_target\.table_name = 'user_roles'/);
   assert.match(sql, /has_column_privilege/);
   assert.match(sql, /has_table_privilege/);
   assert.match(sql, /has_sequence_privilege/);
