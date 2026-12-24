@@ -1163,3 +1163,42 @@ No authenticated profile GET/PATCH test was run because no dedicated Development
 5. Keep operational DB grants/RLS/Auth/Function settings and Production unchanged until their own approval gates pass.
 
 This section records read-only metadata, workflow-source, exact-SHA run, and log inspection plus this documentation-only update. No application code, Function environment, secrets, deployment, database schema/data/ACL/RLS/roles, Auth settings, Production resource, or PR merge was changed.
+
+
+## 25. Historical commit chronology around Neon Function deployment #43 (2026-12-24)
+
+### 25.1 Read-only chronology check
+
+Neon reports deployment #43 was created at `2026-12-20T15:18:18.305050Z`.
+
+GitHub branch commit history for `feat/neon-backend-foundation` was queried for 2026-12-20 (UTC). Relevant nearby commits include:
+- `9ea55b571b8b4c738b180daee7236a67edde7a3d` — `2026-12-20T15:17:02Z`, `docs: harden COD and settlement ledger design`.
+- `1682b33c680717bbb76757052fe6339a6c4489e3` — `2026-12-20T15:34:08Z`, `security: isolate Neon development deployment from PR CI`.
+- `27a445d978cde48fb6f2e57c7850888ec7381967` — `2026-12-20T17:52:24Z`, `Pin Neon CLI and use documented function deploy command`.
+- `d4b2a9adf7cef03adf9dbd5c370eb7eafc4b9b6a` — `2026-12-20T19:19:57Z`, `ci: generate and audit locked Neon Function dependencies`.
+
+The nearest preceding branch commit timestamp is not proof that it was the source used for deployment #43. Git commit timestamps, deployment creation time, and workflow dispatch time are distinct facts; no deployment-to-commit linkage is exposed by current Neon metadata.
+
+### 25.2 Workflow-run correlation
+
+For candidate commit `9ea55b571b8b4c738b180daee7236a67edde7a3d`, GitHub returned no associated workflow runs for `push` or `workflow_dispatch`. For commit `1682b33c680717bbb76757052fe6339a6c4489e3`, the `push` workflow-run lookup also returned no runs.
+
+The GitHub workflow-runs endpoint for the workflow filename was not accepted by the connected GitHub read interface, and the repository deployment collection endpoint was likewise unavailable through that interface. Therefore this audit cannot establish whether a manually dispatched workflow ran at the deployment time, what input SHA it selected, or whether the Neon CLI deployed a different locally checked-out revision.
+
+### 25.3 Interpretation correction and confidence
+
+- Deployment #43 is confirmed as an active completed Neon Function deployment created at the recorded timestamp.
+- The closest preceding commit is only a **chronological candidate**, not verified provenance.
+- No exact deployment workflow run or source SHA has been correlated to #43.
+- The Upstash variable-name absence in #43 metadata is a factual metadata observation. Whether that absence would have broken the source actually deployed cannot be determined without knowing that source revision and its rate-limiter implementation.
+- The current checked-in source/workflow requirements must not be retroactively assumed to have been present in the December 20 deployment bundle.
+
+**Provenance remains UNPROVEN.** This section narrows the chronology and explicitly avoids treating the closest preceding commit or current source requirements as proof of deployment behavior.
+
+### 25.4 Next safe evidence requirements
+
+1. Obtain a Neon-supported deployment detail/export containing the source commit or immutable bundle digest, if the platform exposes one.
+2. If no provenance field exists, establish a future controlled deployment chain only after exact-SHA CI Green and explicit Development deployment approval; capture the source SHA and artifact digest in the deployment record. This is a future process recommendation, not authorization to deploy now.
+3. Keep deployment #43, Function environment, secrets, database, Auth, and Production unchanged until separate approvals and verification gates are satisfied.
+
+This section is based on read-only GitHub commit chronology and workflow-run lookups plus the already recorded Neon metadata. No deployment, configuration, secret, application source, database, Auth, or Production change was made.
