@@ -1457,3 +1457,52 @@ Required correction before treating this as an idempotent reconciler:
 **NO-GO:** Claiming full clean-install reproducibility, expanding operational grants, enabling RLS, applying migrations/provisioning to the existing Development branch, or using this process in Production until the gates above pass.
 
 No migration, provisioning SQL, role, grant/revoke, RLS policy, database data, secret, Auth configuration, Function deployment, or Production resource was changed by this audit. This section is a documentation-only record.
+
+
+## Section 29 — Runtime Provisioning ACL Reconciliation Correction (2026-12-25)
+
+Audited base: Section 28 at `0d7bc8fed7ddb3e318cfd4efceb659a1d8b327fe`. Changes are limited to the Development provisioning artifact, its source-contract tests, and operator documentation.
+
+### 29.1 Root cause and correction
+
+Section 28 identified that `REVOKE ALL PRIVILEGES ON TABLE public.role_requests` does not independently clear column-level ACLs. The provisioning artifact has now been revised to:
+
+- Revoke table-level privileges from `smh_api_runtime` on all existing tables in `public`.
+- Iterate over all public table-like relations (ordinary/partitioned tables, views, materialized views, and foreign tables) and revoke all column-level privileges for every non-dropped column.
+- Regrant only the explicit profile API column allowlist on `profiles` and `user_roles`.
+- Revoke all public-schema sequence privileges.
+- Revoke `CREATE` on schema `public`, while retaining required `USAGE`.
+- Run the preflight, revokes, grants, and postcondition assertions inside one explicit transaction.
+- Before COMMIT, assert no unexpected table-level privileges, exact expected SELECT/INSERT/UPDATE column ACLs, no REFERENCES column privileges, no public-schema CREATE, no unexpected sequence privileges, and required helper EXECUTE.
+
+This removes the special-case role_requests revoke gap: role_requests is covered by the same all-relations table/column reconciliation as every other public relation.
+
+### 29.2 Source and test changes
+
+- `db/provisioning/0001_profile_runtime_grants.sql` — final blob at this audit stage: `6c3db18f921f88ebafbd729243db664b639798fb`
+- `tests/migration-validator.node.mjs` — final blob: `2bd6a604edbd082cc177bc03eaabc11bea4d1143`
+- `docs/STRICT_MIGRATION_RUNNER.md` — final blob: `f3d6ceb0f585f2e34d96ae02ec7e39354dace8e7`
+
+Node source-contract tests now check the transaction boundary, all-table revocation, all supported public relation kinds, column-level revocation, profile-only regrant allowlist, catalog privilege postconditions, and absence of the old role_requests-only revoke pattern.
+
+### 29.3 Important limitations retained
+
+- These tests inspect the SQL contract; they do not execute PostgreSQL ACL semantics. No PostgreSQL client/server was available in the local execution environment, and no disposable Neon branch was created for this task.
+- The script does not globally revoke PUBLIC EXECUTE on every public function; doing so could affect unrelated application roles. It verifies the required helper EXECUTE but does not claim that every other function execution path is denied.
+- Database-level CONNECT/TEMP/CREATE and ALTER DEFAULT PRIVILEGES remain separate review surfaces. The runbook explicitly records these limits.
+- Runtime role creation and secret lifecycle remain external secure operator steps.
+- The script has not been executed against the existing Development branch. The existing live ACL mismatch is therefore not yet confirmed fixed in the database.
+
+### 29.4 Verification and decision
+
+**Source correction:** implemented and re-fetched from GitHub after writes.
+
+**Automated tests:** updated in source; execution result is pending exact-HEAD CI. Do not claim tests passed until a workflow run for the exact final commit is completed successfully.
+
+**Live ACL verification:** NOT PERFORMED. No Neon DB was modified.
+
+**GO:** retain this corrected script for disposable Development rehearsal after exact-HEAD CI and a separate explicit approval.
+
+**NO-GO:** apply it to the existing Development branch or Production, claim live role_requests ACL remediation, expand operational grants, enable RLS, or merge PR #14 based solely on source changes.
+
+No database, role, grant/revoke, migration, Auth setting, secret, Function deployment, Production resource, or PR merge was changed by this task.
