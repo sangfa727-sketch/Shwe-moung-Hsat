@@ -1086,3 +1086,80 @@ Read-only review of exact GitHub PR head `f40c10f1d44ef6290d3ed2590fa96ffefad2c0
 Next safe proof sequence: (A) obtain a source/bundle provenance record for the active Development deployment without exposing secrets; (B) verify only the presence/absence of required env variable names and authenticated profile route outcomes using dedicated Development test accounts, with no token values logged; (C) remediate the role_requests ACL discrepancy only after separate explicit Development DB approval and then re-inventory; (D) complete the non-forgeable DB actor-verification design; (E) only then design and test narrowly scoped business commands, atomic transactions, idempotency, and tenant isolation.
 
 This section is based on GitHub source review, Neon deployment metadata, and read-only Development catalog/ACL queries. No source code, database data/schema, grants, roles, RLS, Auth settings, Function environment, secrets, deployment, Production resource, or PR merge was changed.
+
+
+## 24. Development Function deployment provenance and runtime verification (2026-12-24)
+
+### 24.1 Scope and evidence
+
+Read-only inspection of:
+- Exact GitHub HEAD before this documentation update: `c16584064eb51cf595c20d994beb97545e769fc1`.
+- `.github/workflows/deploy-neon-development.yml`, blob `7e3428d4d54bf709e0afc9d0c4030d2842a572c1`, fetched from that exact HEAD.
+- Neon Function `smhapi` on Development branch `br-cool-grass-bid0kcxw`, project `steep-hill-42532956`.
+- Read-only Function logs for the seven-day window ending 2026-12-24.
+- GitHub workflow-run lookup for the exact HEAD SHA, both `push` and `pull_request` events.
+
+No secret values, JWTs, database credentials, or user authentication data were retrieved. No API request using a real user token was made.
+
+### 24.2 Active deployment metadata and environment-name inventory
+
+Neon reports:
+- Function: `smhapi`.
+- Active/current deployment: **#43**, status `completed`.
+- Runtime: `nodejs24`; memory: 2048 MiB.
+- Deployment created: `2026-12-20T15:18:18.305050Z`.
+- The deployment metadata reports these environment/secrets names only: `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`.
+
+The required-variable presence check, limited strictly to names, is:
+
+| Variable name | Deployment #43 metadata |
+|---|---|
+| `DATABASE_URL` | Present |
+| `NEON_AUTH_BASE_URL` | Present |
+| `NEON_AUTH_JWKS_URL` | Present |
+| `UPSTASH_REDIS_REST_URL` | **Not listed** |
+| `UPSTASH_REDIS_REST_TOKEN` | **Not listed** |
+
+This establishes that the two Upstash names are absent from the deployment metadata returned by Neon; it does not expose or infer their values. The metadata still provides no source commit SHA, bundle digest, or source archive identifier.
+
+### 24.3 Manual deployment workflow and exact-SHA provenance
+
+The checked-in Development deployment workflow:
+- Is manual-only via `workflow_dispatch`; merge does not implicitly deploy.
+- Requires at least one successful `push` CI run for the exact selected `GITHUB_SHA` before proceeding.
+- Checks out that exact SHA.
+- Installs locked Function dependencies, bundles the entry point for Node 24, and deploys `smhapi` to the named Development branch.
+- Requires `NEON_API_KEY`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` to be non-empty in the workflow environment and passes both Upstash values to the Function deployment.
+- Performs unauthenticated health, missing-token, invalid-token, and disallowed-CORS smoke checks after deployment.
+
+For exact HEAD `c16584064eb51cf595c20d994beb97545e769fc1`, GitHub returned no workflow runs for either the `push` or `pull_request` event. The workflow source itself does not prove that deployment #43 was created by this workflow; deployment #43 predates this exact HEAD's Section 23 documentation commit. The available deployment metadata cannot correlate #43 to a Git commit or bundle.
+
+**Provenance result: UNPROVEN.** No reliable evidence links active deployment #43 to an exact repository commit or bundle. The manual workflow's required Upstash configuration is not reflected in #43's reported environment-name inventory. Do not infer a successful workflow deployment from the deployment's `completed` status alone.
+
+### 24.4 Runtime log observations
+
+The read-only seven-day Function log query returned platform invocation records for `smhapi` from 2026-12-20 through 2026-12-23, showing that the Function runtime received invocations during that period. These records do not expose application route names, HTTP response status codes, authenticated profile outcomes, or the Git commit/bundle that handled each invocation.
+
+The logs also include platform lifecycle messages such as `runtime_unhealthy reason=draining` / `evict_grace`, and a Node.js warning concerning the future semantics of PostgreSQL SSL mode aliases (`prefer`, `require`, and `verify-ca`) in a future driver major version. The lifecycle messages alone do not prove an application outage. The SSL warning is a forward-compatibility warning, not evidence that the current TLS connection failed. Review the effective connection-string SSL mode during a later approved runtime configuration audit; do not expose the connection string.
+
+No authenticated profile GET/PATCH test was run because no dedicated Development test account/session credential was safely available in the connected context. Do not ask the user to paste a bearer token or secret into chat.
+
+### 24.5 Findings and decision
+
+**Critical deployment verification blockers**
+1. Active Function #43 has no source SHA or bundle digest in available metadata; source parity remains unproven.
+2. #43's reported environment-name inventory omits both Upstash variables required by the current checked-in rate limiter and manual deployment workflow. If #43 runs the reviewed rate-limiter source without those variables, profile reads/writes fail closed with HTTP 503. Actual authenticated route behavior remains untested.
+3. No exact-HEAD push or pull-request workflow run exists for `c16584064eb51cf595c20d994beb97545e769fc1`; exact-SHA CI is not green and cannot authorize a deployment.
+4. Dedicated Development credentials were unavailable; authenticated profile GET/PATCH E2E and two-account isolation remain blocked.
+
+**Decision: NO-GO** for treating deployment #43 as source-verified or for enabling the profile shell as a production-ready service. The Function metadata confirms a completed runtime deployment and the three listed Neon variables, but does not prove exact source parity or the required Upstash configuration. Operational APIs remain NO-GO under Section 23.
+
+### 24.6 Safe next actions
+
+1. Obtain a deployment provenance record (exact source SHA and reproducible bundle digest) through a supported Neon/GitHub deployment process; do not redeploy merely to obtain evidence.
+2. Resolve the Upstash variable-name discrepancy only through a separately approved Development configuration change and a controlled verification; never retrieve or print secret values.
+3. Obtain dedicated Development test identities through the normal authentication flow and run authenticated profile GET/PATCH tests without logging tokens or personal data.
+4. Verify the effective PostgreSQL TLS mode without disclosing the connection string.
+5. Keep operational DB grants/RLS/Auth/Function settings and Production unchanged until their own approval gates pass.
+
+This section records read-only metadata, workflow-source, exact-SHA run, and log inspection plus this documentation-only update. No application code, Function environment, secrets, deployment, database schema/data/ACL/RLS/roles, Auth settings, Production resource, or PR merge was changed.
