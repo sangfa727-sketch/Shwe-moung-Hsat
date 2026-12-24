@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   failProfileUpdate: false,
   profileExists: true,
   activeRole: "customer",
+  bootstrapStatus: "created",
+  signedClaims: null,
 }));
 
 vi.mock("pg", () => ({
@@ -25,6 +27,20 @@ vi.mock("pg", () => ({
 vi.mock("jose", () => ({ createRemoteJWKSet: vi.fn(() => ({})) }));
 vi.mock("./auth-utils.mjs", () => ({
   createAuthenticator: vi.fn(() => async () => state.authUser),
+}));
+vi.mock("./customer-bootstrap-signer.mjs", () => ({
+  createCustomerBootstrapSignerFromEnv: vi.fn(({ issuer, audience }) => {
+    if (!process.env.CUSTOMER_BOOTSTRAP_KEY_ID || !process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY) {
+      throw new Error("Missing bootstrap signing configuration");
+    }
+    if (issuer !== "https://auth.example.test" || audience !== issuer) {
+      throw new Error("Unexpected bootstrap issuer or audience");
+    }
+    return ({ subject, jwtExpiresAt }) => {
+      state.signedClaims = { subject, jwtExpiresAt };
+      return "signed-bootstrap-token";
+    };
+  }),
 }));
 vi.mock("./rate-limit.mjs", () => ({
   RATE_LIMIT_POLICIES: {
@@ -43,6 +59,8 @@ describe("Neon Function fetch integration", () => {
     process.env.DATABASE_URL = "postgres://test.invalid/db";
     process.env.NEON_AUTH_BASE_URL = "https://auth.example.test/auth";
     process.env.NEON_AUTH_JWKS_URL = "https://auth.example.test/auth/.well-known/jwks.json";
+    process.env.CUSTOMER_BOOTSTRAP_KEY_ID = "bootstrap_test";
+    process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
     process.env.APP_ENV = "production";
     state.role = "smh_api_runtime";
     state.authUser = null;
@@ -50,6 +68,8 @@ describe("Neon Function fetch integration", () => {
     state.failProfileUpdate = false;
     state.profileExists = true;
     state.activeRole = "customer";
+    state.bootstrapStatus = "created";
+    state.signedClaims = null;
     state.query.mockImplementation(async (sql) => {
       if (sql.includes("current_user")) return { rows: [{ role: state.role }] };
       if (sql === "SELECT 1") return { rows: [{ "?column?": 1 }] };
@@ -68,7 +88,10 @@ describe("Neon Function fetch integration", () => {
         if (state.failProfileUpdate) throw new Error("simulated database failure");
         return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Updated", phone: "09123456789" }], rowCount: 1 };
       }
-      if (sql.includes("ensure_customer_role")) return { rows: [] };
+      if (sql.includes("private.bootstrap_customer_from_signed_token")) {
+        if (args?.[0] !== "signed-bootstrap-token") throw new Error("Unsigned bootstrap call");
+        return { rows: [{ status: state.bootstrapStatus }] };
+      }
       if (sql.includes("SELECT role FROM public.user_roles")) return { rows: state.activeRole ? [{ role: state.activeRole }] : [] };
       throw new Error("Unexpected client query: " + sql);
     });
@@ -77,6 +100,8 @@ describe("Neon Function fetch integration", () => {
 
   afterEach(() => {
     delete process.env.DATABASE_URL;
+    delete process.env.CUSTOMER_BOOTSTRAP_KEY_ID;
+    delete process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY;
     delete process.env.NEON_AUTH_BASE_URL;
     delete process.env.NEON_AUTH_JWKS_URL;
     delete process.env.APP_ENV;
@@ -194,7 +219,39 @@ describe("Neon Function fetch integration", () => {
     expect(body).not.toHaveProperty("roleRequest");
     expect(state.clientQuery).toHaveBeenCalledWith("BEGIN");
     expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("ensure_customer_role"))).toBe(false);
+    const signedCall = state.clientQuery.mock.calls.find(([sql]) => sql.includes("private.bootstrap_customer_from_signed_token"));
+    expect(signedCall[1]).toEqual(["signed-bootstrap-token"]);
+    expect(state.signedClaims).toEqual({ subject: "11111111-1111-4111-8111-111111111111", jwtExpiresAt: 4102444800 });
     expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed for invalid or replayed signed bootstrap tokens", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    state.bootstrapStatus = "invalid_or_replayed";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "Account is not provisioned for this app" });
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("SELECT role FROM public.user_roles"))).toBe(false);
+  });
+
+  it("does not disclose a privileged role on a bootstrap role conflict", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    state.bootstrapStatus = "role_conflict";
+    state.activeRole = "shop_owner";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    const body = await response.text();
+    expect(response.status).toBe(403);
+    expect(body).not.toContain("shop_owner");
+    expect(body).not.toContain("rider");
   });
 
   it("does not create a Customer role or profile from the Shop Owner app context", async () => {
