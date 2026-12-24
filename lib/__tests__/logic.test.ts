@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addToCart, cartTotals, clearCart, deleteItem, deleteWard, etaMinutes,
-  formatMMK, lineKey, setLineQty, updateCartLine, upsertItem, upsertWard,
+  formatMMK, hasUnavailableCartItems, lineKey, setLineQty, updateCartLine, upsertItem, upsertWard,
 } from "../logic";
 import { demoSeedState as seedState } from "../seed";
 
@@ -52,6 +52,16 @@ describe("cart", () => {
     const r2 = addToCart(clearCart(), closedShop, closedItem, 1);
     expect(r2.ok).toBe(false);
     if (!r2.ok) expect(r2.reason).toBe("shop-closed");
+  });
+
+  it("blocks carts containing deleted, sold-out, cross-shop, or stale-option items", () => {
+    const valid = addToCart(clearCart(), shopA, itemA, 1);
+    expect(hasUnavailableCartItems(valid.cart, seed.items, shopA.id)).toBe(false);
+    expect(hasUnavailableCartItems(valid.cart, seed.items, undefined)).toBe(true);
+    expect(hasUnavailableCartItems({ ...valid.cart, lines: [{ itemId: "deleted", qty: 1 }] }, seed.items, shopA.id)).toBe(true);
+    expect(hasUnavailableCartItems({ ...valid.cart, lines: [{ itemId: soldOut.id, qty: 1 }] }, seed.items, shopA.id)).toBe(true);
+    expect(hasUnavailableCartItems({ ...valid.cart, lines: [{ itemId: itemA.id, qty: 1, option: "stale-option" }] }, seed.items, shopA.id)).toBe(true);
+    expect(hasUnavailableCartItems(valid.cart, seed.items, shopB.id)).toBe(true);
   });
 
   it("quantity edit to zero removes the line and clears shop", () => {
