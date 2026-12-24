@@ -1,5 +1,6 @@
 import { createRemoteJWKSet } from "jose";
 import { createAuthenticator } from "./auth-utils.mjs";
+import { createCustomerBootstrapSignerFromEnv } from "./customer-bootstrap-signer.mjs";
 import pg from "pg";
 import { readJsonLimited } from "./http-utils.mjs";
 import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
@@ -146,9 +147,21 @@ export default {
       if (!["customer", "shop_owner", "rider"].includes(appContext)) {
         return json(request, { error: "Invalid app context", requestId: id }, 400, id);
       }
+      let signCustomerBootstrap;
+      if (appContext === "customer") {
+        try {
+          signCustomerBootstrap = createCustomerBootstrapSignerFromEnv({
+            issuer: authOrigin,
+            audience: authOrigin,
+          });
+        } catch {
+          return json(request, { error: "Service unavailable", requestId: id }, 503, id);
+        }
+      }
       try {
         const profileData = await inAuthenticatedTransaction(pool, user, async (client) => {
           let profile;
+          let bootstrapStatus = null;
           if (appContext === "customer") {
             // Public self-registration is restricted to Customer. Never run this
             // bootstrap from Shop/Rider shells, where OAuth may create an Auth identity.
@@ -162,7 +175,18 @@ export default {
               [user.id, user.name],
             );
             profile = profileResult.rows[0];
-            await client.query("SELECT public.ensure_customer_role($1::uuid)", [user.id]);
+            const bootstrapToken = signCustomerBootstrap({
+              subject: user.id,
+              jwtExpiresAt: user.jwtClaims.exp,
+            });
+            const bootstrapResult = await client.query(
+              "SELECT private.bootstrap_customer_from_signed_token($1) AS status",
+              [bootstrapToken],
+            );
+            bootstrapStatus = bootstrapResult.rows?.[0]?.status;
+            if (!["created", "already_customer", "role_conflict", "invalid_or_replayed"].includes(bootstrapStatus)) {
+              throw new Error("Unexpected customer bootstrap result");
+            }
           } else {
             // Privileged app shells are read-only identity checks until Admin provisioning
             // has created both the profile and the exact single active role.
@@ -173,16 +197,23 @@ export default {
             );
             profile = profileResult.rows[0];
           }
-          const rolesResult = await client.query(
-            "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
-            [user.id],
-          );
+          const rolesResult = bootstrapStatus === "invalid_or_replayed"
+            ? { rows: [] }
+            : await client.query(
+              "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+              [user.id],
+            );
           return {
             profile,
             roles: rolesResult.rows.map((row) => row.role),
+            bootstrapStatus,
           };
         });
         const expectedRole = appContext === "customer" ? "customer" : appContext;
+        if (appContext === "customer"
+          && !["created", "already_customer"].includes(profileData.bootstrapStatus)) {
+          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
+        }
         if (!profileData.profile || profileData.roles.length !== 1 || profileData.roles[0] !== expectedRole) {
           return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
         }
