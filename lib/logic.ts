@@ -167,6 +167,16 @@ export function updateCartLine(
   return { shopId: lines.length ? cart.shopId : null, lines };
 }
 
+/** True when a persisted cart contains a line that cannot be ordered as-is. */
+export function hasUnavailableCartItems(cart: Cart, items: MenuItem[], shopId: string | undefined): boolean {
+  if (!shopId || cart.shopId !== shopId) return true;
+  return cart.lines.some((line) => {
+    const item = items.find((candidate) => candidate.id === line.itemId);
+    return !item || item.shopId !== shopId || !item.isAvailable
+      || (line.option !== undefined && !(item.options ?? []).includes(line.option));
+  });
+}
+
 export function clearCart(): Cart {
   return { shopId: null, lines: [] };
 }
