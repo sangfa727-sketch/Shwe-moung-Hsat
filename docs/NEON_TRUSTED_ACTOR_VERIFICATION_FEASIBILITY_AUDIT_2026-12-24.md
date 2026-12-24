@@ -611,3 +611,50 @@ Still incomplete:
 **Decision: NO-GO for merge and Production operation.** Keep operational APIs disabled, keep Supabase disconnected/disabled, and do not modify database security configuration or deploy. The next audit unit is the complete database ACL/default-privilege inventory across all schemas, followed by remaining changed-source paths.
 
 **No application code, schema, data, grants, role membership, RLS, secrets, Function configuration, deployment, or Production resource was changed.**
+
+
+
+## 17. Profile API, role entry-point, and deployment workflow source audit (2026-12-24)
+
+This review uses the current PR source tree whose application files are unchanged from source commit `c53b827eba2782ab13d447835ba0f00ab93dc88c`; current PR branch documentation has advanced to `ded9413f85f21f1fd10c5ec10c3c6682a0b4d7b2`. Reviewed PR #14 patches for Function auth/context/HTTP/rate-limit modules, frontend Auth/App/profile clients, role route wrappers, core migrations, provisioning, migration runner/validator, and CI/Pages/Development deployment workflows. Read-only source review only.
+
+### 17.1 Profile API authorization and input boundary
+
+- Function routes remain limited to `GET /health`, `GET /v1/me`, and `PATCH /v1/me`.
+- JWT verification uses remote JWKS, issuer, audience, EdDSA allowlist, required positive integer expiry, and UUID subject.
+- SQL uses fixed query text and parameters. Profile queries bind only the authenticated subject from the verified JWT; the request body cannot supply a target user ID.
+- `GET /v1/me` accepts only the three explicit app contexts: customer, shop_owner, rider. Shop Owner/Rider contexts are read-only and require an existing profile plus exactly one matching role.
+- Customer bootstrap writes only the verified subject's profile and calls the customer-role helper with that same subject. The helper remains unsafe as a general-purpose identity assertion because its SQL signature accepts arbitrary UUIDs; the present route's call site is JWT-subject-bound.
+- `PATCH /v1/me` accepts a bounded JSON body, validates name and normalized Myanmar phone, and updates only the authenticated profile.
+- No operational API routes for shops, orders, rider assignment, customer addresses, or settlement are present.
+
+**Finding:** No request-controlled SQL injection or direct cross-user profile IDOR was identified in the reviewed current profile routes. This is not evidence of secure tenant isolation for future operational APIs. RLS remains disabled and operational capability flags must remain false.
+
+### 17.2 Signup, role shell, and OAuth edge cases
+
+- Public email signup is restricted by the frontend policy to Customer. Shop Owner/Rider shells are login-only.
+- The API independently rejects privileged shell contexts unless Admin provisioning has already created the matching single role.
+- Google OAuth is exposed on all three shells. A new OAuth identity entering Shop Owner/Rider cannot pass the profile API role check and therefore cannot gain that role. It may still create an Auth identity before the role check fails, leaving an orphan account; real-provider recovery/cleanup E2E remains necessary.
+- The App checks session UUID against the server-returned profile UUID and rejects mismatches.
+- Admin remains a static locked route. No Admin approval, Shop Owner invitation, Rider provisioning, or staff-management endpoint is implemented.
+
+**Finding:** No role-escalation route was identified in this limited profile-only API. Role provisioning policy is not yet operationally implemented.
+
+### 17.3 Workflow and supply-chain controls
+
+- CI workflow uses read-only contents permission, SHA-pinned checkout/setup-node/artifact actions, locked dependency installation, migration source validation, npm audits, typecheck, tests, and static build.
+- Development deployment is manual-only; it requires successful push CI for the exact selected SHA, deploys the selected SHA to the Development branch, requires Neon/Upstash secrets, and runs health, unauthenticated, malformed-token, and disallowed-origin smoke checks.
+- Pages deployment is manual-only and checks for successful main-branch push CI for the exact dispatch SHA. Public Neon endpoints are supplied through Actions Variables and known Development endpoints are rejected.
+- These source controls do not establish provenance of the active Neon Function deployment. A commit SHA and bundle hash are not currently evidenced in deployment metadata.
+- Latest exact-HEAD status/workflow checks must be re-run after this documentation commit; empty results are not CI Green.
+
+### 17.4 Remaining source and runtime work
+
+1. Finish all 127 changed-file source review, including every business logic, customer/owner/rider/admin component, and test patch.
+2. Complete repository-wide import/reference and secret-history scan; no exhaustive code-search evidence has been obtained.
+3. Inventory all database schemas for SECURITY DEFINER functions, owners, EXECUTE ACLs, table/column/sequence grants, default privileges, and memberships.
+4. Verify real Managed Auth email/Google/password-reset flows, rejected-role OAuth recovery, session switching, and authenticated profile GET/PATCH in Development.
+5. Establish deployed Function source/artifact provenance and reconcile active Upstash secret names.
+6. Implement and independently test DB-enforced tenant isolation, role provisioning, order lifecycle, rider custody, COD/online settlement, and general-goods marketplace model before enabling any operational capability.
+
+**Decision remains NO-GO for merge and Production service.** No application code, database schema/data, role, grants, RLS, secrets, Function configuration, deployment, or Production resource was changed.
