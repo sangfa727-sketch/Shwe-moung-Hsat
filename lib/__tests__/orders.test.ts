@@ -100,6 +100,18 @@ describe("createOrder", () => {
       .toMatchObject({ ok: false, reason: "invalid-cart" });
   });
 
+  it("rejects malformed option prices at order creation", () => {
+    const invalidPrices: unknown[] = [-1, Number.NaN, Number.POSITIVE_INFINITY, 1.5, "500"];
+    for (const price of invalidPrices) {
+      const malformedChicken = {
+        ...chicken,
+        optionPrices: { "အစပ်များ": price },
+      } as typeof chicken;
+      expect(makeOrder({ items: [malformedChicken, pork] }))
+        .toMatchObject({ ok: false, reason: "invalid-cart" });
+    }
+  });
+
   it("rejects corrupted shop schedule and closed-day values", () => {
     expect(makeOrder({ shop: { ...shop, openTime: 9 as never, closeTime: "21:00" } }))
       .toMatchObject({ ok: false, reason: "invalid-shop" });
