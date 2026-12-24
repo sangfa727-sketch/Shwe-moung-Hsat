@@ -256,3 +256,102 @@ The next read-only design task is to test whether the Function can be made the e
 This is an investigation only, not approval to change grants, roles, RLS, schema, Function configuration, or runtime architecture.
 
 **No extension was installed; no database, auth, Function, secret, migration, deployment, or Production resource was changed.**
+
+
+## 13. Neon Function exclusive DB-boundary and live runtime ACL audit (2026-12-24)
+
+A read-only inspection was performed against Development branch `br-cool-grass-bid0kcxw`, database `shwe_mong_hsat`, using the actual `smh_api_runtime` login. Neon Function metadata and PR #14 metadata were also inspected. No secrets, password values, tokens, or user records were retrieved.
+
+### 13.1 Live Function deployment and exposure
+
+- Neon lists one Function, slug `smhapi`, with a public HTTPS invocation URL.
+- Active/current deployment is #43, completed 2026-12-20, Node.js 24.
+- Deployment environment names include `DATABASE_URL`, `NEON_AUTH_BASE_URL`, and `NEON_AUTH_JWKS_URL`; values were not retrieved.
+- The PR metadata says deployment #43 predates the current source work and is not proof that the current GitHub source HEAD is deployed.
+- Neon Functions documentation confirms the native invocation URL remains reachable; application authentication rejects work after the request reaches Function compute. No customer-configurable native-URL disable switch or Functions ingress IP allowlist is documented in the installed Neon production-hardening guidance.
+
+**Interpretation:** Function is an HTTP application boundary, not a network-enforced private database gateway. Its native URL is public. A database credential held by the Function is a secret capability; if exfiltrated, the runtime role can connect to Postgres outside the HTTP route layer unless separate network controls prevent it. No such exclusive network restriction was established in this audit.
+
+### 13.2 Actual runtime role attributes
+
+The SQL session was confirmed as `current_user = session_user = smh_api_runtime` on the target Development database.
+
+| Attribute | Live value | Assessment |
+|---|---:|---|
+| SUPERUSER | false | Good |
+| BYPASSRLS | false | Good, but RLS is currently disabled on all inspected application tables |
+| CREATEROLE / CREATEDB / REPLICATION | false / false / false | Good |
+| LOGIN | true | Required for the Function connection; also means leaked credentials can be used for direct DB login |
+| Public schema USAGE / CREATE | true / false | Good; runtime cannot create persistent objects in public |
+| Database CREATE / TEMP | false / true | No persistent database object creation; temporary objects are allowed |
+| Membership in `shwe_mong_hsat_app` | false | Runtime cannot inherit or SET ROLE to the app/owner role |
+| Table DML | none on inspected app tables | Good least-privilege baseline |
+| SELECT | `profiles`, `role_requests`, `user_roles` only | Read access is broader than per-user isolation at the database layer; route-level filtering remains security-critical |
+
+All 20 inspected public application tables/sequences had no PUBLIC table privileges. All inspected application tables had RLS disabled and FORCE RLS disabled. The runtime role has no direct SELECT/INSERT/UPDATE/DELETE/TRUNCATE privileges on operational tables; it has SELECT on the three named identity/profile tables only.
+
+The owner role `shwe_mong_hsat_app` is a LOGIN role with `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, and `REPLICATION`. It is not the Function's current session role. Keep its credentials strictly outside the browser and Function's runtime configuration. The membership catalog shows `shwe_mong_hsat_app` is a member of `smh_api_runtime` with admin option; the reverse membership does not exist, and runtime cannot SET ROLE to the owner.
+
+### 13.3 SECURITY DEFINER exception — material authorization gap
+
+The runtime role can execute exactly one application SECURITY DEFINER function found in the inspected public schema:
+
+- Signature: `public.ensure_customer_role(uuid)`
+- Owner: `shwe_mong_hsat_app`
+- SECURITY DEFINER: true
+- Pinned search_path: `pg_catalog, public`
+- PUBLIC EXECUTE: false
+- Runtime EXECUTE: true
+
+Its body inserts `(p_user_id, 'customer')` into `public.user_roles` with `ON CONFLICT (user_id) DO NOTHING`. The FK requires the target UUID to exist in `profiles`; the unique one-role-per-user constraint prevents a second role row.
+
+Positive controls:
+- It does not accept a role argument; it can only attempt to add `customer`.
+- Its search_path is pinned and the target table is schema-qualified.
+- Runtime cannot CREATE in `public`, cannot write the table directly, and cannot SET ROLE to the owner.
+- The function is not executable by PUBLIC.
+
+Remaining risk:
+- The function accepts an arbitrary caller-supplied UUID and has no database-verifiable binding to the JWT subject.
+- Because it is SECURITY DEFINER and owned by a BYPASSRLS role, its insert executes with owner authority. Future RLS alone will not constrain this helper unless ownership/ FORCE RLS and function design are deliberately addressed.
+- An attacker able to invoke arbitrary SQL as the runtime role, or exploit a SQL injection path, could attempt to create a `customer` role for another existing profile. Due to `ON CONFLICT DO NOTHING`, this does not overwrite an existing role, but it can pre-empt a later legitimate role assignment for a profile that has no role yet (role-squatting / denial of service). It does not itself grant shop-owner, rider, or admin.
+- Parameterized application SQL reduces SQL-injection risk but is not a database proof that the supplied UUID is the authenticated actor.
+
+**Decision:** This helper is a narrow write capability, but it is not yet an acceptable trusted-actor command boundary. Do not expand it or rely on it for operational authorization. Its execute grant and semantics require a separately approved remediation after a trusted actor proof exists.
+
+### 13.4 Is the Function the exclusive DB access boundary?
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Browser has no direct DB capability | Current architecture keeps DB URL in Function environment; no browser credential evidence was found in this live metadata inspection | Plausible by design, not independently proven by a full frontend secret/source scan |
+| Function endpoint authenticated | Function is public; PR describes JWT validation at application layer; active deployment is older than current source | Conditional; deployed behavior not proven for current HEAD |
+| Runtime cannot perform arbitrary operational DML | Live grants deny direct DML on application tables | Pass for current direct grants |
+| Runtime cannot execute arbitrary application write helpers | `ensure_customer_role(uuid)` is executable with caller-selected UUID | **Fail** |
+| Runtime cannot assume owner identity | Runtime is not owner, lacks BYPASSRLS, and cannot SET ROLE to owner | Pass on inspected membership/attributes |
+| Runtime cannot bypass all DB access via leaked credential | Role is LOGIN and no network-only Function ingress boundary was demonstrated | **Fail / not proven** |
+| Tenant isolation enforced in DB | RLS disabled on all inspected application tables | **Fail** |
+| Operational write atomicity, replay, and cross-tenant rules | No operational APIs are deployed and lifecycle evidence is absent | **Not proven; keep disabled** |
+
+### 13.5 Architecture decision
+
+**Partial GO only for the current restricted profile/read API model, subject to source and deployed-version reconciliation. NO-GO for claiming a secure exclusive DB boundary or enabling operational APIs.**
+
+The current ACL is meaningfully narrower than an owner-level Function connection: the runtime role cannot directly mutate operational tables, cannot create persistent objects, and cannot assume the owner role. This is a useful containment layer.
+
+It is not yet sufficient for the intended production command architecture because:
+1. A callable SECURITY DEFINER helper accepts a caller-selected actor UUID.
+2. The runtime login credential is not network-bound exclusively to Function compute by evidence available here.
+3. RLS is disabled, so read isolation depends on every route query remaining correctly scoped.
+4. The active Function deployment is older than the current GitHub source and cannot establish current-source runtime behavior.
+5. No end-to-end adversarial SQL-injection, credential-leak, tenant-isolation, or session-reuse tests were demonstrated.
+
+### 13.6 Required next steps (no changes authorized by this audit)
+
+1. Reconcile the actual deployed Function source/build against the exact GitHub source commit and confirm whether the active deployment still matches intended routes and security middleware.
+2. Perform a complete source scan of the current PR head for browser-exposed connection strings, dynamic SQL, unsafe query construction, and all SECURITY DEFINER/EXECUTE surfaces.
+3. Design a no-caller-selected-identity command interface. Until a database-verifiable actor exists, keep the helper out of any security-sensitive authorization path; any ACL change requires separate explicit approval.
+4. Decide whether the application can tolerate the current runtime login credential as a limited capability if leaked, or whether a separately supported network/credential isolation control is required. Do not claim Neon Function native URLs are private.
+5. Design and adversarially test tenant-aware reads and writes, role provisioning, replay/idempotency, transaction atomicity, and pool/session isolation before operational grants or RLS activation.
+6. Keep `shopManagement` and `riderDelivery` false and do not expose order, shop, rider, Admin, or financial write APIs.
+
+**No grants, role memberships, passwords, RLS, schema, Function configuration, secrets, migrations, deployments, or Production resources were changed.**
