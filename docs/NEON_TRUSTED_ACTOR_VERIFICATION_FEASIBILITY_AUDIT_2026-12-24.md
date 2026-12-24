@@ -658,3 +658,96 @@ This review uses the current PR source tree whose application files are unchange
 6. Implement and independently test DB-enforced tenant isolation, role provisioning, order lifecycle, rider custody, COD/online settlement, and general-goods marketplace model before enabling any operational capability.
 
 **Decision remains NO-GO for merge and Production service.** No application code, database schema/data, role, grants, RLS, secrets, Function configuration, deployment, or Production resource was changed.
+
+
+## 18. Live Development database ACL, default-privilege, and role-membership inventory (2026-12-24)
+
+Read-only catalog inspection of Neon project `steep-hill-42532956`, Development branch `br-cool-grass-bid0kcxw`, database `shwe_mong_hsat` (PostgreSQL 17). All SQL statements were catalog SELECTs; no schema/data/ACL/role/RLS changes were made.
+
+### 18.1 Inventory scope
+
+- Schemas outside system schemas: `neon_auth`, `public`.
+- Relations inspected: 29 (9 Neon Auth tables + 20 public tables/sequences).
+- Public-schema routines inspected: 37 overloads/signatures.
+- Default-privilege entries: 3.
+- RLS policies: 0.
+- Relation ACLs, column ACLs, schema ACLs, database ACLs, role attributes, and role memberships inspected.
+- All result sets returned without truncation.
+
+### 18.2 Runtime role effective access
+
+`smh_api_runtime`:
+- LOGIN true; SUPERUSER false; BYPASSRLS false; CREATEROLE false; CREATEDB false.
+- Public schema USAGE true, CREATE false.
+- Neon Auth schema USAGE false, CREATE false.
+- Database CONNECT true, CREATE false, TEMP true.
+- Effective table SELECT is true only for `profiles`, `role_requests`, and `user_roles`.
+- Effective INSERT/UPDATE/DELETE is false for all 29 inspected relations.
+- No runtime membership in the app-owner or Neon Auth roles was found.
+- Runtime has EXECUTE on the inspected public extension routines and `ensure_customer_role(uuid)`; PUBLIC does not have EXECUTE on the helper.
+
+This confirms a narrow runtime table boundary at this point in time, subject to the helper exception and future default-privilege drift.
+
+### 18.3 Column-level grants
+
+Only `profiles` and `role_requests` had column ACL entries:
+- `profiles`: runtime INSERT on `user_id`; UPDATE on `display_name`, `phone`, and `updated_at`.
+- `role_requests`: runtime INSERT on `user_id`; INSERT/UPDATE on `requested_role`, `applicant_name`, `phone`, `shop_name`, and `vehicle_note`; UPDATE on `requested_at`.
+- Runtime has table-level SELECT on both tables, but no table-level INSERT/UPDATE/DELETE.
+- No column ACLs were found on other inspected relations.
+
+These grants are compatible with a limited profile/request write model only if the Function restricts target user IDs to the verified JWT subject and constrains allowed fields. They do not establish tenant isolation; RLS is absent.
+
+### 18.4 Function ownership and EXECUTE
+
+- 37 public routines were returned: 36 extension-provided pgcrypto functions/overloads owned by `cloud_admin`, and `public.ensure_customer_role(uuid)` owned by `shwe_mong_hsat_app`.
+- The 36 extension routines are SECURITY INVOKER (not SECURITY DEFINER); EXECUTE is available to PUBLIC, runtime, and app role.
+- `ensure_customer_role(uuid)` is the only SECURITY DEFINER routine in the inspected non-system schemas. It pins `search_path = pg_catalog, public`, revokes PUBLIC EXECUTE, but grants EXECUTE to `smh_api_runtime`.
+- Its body inserts Customer role for the caller-supplied UUID and ignores conflicts. It does not cryptographically bind the UUID to a verified actor. Do not expose it as an arbitrary-UUID capability.
+
+### 18.5 Schema, relation, and database ACLs
+
+- `public` schema: runtime USAGE true / CREATE false; app role USAGE and CREATE true.
+- `neon_auth` schema: app role USAGE true / CREATE false; runtime USAGE and CREATE false.
+- Public application relations are owned by `shwe_mong_hsat_app`. Their relation ACLs are owner-only except SELECT on `profiles`, `role_requests`, and `user_roles` granted to runtime. Runtime sequence privileges are absent.
+- All 9 `neon_auth` relations are owned by `neon_auth`; relation ACLs grant the app role broad table privileges (effective SELECT/INSERT/UPDATE/DELETE true). Runtime has no effective privileges on those tables.
+- Database `shwe_mong_hsat` is owned by `shwe_mong_hsat_app`; runtime has CONNECT and TEMP, but not CREATE. App role has CREATE and TEMP.
+- No RLS or FORCE RLS is enabled on any of the 29 inspected relations; no non-system RLS policies were returned.
+
+The broad app-role access to Neon Auth tables is not granted to Function runtime, but increases the impact of an app-role credential compromise. Keep the app-role credential out of browser and Function runtime configuration.
+
+### 18.6 Role attributes and memberships — critical custody boundary
+
+Live role attributes:
+- `smh_api_runtime`: non-superuser, no BYPASSRLS, no CREATEROLE/CREATEDB.
+- `shwe_mong_hsat_app`: SUPERUSER flag false, but BYPASSRLS true, CREATEROLE true, CREATEDB true, LOGIN true; it is a member of `neon_superuser` with INHERIT and SET enabled.
+- `shwe_mong_hsat_app` has membership in `smh_api_runtime` with ADMIN OPTION true, but INHERIT false and SET false. It cannot SET ROLE to runtime through this membership, but can administer that membership.
+- `cloud_admin` is a managed superuser/BYPASSRLS role and owns extension routines/default-privilege entries.
+
+**Assessment:** Runtime remains substantially restricted, but the app owner is a highly privileged LOGIN identity with BYPASSRLS, CREATEROLE, CREATEDB, Neon-superuser membership, and ADMIN OPTION over runtime membership. Its password/connection string must be kept out of Function and browser environments. This is a material credential-custody and blast-radius risk.
+
+### 18.7 Default privileges and reproducibility
+
+Three default-privilege entries were found:
+- `neon_auth` tables: `neon_auth` owner defaults grant broad privileges to `shwe_mong_hsat_app`.
+- `public` tables: `cloud_admin` defaults grant broad privileges to `neon_superuser`.
+- `public` sequences: `cloud_admin` defaults grant sequence privileges to `neon_superuser`.
+- No default-privilege entry was found for objects created by `shwe_mong_hsat_app` in `public` that grants runtime privileges.
+
+Current runtime grants depend on explicit provisioning for existing tables. New tables/sequences created by the app owner will not automatically inherit runtime ACLs. Clean-install/reprovisioning and future schema evolution must explicitly provision and verify grants; do not assume owner defaults will do it.
+
+### 18.8 Decision and next steps
+
+**Positive:** runtime has no direct DML on operational tables, no Neon Auth table access, no CREATE in public/database, and no BYPASSRLS.
+
+**Blockers / risk:**
+1. App owner login has high privileges and broad Neon Auth data access; credential custody is critical.
+2. App owner can administer runtime-role membership; preserve membership integrity and alert on unexpected changes.
+3. `ensure_customer_role(uuid)` remains SECURITY DEFINER and callable by runtime with arbitrary UUID input.
+4. RLS is disabled on all inspected app and Auth relations; no tenant isolation guarantee exists.
+5. Default privileges do not provision runtime access for new app-owned public objects; provisioning drift is possible.
+6. No runtime sequence access was observed; future inserts into sequence-backed tables must be tested under the exact runtime grants.
+
+No ACL or role changes are authorized by this audit. Keep operational APIs disabled; do not deploy or merge.
+
+Next: finish the remaining PR changed-path source audit, reconcile migration/provisioning scripts with this live ACL inventory, then verify exact-HEAD CI and authenticated Development E2E under the restricted runtime role.
