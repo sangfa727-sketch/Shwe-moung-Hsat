@@ -829,3 +829,60 @@ Migration 0002 creates `role_requests` for Shop Owner/Rider requests, but curren
 No direct SQL injection or unparameterized request-derived SQL identifier was identified in the reviewed Function routes. This is a targeted source review, not a complete proof over all 127 changed paths. Remaining gates include OAuth call-site origin verification, full client/store and component review, all migration semantics against live catalog, dependency/artifact provenance, authenticated Development E2E, and cross-account adversarial tests.
 
 No code, database, ACL, RLS, role, Auth, secret, deployment, or Production changes were made.
+
+## 20. Frontend, client-side identity, and local-state security audit (2026-12-24)
+
+Read-only review of exact HEAD `b74aba57e55ed3f11ed389b53a66c5d0b72ae0cd`:
+- `components/Auth.tsx`
+- `components/App.tsx`
+- `lib/store.ts`
+- `lib/supabase.ts`
+- `lib/supabase-config.ts`
+- `lib/neon-auth.ts`
+- `lib/neon-session-identity.ts`
+- `lib/app-shells.ts`
+- `lib/oauth-routes.ts`
+- `app/page.tsx`, `app/customer/page.tsx`, `app/shop/page.tsx`, `app/rider/page.tsx`, `app/admin/page.tsx`
+
+### 20.1 Positive client-side controls
+
+- Supabase URL and anon key exports are empty; `isSupabaseConfigured()` always returns false. The legacy adapter cannot activate even if stale public Supabase environment variables exist.
+- In Neon Auth mode, App initialization explicitly uses a fresh `seedState()` and does not call `loadStateWithSnapshot()`. The legacy `localStorage` state remains untouched and is not hydrated into the authenticated UI.
+- Legacy local persistence uses structural validation, versioned migration, compare-and-set under Web Locks, and stops writes after detected cross-tab conflict or storage failure. These controls reduce accidental local data overwrite but do not make local state authoritative or secure.
+- Public signup is restricted to Customer by `isPublicSignupRole`; Shop Owner/Rider contexts are login-only. Password length and Myanmar phone format are checked client-side, with the API still responsible for authoritative validation.
+- `parsePersistedRoles` rejects missing, malformed, unknown, duplicate/multi-role assignments. `hasAppContextRole` requires exactly one role matching the current shell.
+- The App rejects a profile whose role does not match the current shell and attempts to sign out the mismatched session. The session bridge also compares API profile user ID with the active Better Auth session user ID.
+- Admin route is a static locked page; no client route exposes Admin operations.
+- OAuth callback call-site found in `components/Auth.tsx` constructs origin from `window.location.origin` and base path from build-time `NEXT_PUBLIC_BASE_PATH`; no URL query/parameter-derived origin was found at this call-site. `googleOAuthCallbackUrl` itself accepts arbitrary origin, so the helper is not a trust boundary and future call-sites must preserve this constraint.
+- Neon profile GET/PATCH calls use the session token in Authorization headers and `cache: no-store`; PATCH body contains only display name and phone, not a target user ID.
+
+### 20.2 Confirmed operational/demo limitations
+
+- In Neon Auth mode, operational data starts from `seedState()`, not Neon business APIs. Operational workflow flags remain read-only/false.
+- Checkout handler explicitly refuses to submit an order in Neon mode. Customer order history, Owner management, Admin, and Rider operations are disabled or blocked.
+- Guest browsing can still render seeded local catalogue data; the source includes `isDemo` shop markers and a visible "နမူနာ" badge on marked shop cards. This is demonstration content, not live inventory, availability, pricing, or an actual fulfilment promise.
+- Customer addresses, favourites, and cart are client AppState fields. No Neon persistence/API for these records was found in the reviewed client/API scope. In Neon mode they are in-memory only and are not durable across reloads.
+- `lib/supabase.ts` still contains a broad legacy Supabase data adapter, including reads and diff-based writes for shops, menu items, orders, riders, wards, and settings. It is currently unreachable through the hard-disabled Supabase configuration guard; keep the guard intact until the adapter is retired or replaced under a separately tested change.
+
+### 20.3 Cross-account in-memory state retention — unresolved client privacy defect
+
+The App initializes local operational/customer state once. When the Neon session changes to a different valid account, `handleNeonProfile` replaces the profile/session identity but does not reset or partition the existing in-memory `AppState`. It clears profile state on some failure/mismatch paths, but the successful different-account path does not clear cart/customer fields or other mutable state.
+
+**Impact:** if a browser session changes accounts without a full page reload, locally entered customer addresses, favourites, cart contents, or other unsaved in-memory state may remain visible to the next account in that same App instance. This is not a server-side IDOR and no cross-account database read was observed; it is a client-side data separation/privacy risk. The same lifecycle should be tested for sign-out/sign-in, cross-tab session changes, OAuth callback, and guest-to-authenticated transitions.
+
+**Required remediation gate:** before customer data persistence is implemented, key every user-owned client state by the verified session user ID and clear sensitive/user-specific in-memory state synchronously whenever that ID changes or the session signs out. Add two-account browser tests proving no address/favourite/cart/profile state crosses accounts. Do not persist sensitive state to shared localStorage as a workaround.
+
+### 20.4 Remaining review scope
+
+- The review is targeted to the listed files, not the complete 127-file PR diff. Full component review (Customer, Orders, Owner, Rider, Admin, UI, business logic, image uploads, and all tests) remains pending.
+- No repository-wide code-search result was available to prove there are no other OAuth helper call-sites; the reviewed Auth component is the observed call-site in the inspected import graph.
+- No authenticated browser E2E was run. Real Google OAuth, password-reset OTP delivery, session switching, guest transitions, browser storage behavior, and two-account isolation remain unverified.
+- No direct Neon business-data API is present in the reviewed client paths; no operational client write to Neon Function was found.
+
+### 20.5 Decision
+
+**Positive:** Neon-only configuration guard, Customer-only signup policy, single-role UI contract, route mismatch rejection, session/profile UUID consistency check, locked Admin route, and explicit checkout/operational workflow blocks are present.
+
+**Blocker:** successful account switching does not reset/partition existing in-memory AppState. Keep operational/customer-data persistence and business workflows disabled until the client state isolation defect is fixed and verified. The seeded catalogue must continue to be identified as demo data.
+
+No application code, database, ACL, RLS, role, Auth configuration, secrets, deployment, or Production resources were changed by this audit. Only this evidence document is to be updated.
