@@ -1004,3 +1004,85 @@ Read-only review at exact PR head `42ac5ded215809fcfa2f65fc653f4da5e1f19384`:
 **NO-GO for production checkout, order placement, stock control, Owner/Admin/Rider operations, COD settlement, or KBZPay/Wave revenue recognition.** Keep Neon operational capability flags false and retain existing UI locks. Before enabling any workflow, implement server-authoritative price/fee calculation, stock reservation, authenticated actor/resource authorization, atomic order transitions, idempotency, immutable audit records, COD variance controls, payment-provider verification/reconciliation, and adversarial authenticated E2E tests across distinct accounts/shops/riders.
 
 This was a read-only source audit plus audit-document update only. No application code, database schema/data, ACL, RLS, Auth configuration, secrets, deployment, Production resource, or merge was changed.
+
+
+## 23. Backend Function, JWT verification, DB authorization, and transaction-boundary audit (2026-12-24)
+
+### 23.1 Scope and evidence
+
+Read-only review of exact GitHub PR head `f40c10f1d44ef6290d3ed2590fa96ffefad2c0a7` and the Neon Development branch:
+- GitHub `backend/neon-function/index.mjs` blob `23dd3d100558813243da4414927244740e9fa864`.
+- `backend/neon-function/auth-utils.mjs` blob `35d1506284be787b0c23f01856a77837a3e2fd44`.
+- `backend/neon-function/authenticated-context.mjs` blob `d8595cda1046f1294437aae11e96ae92ad84ccc9`.
+- `backend/neon-function/http-utils.mjs` blob `98b7995cadfc9c5139b2a4d40dac817cf766d820`.
+- `backend/neon-function/runtime-utils.mjs` blob `4a46dd76baeb1c5028f3e6e958d5b7020a34585d`.
+- `backend/neon-function/rate-limit.mjs` blob `f702ec1728c2a5f99491c6e2a999ec1af715527e`.
+- Tests reviewed: `auth-utils.test.mjs`, `authenticated-context.test.mjs`, `http-utils.test.mjs`, `runtime-utils.test.mjs`, `rate-limit.test.mjs`.
+- CI/deploy workflow source: `.github/workflows/ci.yml` blob `4c7a83f3d662747e1f1df1c752848b65f1f2329b`; Development deploy workflow blob `7e3428d4d54bf709e0afc9d0c4030d2842a572c1`.
+- Neon Development project `steep-hill-42532956`, branch `br-cool-grass-bid0kcxw`, DB `shwe_mong_hsat`, PostgreSQL `17.12`.
+- Live Function metadata: `smhapi`, active deployment #43, completed, Node.js 24, 2048 MiB, created `2026-12-20T15:18:18Z`. Reported deployed environment variable names: `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`. No source/bundle SHA is exposed in the retrieved deployment metadata.
+- All SQL catalog/ACL checks below were read-only and executed as the Development app-owner role unless explicitly stated. Runtime identity was separately checked while logged in as `smh_api_runtime`.
+
+### 23.2 Function route inventory and authorization
+
+- Current GitHub Function source exposes only `GET /health`, `GET /v1/me`, and `PATCH /v1/me`. No order, checkout, payment, shop management, rider delivery, role-request, settlement, or Admin API route exists in the reviewed entry point.
+- `/health` is intentionally unauthenticated and reports database connectivity; it does not expose profile/business data.
+- Profile routes call `createAuthenticator` before user-specific work. The verifier uses `jose.jwtVerify` with the Neon Managed Auth JWKS, issuer and audience both pinned to the Auth URL origin, and algorithm allowlist `EdDSA`. It additionally requires a positive safe-integer `exp` and UUID-shaped `sub`; the database actor ID is derived from verified `payload.sub`, not a request body/query user ID.
+- The verifier preserves only `sub`, `iss`, `aud`, and `exp` for the DB context. Unit tests cover wrong issuer/audience/key/algorithm, missing/expired exp, absent audience, malformed subject, and valid EdDSA.
+- `GET /v1/me` permits only `customer`, `shop_owner`, or `rider` context values; customer context bootstraps the authenticated user's profile and calls `ensure_customer_role(user.id)`. Shop Owner/Rider contexts are read-only identity checks and require exactly one matching active role. Admin is not an accepted app context and there is no Admin API.
+- `PATCH /v1/me` accepts only display name and normalized Myanmar phone, applies bounded JSON parsing, validates name/phone, and updates the row selected by verified `user.id`; it does not accept a target user ID.
+- All observed Function SQL statements are static and parameterized. No request-derived SQL identifiers or dynamic SQL construction were found in this entry point.
+- CORS uses a fixed GitHub Pages origin allowlist; localhost is added only when `APP_ENV=development`. Requests with no Origin can still reach the API, but profile routes still require a valid bearer JWT. CORS is not treated as authentication.
+- Rate-limit policy is per verified subject: profile reads 60/minute and writes 10/minute. Shared Upstash Redis uses a single atomic Lua EVAL; missing/invalid credentials, timeout, malformed response, or service failure returns unavailable and the route fails closed with 503. Isolate-local fallback requires explicit `ALLOW_LOCAL_RATE_LIMIT_FALLBACK=true`.
+
+### 23.3 JWT context and PostgreSQL trust boundary
+
+- `inAuthenticatedTransaction` validates the verified claim envelope and checks that `user.id` equals `claims.sub`, then starts a transaction, sets a transaction-local `request.jwt.claims` GUC, invokes the callback on that same client, commits/rolls back, and always releases the connection.
+- The helper's own source comment correctly states that this custom GUC is **not a cryptographic proof to PostgreSQL**: any SQL-capable role can set custom GUCs. It must not be used as trusted RLS identity under an arbitrary-SQL/SQL-injection threat model.
+- The live Development database has **zero public RLS policies**, and every inspected public business table has RLS disabled and not forced. This is currently contained by the runtime role's lack of operational table privileges, not by tenant RLS.
+- Consequently, do not enable operational table grants or add RLS policies that trust `request.jwt.claims` until the previously documented non-forgeable database actor-verification boundary is independently solved. Parameterized SQL reduces injection risk but is not a substitute for that proof.
+
+### 23.4 Live runtime role and ACL verification
+
+- A read-only connection as `smh_api_runtime` returned `current_user = session_user = smh_api_runtime`, database `shwe_mong_hsat`, PostgreSQL `17.12`. This matches the Function's startup `assertRuntimeIdentity` expectation.
+- Live Development confirms runtime has no table-level SELECT/INSERT/UPDATE/DELETE on operational tables including `orders`, `order_items`, `shops`, `riders`, `menu_items`, `settlement_marks`, customer address/favourite tables, and status/note event tables.
+- Runtime has table-level SELECT on `profiles`, `user_roles`, and unexpectedly `role_requests`. Column inspection confirms:
+  - `profiles`: SELECT on all columns; INSERT only `user_id, display_name`; UPDATE only `display_name, phone, updated_at`.
+  - `user_roles`: SELECT on `user_id, role` only.
+  - `role_requests`: SELECT on every column, INSERT on `user_id, requested_role, applicant_name, phone, shop_name, vehicle_note`, UPDATE on `requested_role, applicant_name, phone, shop_name, vehicle_note, requested_at`; no INSERT/UPDATE on approval/reviewer columns.
+- This is the same provisioning/live-ACL mismatch previously identified in Section 18 and remains present at this inspection. The source provisioning file revokes role_requests access, but live Development still grants it. It is an unnecessary data exposure and request-data mutation capability for the DB runtime credential; it is **not** evidence of an HTTP role-request route, which does not exist in current Function source.
+- Live `ensure_customer_role(uuid)` is SECURITY DEFINER, owned by `shwe_mong_hsat_app`, has pinned `search_path = pg_catalog, public`, PUBLIC EXECUTE false, and runtime EXECUTE true. Its body inserts the supplied UUID as customer with `ON CONFLICT DO NOTHING`. The current HTTP caller passes only verified `user.id`; however, the SQL function itself trusts its UUID argument. Any future endpoint must never expose arbitrary caller-supplied UUIDs to this function. The existing grant also means the runtime DB credential can invoke it directly; treat this as a narrow but material least-privilege concern until a caller-bound database proof is available.
+- No grant, role, RLS policy, function definition, or database object was changed.
+
+### 23.5 Transaction and idempotency assessment
+
+- Profile PATCH is one parameterized UPDATE inside a transaction; profile bootstrap plus customer-role ensure plus role read occur on one transaction client. Transaction helper tests cover COMMIT, ROLLBACK, connection release, claim mismatch, expiry, malformed claims, and claim minimization.
+- This is evidence for atomicity of the **profile-only** operation, not for order/payment atomicity.
+- The live schema has an order unique code, composite `(id, shop_id)` key, customer/idempotency-key unique index, status-event table, and other operational tables. Their presence does not establish that an API uses them, that actor checks exist, or that a multi-row order/payment transaction is implemented. No such route exists in the reviewed Function.
+- No server-side order creation, inventory reservation, payment provider verification, COD settlement, assignment, or order-state transition command was found. There is therefore no operational transaction workflow to test yet.
+
+### 23.6 Deployment/source parity and rate-limit configuration
+
+- Active Development Function #43 is completed and Node.js 24, but its metadata exposes no source commit or bundle hash. The current GitHub source cannot be proven identical to deployed Function #43.
+- Current GitHub source's rate limiter reads `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` and fails closed if they are absent. Function #43 metadata lists only `DATABASE_URL`, `NEON_AUTH_BASE_URL`, and `NEON_AUTH_JWKS_URL`; it does not list the two Upstash variable names.
+- The checked-in manual deploy workflow explicitly passes both Upstash variables. However, the deployed metadata and workflow/source do not establish that the current deployment has them or that deployment #43 was built from this exact GitHub HEAD. If #43 runs the reviewed rate-limiter source without those variables, authenticated profile GET/PATCH requests will receive 503 from the fail-closed limiter. This is a **deployment configuration/parity blocker requiring safe verification**, not a claim that the live profile API was authenticated and tested in this audit.
+- No secrets or token values were retrieved. No live authenticated request was made.
+
+### 23.7 Severity and decision
+
+**Critical — keep operational workflows disabled**
+1. No server API exists for checkout/order, stock, payment, shop/rider lifecycle, Admin operations, or settlement.
+2. Database actor context still relies on a caller-settable custom GUC; it is not a cryptographically trusted PostgreSQL identity.
+3. No public RLS policies exist and business tables remain runtime-inaccessible. Do not grant operational table access until a non-forgeable actor boundary and tenant-scoped authorization are proven.
+4. Deployed Function source/bundle parity is unknown; current metadata does not show the Upstash env names required by current source's fail-closed profile rate limiter.
+
+**High — least-privilege and deployment consistency**
+5. Live runtime still has unexpected `role_requests` table SELECT and column INSERT/UPDATE privileges despite provisioning source revokes.
+6. Runtime can EXECUTE SECURITY DEFINER `ensure_customer_role(uuid)`; current route passes verified subject only, but the DB function accepts any UUID and must not become a generic public/user-controlled command.
+7. Profile transaction tests are unit tests; no authenticated multi-account E2E, connection-pool A→B isolation, concurrent command, or rollback test against the deployed API was executed.
+
+**Decision: NO-GO** for production operational API, order/payment/stock flows, Shop Owner/Rider/Admin operations, and tenant data access. GO remains limited to the restricted identity/profile shell only after deployment parity and required rate-limit configuration are independently verified.
+
+Next safe proof sequence: (A) obtain a source/bundle provenance record for the active Development deployment without exposing secrets; (B) verify only the presence/absence of required env variable names and authenticated profile route outcomes using dedicated Development test accounts, with no token values logged; (C) remediate the role_requests ACL discrepancy only after separate explicit Development DB approval and then re-inventory; (D) complete the non-forgeable DB actor-verification design; (E) only then design and test narrowly scoped business commands, atomic transactions, idempotency, and tenant isolation.
+
+This section is based on GitHub source review, Neon deployment metadata, and read-only Development catalog/ACL queries. No source code, database data/schema, grants, roles, RLS, Auth settings, Function environment, secrets, deployment, Production resource, or PR merge was changed.
