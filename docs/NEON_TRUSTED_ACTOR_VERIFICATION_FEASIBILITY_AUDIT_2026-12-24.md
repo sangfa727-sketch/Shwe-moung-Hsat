@@ -772,3 +772,60 @@ The earlier statement in 18.2 that runtime INSERT/UPDATE is false refers only to
 The `profiles` table also has column INSERT on `phone`, although the current bootstrap query inserts only `user_id` and `display_name`. Remove this unnecessary privilege in a separately approved ACL remediation.
 
 **Remediation gate — not executed:** explicitly revoke role_requests table-level SELECT and every column-level SELECT/INSERT/UPDATE/REFERENCES privilege from runtime, verify ACL expansion and `has_*_privilege` as `smh_api_runtime`, and add a repeatable live ACL assertion to preflight. Remove unnecessary `profiles.phone` INSERT while preserving the current profile API contract. No GRANT/REVOKE or migration is authorized by this audit entry.
+
+
+## 19. Migration runner, OAuth routing, and CI/deployment workflow source audit (2026-12-24)
+
+Read-only review of exact-HEAD source files:
+- `scripts/run-migrations.mjs` blob `bf570132185ee6a3991b158b93fa10018b4d0c37`
+- `scripts/validate-migrations.mjs` blob `a199e9983bafbd790d8df9a2ee86f08bd0e2878e`
+- `db/migrations/0002_role_registration_requests.sql` (role request schema)
+- `db/migrations/0005_migration_checksums.sql`
+- `db/provisioning/0001_profile_runtime_grants.sql`
+- `lib/oauth-routes.ts` blob `e733140d827c297fd403eba6252811d4f843f7e5`
+- `lib/neon-auth.ts` blob `245f3dd227898850aec659ed1e52881f87711782`
+- `lib/neon-session-identity.ts` blob `f98937885e59e984e9db46d05e2d31514b7cfb22`
+- `lib/neon-operational-capabilities.ts` blob `0d566d80606b7f77f7db22b357f378a6262707dd`
+- `.github/workflows/ci.yml`, `.github/workflows/deploy-neon-development.yml`, `.github/workflows/page.yml`
+
+### 19.1 Migration runner — positive controls
+
+- Defaults to dry-run; `--apply` is required before SQL migrations execute.
+- `--adopt-checksums` is rejected unless `--apply` is also present.
+- Acquires a session advisory lock before inspecting migration history.
+- Checks for Neon Managed Auth prerequisite, migration history gaps/unknown versions/name drift, and SHA-256 checksum drift.
+- Runs each migration in its own transaction and rolls back that migration on failure.
+- Migration 0005 checksum adoption is constrained to a pending version 5 with no later pending version; historical SQL fingerprints are backfilled in the same transaction.
+- SQL values are parameterized; source migration filenames and ordering are validated before application.
+
+### 19.2 Migration runner — remaining operational gate
+
+The runner accepts any supplied `DATABASE_URL` and does not independently assert the target Neon project, branch, database, environment, or expected database role before `--apply`. Therefore a mistaken or misdirected environment variable could target an unintended database. This is not evidence that Production was modified; no migration was run in this audit.
+
+**Gate:** before any future apply, require a separate read-only target identity/branch preflight, print and compare the exact expected project/branch/database/role, and obtain explicit approval for that specific migration and target. Do not use the script against Production until this gate is met. The source validator checks naming/history metadata and transaction-boundary patterns; it is not a SQL semantic parser and does not prove live schema equivalence.
+
+### 19.3 OAuth and session identity source
+
+- OAuth route mapping is a static allowlist of `customer`, `shop_owner`, and `rider` to `/customer/`, `/shop/`, and `/rider/`; no user-provided role string is used as a route key outside the TypeScript union.
+- The route helper normalizes slashes but does not itself validate that `origin` is a trusted origin. Call-site review must ensure the origin comes from the fixed application deployment origin / `window.location.origin`, never an untrusted URL parameter.
+- Public Auth configuration contains only `NEXT_PUBLIC_*` URLs; API tokens are retrieved from the active Neon Auth session at runtime and sent in Authorization headers with `cache: no-store`.
+- The frontend session/profile identity helper rejects empty or mismatched user IDs. This is a client-side consistency guard only; the Function must continue deriving the subject from the verified JWT.
+- Operational workflow flags remain false for Shop Management and Rider Delivery.
+
+### 19.4 CI and manual Development deployment controls
+
+- CI triggers on PRs to main and pushes to main; permissions are limited to `contents: read`; third-party GitHub Actions are pinned to commit SHAs in the inspected workflow.
+- CI checks migration source metadata, root and Function dependency audit, Node 24 Function bundling, TypeScript, unit tests, and static Pages build.
+- The Development Function deploy workflow is manual-dispatch only, checks for a successful push CI run on the exact selected SHA, checks out that SHA, requires Neon and Upstash secrets, and deploys only to the named Development branch.
+- Its smoke tests check health/database connectivity, unauthenticated and malformed-token rejection, and disallowed CORS. They do not prove authenticated profile correctness, account isolation, ACL least privilege, tenant RLS, or order workflows.
+- Pages deployment requires explicit manual dispatch and configured public runtime URLs; the workflow rejects known Development Auth/API endpoint substrings. CI's static export does not establish a live Auth/API integration.
+
+### 19.5 Migration/role schema and ACL residual
+
+Migration 0002 creates `role_requests` for Shop Owner/Rider requests, but current Function source exposes no role-request HTTP endpoint. The live Development ACL discrepancy documented in Section 18 nevertheless leaves runtime table/column privileges on this table. Treat this as unnecessary database-level data exposure and request-forgery capability, not proof of an HTTP role-escalation endpoint.
+
+### 19.6 Decision
+
+No direct SQL injection or unparameterized request-derived SQL identifier was identified in the reviewed Function routes. This is a targeted source review, not a complete proof over all 127 changed paths. Remaining gates include OAuth call-site origin verification, full client/store and component review, all migration semantics against live catalog, dependency/artifact provenance, authenticated Development E2E, and cross-account adversarial tests.
+
+No code, database, ACL, RLS, role, Auth, secret, deployment, or Production changes were made.
