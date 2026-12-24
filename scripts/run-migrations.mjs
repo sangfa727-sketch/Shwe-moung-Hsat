@@ -59,8 +59,28 @@ export function validateLegacyChecksumAdoption(plan, adoptChecksums) {
   return { ok: true, error: null };
 }
 
-export function planMigrations(source, appliedRows) {
+export function parseTargetVersion(argv) {
+  const flags = argv.filter((arg) => arg === "--target-version" || arg.startsWith("--target-version="));
+  if (flags.length > 1) throw new Error("--target-version may be specified only once");
+  if (flags.length === 0) return null;
+  const flag = flags[0];
+  const value = flag.startsWith("--target-version=") ? flag.slice("--target-version=".length) : "";
+  if (!/^[1-9]\\d*$/.test(value)) {
+    throw new Error("Use --target-version=<positive-safe-integer>");
+  }
+  const version = Number(value);
+  if (!Number.isSafeInteger(version)) throw new Error("--target-version must be a positive safe integer");
+  return version;
+}
+
+export function planMigrations(source, appliedRows, targetVersion = null) {
   const errors = [];
+  if (targetVersion !== null && (!Number.isSafeInteger(targetVersion) || targetVersion < 1)) {
+    return { ok: false, errors: ["Target migration version must be a positive safe integer"], pending: [] };
+  }
+  const selectedSource = targetVersion === null
+    ? source
+    : source.filter((migration) => migration.version <= targetVersion);
   const applied = new Map();
   for (const row of appliedRows) {
     const version = Number(row.version);
@@ -72,6 +92,9 @@ export function planMigrations(source, appliedRows) {
   }
   const sourceByVersion = new Map(source.map((m) => [m.version, m]));
   const highestApplied = applied.size ? Math.max(...applied.keys()) : 0;
+  if (targetVersion !== null && highestApplied > targetVersion) {
+    errors.push(`Database history already includes migration ${highestApplied}, beyond requested target ${targetVersion}`);
+  }
   for (let version = 1; version <= highestApplied; version++) {
     if (!applied.has(version)) errors.push(`Applied migration history has a gap at version ${version}`);
   }
@@ -80,7 +103,7 @@ export function planMigrations(source, appliedRows) {
     if (!file) errors.push(`Database has unknown migration version ${version}; source file is missing`);
     else if (file.name !== name) errors.push(`Migration ${version} name drift: database="${name}", source="${file.name}"`);
   }
-  const pending = source.filter((m) => !applied.has(m.version));
+  const pending = selectedSource.filter((m) => !applied.has(m.version));
   for (let i = 0; i < pending.length; i++) {
     if (pending[i].version !== highestApplied + i + 1) {
       errors.push(`Pending migration sequence is not contiguous at version ${pending[i].version}`);
@@ -106,6 +129,7 @@ async function loadSource() {
 async function main() {
   const apply = process.argv.includes("--apply");
   const adoptChecksums = process.argv.includes("--adopt-checksums");
+  const targetVersion = parseTargetVersion(process.argv.slice(2));
   if (!apply) console.log("DRY RUN — pass --apply to execute pending migrations.");
   if (adoptChecksums && !apply) throw new Error("--adopt-checksums is valid only together with --apply");
   const connectionString = process.env.DATABASE_URL;
@@ -139,7 +163,7 @@ async function main() {
         ? "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version"
         : "SELECT version, name FROM public.schema_migrations ORDER BY version")
       : { rows: [] };
-    const plan = planMigrations(source, history.rows);
+    const plan = planMigrations(source, history.rows, targetVersion);
     if (!plan.ok) throw new Error("Migration history drift detected:\n" + plan.errors.join("\n"));
 
     if (checksumsEnabled) {
@@ -152,7 +176,7 @@ async function main() {
       throw new Error("Do not use --adopt-checksums on a clean database; a clean install establishes checksums automatically.");
     }
 
-    console.log(`Applied: ${history.rows.length}; pending: ${plan.pending.length}`);
+    console.log(`Applied: ${history.rows.length}; pending: ${plan.pending.length}${targetVersion === null ? "" : `; target: ${targetVersion}`}`);
     for (const migration of plan.pending) console.log(`PENDING ${migration.version}: ${migration.filename}`);
     if (!apply || plan.pending.length === 0) return;
 
