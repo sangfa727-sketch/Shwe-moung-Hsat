@@ -355,3 +355,94 @@ It is not yet sufficient for the intended production command architecture becaus
 6. Keep `shopManagement` and `riderDelivery` false and do not expose order, shop, rider, Admin, or financial write APIs.
 
 **No grants, role memberships, passwords, RLS, schema, Function configuration, secrets, migrations, deployments, or Production resources were changed.**
+
+
+## 14. Current Function source and Deployment #43 reconciliation (2026-12-24)
+
+A read-only source/configuration review was performed against GitHub PR #14 exact HEAD `d1c5337f96b40ec16fa8b0d2e0e26fd3e20fcb22` and Neon Development Function metadata. No deployment, endpoint mutation, secret read, or database change was performed.
+
+### 14.1 Deployment provenance
+
+Live Neon Function metadata for slug `smhapi` reports:
+- Function invocation URL is a public HTTPS endpoint.
+- Current and active deployment: #43, status `completed`.
+- Runtime: Node.js 24; memory 2048 MiB.
+- Created at `2026-12-20T15:18:18.305050Z`.
+- Configured secret names: `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`.
+- No Upstash rate-limit secret names are present in this deployment metadata.
+
+GitHub PR #14 HEAD at the time of this audit is `d1c5337f96b40ec16fa8b0d2e0e26fd3e20fcb22`, four calendar days later. Neon Function metadata exposes no source commit SHA, source archive digest, or build artifact digest for deployment #43. The deployment source cannot therefore be cryptographically or operationally reconciled to the current GitHub HEAD from available metadata.
+
+**Result: deployed-source parity is UNPROVEN.** Do not describe deployment #43 as running current PR source.
+
+### 14.2 Deployment workflow review
+
+The current PR source's `.github/workflows/deploy-neon-development.yml`:
+- Is manually dispatched; merge does not automatically deploy.
+- Requires a successful `push` CI run for the exact selected `GITHUB_SHA`.
+- Checks out exactly `github.sha`, installs the locked Function dependencies, bundles for Node 24, and deploys to the named Development branch.
+- Requires `NEON_API_KEY`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` as GitHub secrets.
+- Performs health, unauthenticated, malformed-token, and disallowed-CORS smoke checks after deployment.
+
+This exact-SHA CI guard is a positive control. However, the Neon deployment metadata does not retain the source SHA or artifact digest, so post-deployment provenance still cannot be proven using the current metadata record alone.
+
+### 14.3 Rate-limit configuration mismatch
+
+Current Function source `backend/neon-function/rate-limit.mjs` fails closed when Upstash credentials are absent unless the explicit local fallback flag is enabled. `GET /v1/me` and `PATCH /v1/me` both call the rate limiter and return HTTP 503 if it is unavailable.
+
+The current source's deployment workflow explicitly requires and supplies both Upstash secrets. The active Deployment #43 metadata lists only the three Neon secrets and does not list either Upstash secret.
+
+Because #43 predates current HEAD and its source is unknown, this is not proof that #43 runs the current rate-limiter implementation. It is, however, a concrete configuration/provenance mismatch that must be resolved before profile API availability can be asserted.
+
+**Conditional impact:** If Deployment #43 runs the current rate-limiter source, authenticated profile GET/PATCH requests fail closed with 503. The public `GET /health` route does not invoke the rate limiter and may still report database connectivity; a successful health response alone is not proof that authenticated API routes work.
+
+### 14.4 Source security review — targeted files
+
+Reviewed exact-HEAD files:
+- `backend/neon-function/index.mjs`
+- `backend/neon-function/auth-utils.mjs`
+- `backend/neon-function/authenticated-context.mjs`
+- `backend/neon-function/runtime-utils.mjs`
+- `backend/neon-function/http-utils.mjs`
+- `backend/neon-function/rate-limit.mjs`
+- `backend/neon-function/signed-context.mjs`
+- `lib/neon-auth.ts`
+- `lib/neon-session-identity.ts`
+- `next.config.mjs`
+- `.github/workflows/deploy-neon-development.yml`
+- `.github/workflows/ci.yml`
+- `.github/workflows/page.yml`
+- `db/provisioning/0001_profile_runtime_grants.sql`
+- `db/migrations/0004_restrict_customer_role_helper.sql`
+
+Findings:
+1. Function route SQL uses fixed SQL text and parameter placeholders for request/user values. No request-derived SQL identifier or dynamic SQL construction was found in the reviewed Function route code.
+2. The only dynamic SQL in the reviewed provisioning script uses PostgreSQL `format('%I', column_name)` for identifiers read from database metadata. This is identifier-quoted and belongs to a separate privileged provisioning artifact, not the HTTP Function request path.
+3. JWT verification uses `jose` with issuer, audience, explicit `EdDSA` allowlist, required positive integer expiry, and UUID subject validation. The authenticated transaction checks subject consistency and expiry again before forwarding a transaction-local GUC.
+4. The GUC is explicitly documented in source as forgeable by any SQL-capable role. It is not a PostgreSQL cryptographic identity proof.
+5. The browser auth module obtains a Managed Auth token and calls the Function URL. The reviewed frontend config exposes only the two `NEXT_PUBLIC_*` URLs; no database URL is referenced in the reviewed browser files.
+6. `.gitignore` excludes `.env*.local`, and the checked-in Pages workflow passes only public Neon endpoint variables into the static build. This targeted review is not a complete repository-wide secret-history scan.
+7. Legacy Supabase client code and its dependency remain in the repository, but `lib/supabase-config.ts` hardcodes empty URL/key and `isSupabaseConfigured()` returns false. This is disabled legacy code, not an active approved backend. Keep it disabled; schedule dependency/code retirement separately after import-path and regression verification.
+
+No SQL injection primitive was identified in the reviewed Function request path. This is a targeted source review, not a full 127-file PR security audit, a deployed runtime test, or proof against compromised dependencies/credentials.
+
+### 14.5 Endpoint verification limitation
+
+A read-only attempt to open the Function's public `/health` and `/v1/me` URLs through the available web retrieval interface returned an access error. No authenticated live request could be issued because no user JWT was retrieved or used. Therefore:
+- Health response behavior is not independently verified in this pass.
+- Unauthenticated/malformed-token smoke checks are described in the workflow but were not run here.
+- Real Managed Auth login, JWT issuance, profile GET/PATCH, and rate-limit behavior remain unverified on the active deployment.
+
+Do not retrieve or expose user tokens for this audit.
+
+### 14.6 Updated decision and next actions
+
+**Current Function source has no identified request-derived SQL injection path in the reviewed files. Deployed-source parity and authenticated endpoint availability remain UNPROVEN.** Keep operational APIs disabled.
+
+Required next actions:
+1. Produce a deployment provenance record linking GitHub commit SHA, Function bundle SHA-256, Neon deployment ID, runtime, and secret *names* (never values); retain it as a CI artifact and deployment record.
+2. Reconcile whether Deployment #43 is running the reviewed rate-limiter code and whether the required Upstash secret names are present. Do not silently enable local fallback in Production.
+3. After an approved Development deployment, run the existing smoke checks and real-account browser E2E without exporting tokens or logging Authorization headers.
+4. Complete the full PR source/security audit, including every frontend import path and every database function/EXECUTE surface, before treating this targeted review as complete.
+
+**No deployment, secret values, tokens, database grants, roles, RLS, schema, migration, or Production resources were changed.**
