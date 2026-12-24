@@ -27,3 +27,17 @@ Limitations:
 - The runner does not provision roles/grants, apply the separate provisioning artifact, configure Auth, enable RLS, or deploy the Function.
 - Migration 0003 is not intrinsically rerunnable; the runner skips it only when its exact history row already exists. A partial/manual schema change without the matching history row must fail preflight/rehearsal rather than be blindly retried.
 - First-run migration 0001 requires the selected migration identity to have the required schema/extension permissions. Verify this on a disposable branch before use.
+
+
+## Runtime provisioning (separate from migrations)
+
+`db/provisioning/0001_profile_runtime_grants.sql` is a Development-only, privileged operator script. It is not run by `migrations:apply` and must not be treated as an application migration.
+
+- Review the target project/branch/database and role identity before execution. Never point this artifact at Production without a separate explicit approval.
+- Execute the complete file as one script/session with client stop-on-error enabled (for example, `psql -v ON_ERROR_STOP=1 -f db/provisioning/0001_profile_runtime_grants.sql`). Do not split statements or run them with autocommit between statements.
+- The script owns a transaction. It revokes table-level grants on all existing public tables, revokes column-level grants on all public tables/views/foreign tables, then grants only the profile API column allowlist and the customer-role helper EXECUTE.
+- Before COMMIT, catalog privilege functions assert the expected schema, table, column, and sequence ACL state. Any failed assertion aborts the transaction.
+- It does not create the runtime role or manage its password/secret. Provision that identity separately through the approved secure operator process.
+- It does not revoke PUBLIC function EXECUTE globally, reconcile database-level CONNECT/TEMP/CREATE ACLs, or configure ALTER DEFAULT PRIVILEGES. Those privilege surfaces require separate review; the script's assertions are not a claim that every possible PostgreSQL privilege source is globally eliminated.
+- Static Node tests check the provisioning contract but are not a substitute for executing the script against a disposable PostgreSQL/Neon branch and querying effective ACLs afterward.
+- Never run this script against the existing Development branch until a disposable-branch rehearsal and explicit approval are complete.
