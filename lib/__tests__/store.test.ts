@@ -71,6 +71,22 @@ describe("persisted state shape validation", () => {
     expect(isValidStoredStateShape({ ...legacy, orders: [{ ...legacy.orders[0], items: [null] }] })).toBe(false);
   });
 
+  it("rejects malformed persisted option prices but accepts zero", () => {
+    const state = demoSeedState();
+    const item = state.items[0];
+    const invalidPrices: unknown[] = [-1, Number.NaN, Number.POSITIVE_INFINITY, 1.5, "500"];
+    for (const price of invalidPrices) {
+      expect(isValidStoredStateShape({
+        ...state,
+        items: [{ ...item, optionPrices: { "အစပ်များ": price } }, ...state.items.slice(1)],
+      })).toBe(false);
+    }
+    expect(isValidStoredStateShape({
+      ...state,
+      items: [{ ...item, optionPrices: { "အစပ်များ": 0 } }, ...state.items.slice(1)],
+    })).toBe(true);
+  });
+
   it("keeps supported v1 snapshots without orders valid when their core collections are sound", () => {
     const state = seedState();
     const { orders: _orders, ...v1 } = state;
