@@ -1202,3 +1202,65 @@ The GitHub workflow-runs endpoint for the workflow filename was not accepted by 
 3. Keep deployment #43, Function environment, secrets, database, Auth, and Production unchanged until separate approvals and verification gates are satisfied.
 
 This section is based on read-only GitHub commit chronology and workflow-run lookups plus the already recorded Neon metadata. No deployment, configuration, secret, application source, database, Auth, or Production change was made.
+
+
+
+## 26. Deployment provenance follow-up and safe runtime verification boundary (2026-12-24)
+
+### 26.1 Additional Neon Function metadata inspection
+
+A fresh read-only `get_function` lookup was performed for project `steep-hill-42532956`, Development branch `br-cool-grass-bid0kcxw`, Function slug `smhapi`.
+
+The response again reports:
+- Current and active deployment: **#43**, status `completed`.
+- Runtime: `nodejs24`; memory: 2048 MiB.
+- Created: `2026-12-20T15:18:18.305050Z`.
+- Environment/secrets names reported: `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`.
+- No source commit SHA, source archive ID, bundle digest, or immutable artifact reference is returned.
+
+This is a repeated current metadata observation, not new evidence of source provenance. The two Upstash variable names remain absent from the returned inventory; their secret values were not requested or exposed.
+
+### 26.2 GitHub workflow-dispatch correlation for latest exact HEAD
+
+The latest branch HEAD at the start of this check was:
+`f874dc3901b3a84d8473c8939c8c0e43ec928397`.
+
+GitHub workflow-run lookup by exact head SHA returned:
+- `workflow_dispatch`: zero runs.
+- `push`: zero runs.
+- `pull_request`: zero runs.
+
+The combined commit status returned zero status entries. These empty results are **not CI Green** and do not establish that no unrelated/manual workflow run deployed #43; they establish only that the available per-commit event lookups and combined-status endpoint returned no records for this exact HEAD.
+
+No workflow was dispatched, rerun, or triggered.
+
+### 26.3 Safe health-route verification capability check
+
+The Function source reviewed in earlier sections documents an unauthenticated `GET /health` route. However:
+- The available Neon MCP surface exposes Function metadata and logs, but no read-only Function HTTP invocation tool.
+- The connected GitHub surface exposes repository/workflow reads, not a Function request client.
+- An attempt to open the exact Neon Function `/health` URL through the available web reader returned an access error; it did not return an HTTP response from the application.
+
+Therefore no health response, HTTP status, database readiness result, or live route behavior can be claimed from this check. No authenticated route was called, and no user token or secret was requested. Do not treat the web-reader access error as evidence that the Function itself is down.
+
+### 26.4 Provenance conclusion and next verification target
+
+**Deployment #43 provenance remains UNPROVEN.** The supported read-only metadata available in this session does not expose a source SHA or immutable bundle digest, and the exact-HEAD workflow lookups do not correlate a deployment run. The available interfaces also do not provide a safe Function HTTP invocation path for a live health check.
+
+The next safe target is not another repeated metadata lookup. It is to obtain a platform-supported deployment artifact/provenance record or a controlled future deployment record that captures:
+1. exact Git commit SHA;
+2. immutable build/bundle digest;
+3. workflow run ID and selected input SHA;
+4. deployment ID and target Development branch;
+5. sanitized environment-variable **names/presence only**, never values.
+
+Any future deployment still requires exact-SHA CI Green and separate explicit Development deployment approval. This recommendation is not authorization to deploy.
+
+### 26.5 Decision and non-actions
+
+- Keep active deployment #43 unchanged.
+- Keep Function environment, secrets, database, Auth, roles, grants, RLS, schema, and Production unchanged.
+- Keep PR #14 Draft/Open/Unmerged; do not rebase or merge.
+- Exact HEAD status remains **NOT CI Green** when the combined status has no entries and no qualifying workflow run exists.
+
+This section records read-only Neon metadata, GitHub workflow/status lookups, and the failed external-reader attempt only. No Function deployment or invocation, workflow dispatch, application change, secret access, database change, Auth change, Production access, or PR merge was performed.
