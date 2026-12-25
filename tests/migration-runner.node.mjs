@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTargetVersion, planMigrations, sha256, validateLegacyChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateLegacyChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -9,6 +9,19 @@ const source = [
   { version: 4, name: "restrict_customer_role_helper", sql: "select 4;" },
   { version: 5, name: "migration_checksums", sql: "select 5;" },
 ];
+
+test("source-only listing honors a valid target version", () => {
+  const extended = [...source, { version: 6, name: "signed_customer_bootstrap", sql: "select 6;" }];
+  const plan = planSourceListing(extended, 5);
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.pending.map((m) => m.version), [1, 2, 3, 4, 5]);
+});
+
+test("source-only listing rejects a target version absent from source", () => {
+  const plan = planSourceListing(source, 6);
+  assert.equal(plan.ok, false);
+  assert.match(plan.errors.join(" "), /does not exist in source/);
+});
 
 test("plans all migrations for a clean Neon Auth database", () => {
   const plan = planMigrations(source, []);
