@@ -73,6 +73,10 @@ export function parseTargetVersion(argv) {
   return version;
 }
 
+export function planSourceListing(source, targetVersion = null) {
+  return planMigrations(source, [], targetVersion);
+}
+
 export function planMigrations(source, appliedRows, targetVersion = null) {
   const errors = [];
   if (targetVersion !== null && (!Number.isSafeInteger(targetVersion) || targetVersion < 1)) {
@@ -139,7 +143,10 @@ async function main() {
   if (apply && !connectionString) throw new Error("DATABASE_URL is required with --apply");
   const source = await loadSource();
   if (!connectionString) {
-    for (const migration of source) console.log(`SOURCE ${migration.version}: ${migration.filename} sha256=${migration.checksum_sha256}`);
+    const sourcePlan = planSourceListing(source, targetVersion);
+    if (!sourcePlan.ok) throw new Error("Invalid source migration target:\\n" + sourcePlan.errors.join("\\n"));
+    for (const migration of sourcePlan.pending) console.log(`SOURCE ${migration.version}: ${migration.filename} sha256=${migration.checksum_sha256}`);
+    if (targetVersion !== null) console.log(`Source target: ${targetVersion}`);
     return;
   }
 
