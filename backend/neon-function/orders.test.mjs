@@ -45,7 +45,7 @@ function createPool(over = {}) {
   const pool = poolWith(async (sql, args) => {
     seen.push([sql, args]);
     if (sql.includes("FROM public.user_roles")) return { rows: [{ role: "customer" }], rowCount: 1 };
-    if (sql.includes("idempotency_key")) return { rows: [], rowCount: 0 };
+    if (sql.includes("idempotency_key =")) return { rows: [], rowCount: 0 };
     if (sql.includes("FROM public.shops WHERE id")) return { rows: [shopRow(over.shop)], rowCount: 1 };
     if (sql.includes("FROM public.wards")) return { rows: [{ id: WARD, name: "ရပ်ကွက်", delivery_fee_mmk: "1000", delivery_minutes: 20 }], rowCount: 1 };
     if (sql.includes("FROM public.menu_items")) return { rows: [{ id: ITEM, name: "ခေါက်ဆွဲ", price_mmk: "5000", is_available: true, is_archived: false, options: ["အစပ်"], option_prices: { "အစပ်": 500 }, ...over.item }], rowCount: 1 };
