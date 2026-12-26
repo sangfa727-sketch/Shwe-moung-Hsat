@@ -6,6 +6,35 @@
 
 BEGIN;
 
+-- This is a pre-v6-only provisioning operation. Check history before any
+-- privilege/schema mutation; missing or unreadable history fails closed.
+DO $migration_history_guard$
+DECLARE
+  version_six_count integer;
+  version_six_name text;
+BEGIN
+  IF to_regclass('public.schema_migrations') IS NULL THEN
+    RAISE EXCEPTION 'Migration history public.schema_migrations is missing; refusing provisioning';
+  END IF;
+
+  SELECT count(*), min(name)
+    INTO version_six_count, version_six_name
+  FROM public.schema_migrations
+  WHERE version = 6;
+
+  IF version_six_count > 0 THEN
+    IF version_six_count <> 1 OR version_six_name IS DISTINCT FROM 'signed_customer_bootstrap' THEN
+      RAISE EXCEPTION 'Migration history version 6 has an unexpected name or duplicate entry; refusing provisioning';
+    END IF;
+    RAISE EXCEPTION 'Migration 0006 signed_customer_bootstrap is applied; legacy provisioning is permanently disabled';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.schema_migrations WHERE version > 6) THEN
+    RAISE EXCEPTION 'Migration history is beyond the supported pre-v6 provisioning stage';
+  END IF;
+END;
+$migration_history_guard$;
+
 DO $preflight$
 DECLARE
   runtime_role record;
