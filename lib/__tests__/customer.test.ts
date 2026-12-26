@@ -124,7 +124,7 @@ describe("migration v6 → v7", () => {
   it("adds empty customer profile, keeps data", () => {
     const old = { ...seedState(), schemaVersion: 6, customer: undefined };
     const migrated = migrateState(old);
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(10);
     expect(migrated.customer).toEqual({ name: "", phone: "", addresses: [], favouriteShopIds: [] });
     expect(migrated.shops.length).toBe(seed.shops.length);
   });

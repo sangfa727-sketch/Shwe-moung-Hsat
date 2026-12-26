@@ -77,11 +77,13 @@ describe("shop registration: owner applies, admin approves", () => {
     expect(pendingApplications([a, b, c]).map((s) => s.id)).toEqual(["b", "a"]);
   });
 
-  it("seed shops belong to the demo owner and are approved", () => {
+  it("seed shops are approved; only the first belongs to the demo owner", () => {
     const seed = seedState();
     expect(seed.currentOwnerId).toBe(DEMO_OWNER_ID);
-    expect(seed.shops.every((s) => s.ownerId === DEMO_OWNER_ID && isShopApproved(s))).toBe(true);
-    expect(shopsForOwner(seed.shops, DEMO_OWNER_ID)).toHaveLength(seed.shops.length);
+    expect(seed.shops.every((s) => isShopApproved(s))).toBe(true);
+    // v10: other demo shops belong to their own labelled demo owners so
+    // the owner page shows only the signed-in owner's shop.
+    expect(shopsForOwner(seed.shops, DEMO_OWNER_ID)).toHaveLength(1);
   });
 
   it("migration assigns legacy shops to the demo owner as approved", () => {
@@ -93,6 +95,7 @@ describe("shop registration: owner applies, admin approves", () => {
     const migrated = migrateState(legacy);
     expect(migrated.schemaVersion).toBe(10);
     expect(migrated.currentOwnerId).toBe(DEMO_OWNER_ID);
-    expect(migrated.shops.every((s) => s.ownerId === DEMO_OWNER_ID && s.approvalStatus === "approved")).toBe(true);
+    expect(migrated.shops.every((s) => s.approvalStatus === "approved")).toBe(true);
+    expect(shopsForOwner(migrated.shops, DEMO_OWNER_ID)).toHaveLength(1);
   });
 });

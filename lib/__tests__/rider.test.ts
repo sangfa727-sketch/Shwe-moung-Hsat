@@ -259,7 +259,7 @@ describe("M3 migration", () => {
       shops: seed.shops,
     } as unknown as Parameters<typeof migrateState>[0];
     const migrated = migrateState(m2);
-    expect(migrated.schemaVersion).toBe(9);
+    expect(migrated.schemaVersion).toBe(10);
     expect(migrated.settings.acceptTimeoutMinutes).toBe(15); // preserved
     expect(migrated.settings.commissionPercent).toBeNull();
     expect(migrated.riders).toHaveLength(3);
