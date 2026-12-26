@@ -13,7 +13,7 @@ BEGIN
 
   IF EXISTS (
     SELECT 1 FROM public.schema_migrations
-    WHERE version = 6 AND name <> 'signed_customer_bootstrap'
+    WHERE version = 6 AND name IS DISTINCT FROM 'signed_customer_bootstrap'
   ) THEN
     RAISE EXCEPTION 'Migration version 6 is already recorded with a different name';
   END IF;
