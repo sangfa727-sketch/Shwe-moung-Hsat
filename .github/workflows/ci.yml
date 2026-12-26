@@ -35,20 +35,25 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
       - name: Validate migration source sequence and metadata
+        if: hashFiles('db/migrations/**') != ''
         run: npm run migrations:check
       - name: Dependency security audit (fail on vulnerabilities)
         run: npm audit --audit-level=low
       - name: Install locked Neon Function dependencies
+        if: hashFiles('backend/neon-function/package.json') != ''
         run: npm ci --prefix backend/neon-function
       - name: Neon Function dependency security audit (fail on vulnerabilities)
+        if: hashFiles('backend/neon-function/package.json') != ''
         run: npm audit --prefix backend/neon-function --audit-level=low
       - name: Bundle Neon Function for Node 24
+        if: hashFiles('backend/neon-function/package.json') != ''
         run: |
           mkdir -p backend/neon-function/dist
           npx --prefix backend/neon-function esbuild backend/neon-function/index.mjs --bundle --platform=node --target=node24 --format=esm --banner:js="import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);" --outfile=backend/neon-function/dist/index.mjs
           cd backend/neon-function/dist
           zip -j ../function.zip index.mjs
       - name: Upload Neon Function deployment bundle
+        if: hashFiles('backend/neon-function/package.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: neon-function-smhapi
