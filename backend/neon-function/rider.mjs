@@ -60,7 +60,7 @@ async function requireRole(client, userId, role) {
 async function ownRider(client, userId) {
   const r = await client.query(
     `SELECT id, name, phone, vehicle_note, is_active, is_online
-     FROM public.riders WHERE user_id = $1::uuid`,
+     FROM public.riders WHERE user_id = $1::uuid FOR SHARE`,
     [userId],
   );
   return r.rows[0] || null;
@@ -161,6 +161,11 @@ export async function handleRider({ pool, user, method, url, body }) {
       if (!(await requireRole(client, user.id, "rider"))) return err(403, "Rider account required");
       const rider = await ownRider(client, user.id);
       if (!rider) return err(403, "Rider account required");
+      // Inactive riders retain read-only history access but cannot change delivery state.
+      // FOR SHARE above serializes this check against concurrent Admin deactivation.
+      if (method === "POST" && riderMatch?.[2] && !rider.is_active) {
+        return err(403, "Inactive rider cannot change order status");
+      }
       if (onlineMatch) {
         if (method !== "PATCH") return err(405, "Method not allowed");
         if (typeof body?.isOnline !== "boolean") return err(400, "Invalid online state");
@@ -202,6 +207,7 @@ export async function handleRider({ pool, user, method, url, body }) {
           sql = `UPDATE public.orders o SET status = 'picked_up', picked_up_at = now(),
                    updated_at = now()
                  WHERE o.rider_id = $1::uuid AND o.id = $2::uuid AND o.status = 'assigned'
+                   AND EXISTS (SELECT 1 FROM public.riders r WHERE r.id = $1::uuid AND r.is_active = true)
                  RETURNING o.id`;
           args = [rider.id, orderId]; eventStatus = "picked_up";
         } else if (action === "failed") {
@@ -211,6 +217,7 @@ export async function handleRider({ pool, user, method, url, body }) {
                    delivery_fail_reason = $3, failed_at = now(), updated_at = now()
                  WHERE o.rider_id = $1::uuid AND o.id = $2::uuid
                    AND o.status IN ('assigned','picked_up')
+                   AND EXISTS (SELECT 1 FROM public.riders r WHERE r.id = $1::uuid AND r.is_active = true)
                  RETURNING o.id`;
           args = [rider.id, orderId, reason]; eventStatus = "delivery_failed";
         } else {
@@ -233,6 +240,7 @@ export async function handleRider({ pool, user, method, url, body }) {
           sql = `UPDATE public.orders o SET status = 'delivered', delivered_at = now(),
                    cod_collected_mmk = $3, cod_note = $4, updated_at = now()
                  WHERE o.rider_id = $1::uuid AND o.id = $2::uuid AND o.status = 'picked_up'
+                   AND EXISTS (SELECT 1 FROM public.riders r WHERE r.id = $1::uuid AND r.is_active = true)
                  RETURNING o.id`;
           args = [rider.id, orderId, collected, note || null]; eventStatus = "delivered";
         }
