@@ -11,6 +11,7 @@ import { handleCatalogue } from "./catalogue.mjs";
 import { handleCustomerAccount } from "./customer-account.mjs";
 import { handleOrders } from "./orders.mjs";
 import { handleRider } from "./rider.mjs";
+import { handleAdmin } from "./admin.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -282,6 +283,8 @@ export default {
       }
       const rider = await handleRider({ pool, user, method: request.method, url, body });
       if (rider) return json(request, { ...rider.body, requestId: id }, rider.status, id);
+      const admin = await handleAdmin({ pool, user, method: request.method, url, body });
+      if (admin) return json(request, { ...admin.body, requestId: id }, admin.status, id);
     }
     if (request.method === "GET" && url.pathname.startsWith("/v1/catalogue/")) {
       const catalogue = await handleCatalogue({ pool, url });
