@@ -1,0 +1,13 @@
+{
+  "name": "shwe-mong-hsat-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jose": "^6.1.3",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

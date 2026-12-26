@@ -1,0 +1,489 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  role: "smh_api_runtime",
+  authUser: null,
+  rateResult: { status: "ok", allowed: true, limit: 60, remaining: 59, retryAfterSeconds: 1 },
+  query: vi.fn(),
+  clientQuery: vi.fn(),
+  release: vi.fn(),
+  failProfileUpdate: false,
+  profileExists: true,
+  activeRole: "customer",
+  bootstrapStatus: "created",
+  signedClaims: null,
+}));
+
+vi.mock("pg", () => ({
+  default: {
+    Pool: class {
+      query(...args) { return state.query(...args); }
+      async connect() {
+        return { query: (...args) => state.clientQuery(...args), release: state.release };
+      }
+    },
+  },
+}));
+vi.mock("jose", () => ({ createRemoteJWKSet: vi.fn(() => ({})) }));
+vi.mock("./auth-utils.mjs", () => ({
+  createAuthenticator: vi.fn(() => async () => state.authUser),
+}));
+vi.mock("./customer-bootstrap-signer.mjs", () => ({
+  createCustomerBootstrapSignerFromEnv: vi.fn(({ issuer, audience }) => {
+    if (!process.env.CUSTOMER_BOOTSTRAP_KEY_ID || !process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY) {
+      throw new Error("Missing bootstrap signing configuration");
+    }
+    if (issuer !== "https://auth.example.test" || audience !== issuer) {
+      throw new Error("Unexpected bootstrap issuer or audience");
+    }
+    return ({ subject, jwtExpiresAt }) => {
+      state.signedClaims = { subject, jwtExpiresAt };
+      return "signed-bootstrap-token";
+    };
+  }),
+}));
+vi.mock("./rate-limit.mjs", () => ({
+  RATE_LIMIT_POLICIES: {
+    profileRead: { scope: "profile-read", limit: 60, windowMs: 60000 },
+    profileWrite: { scope: "profile-write", limit: 10, windowMs: 60000 },
+  },
+  createRateLimiter: vi.fn(() => async () => state.rateResult),
+}));
+
+describe("Neon Function fetch integration", () => {
+  let fetchHandler;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    process.env.DATABASE_URL = "postgres://test.invalid/db";
+    process.env.NEON_AUTH_BASE_URL = "https://auth.example.test/auth";
+    process.env.NEON_AUTH_JWKS_URL = "https://auth.example.test/auth/.well-known/jwks.json";
+    process.env.CUSTOMER_BOOTSTRAP_KEY_ID = "bootstrap_test";
+    process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+    process.env.APP_ENV = "production";
+    state.role = "smh_api_runtime";
+    state.authUser = null;
+    state.rateResult = { status: "ok", allowed: true, limit: 60, remaining: 59, retryAfterSeconds: 1 };
+    state.failProfileUpdate = false;
+    state.profileExists = true;
+    state.activeRole = "customer";
+    state.bootstrapStatus = "created";
+    state.signedClaims = null;
+    state.query.mockImplementation(async (sql) => {
+      if (sql.includes("current_user")) return { rows: [{ role: state.role }] };
+      if (sql === "SELECT 1") return { rows: [{ "?column?": 1 }] };
+      throw new Error("Unexpected pool query: " + sql);
+    });
+    state.clientQuery.mockImplementation(async (sql, args) => {
+      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+      if (sql.includes("set_config('request.jwt.claims'")) return { rows: [] };
+      if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
+      if (sql.includes("INSERT INTO public.profiles")) return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Test", phone: null }], rowCount: 1 };
+      if (sql.includes("FROM public.profiles WHERE user_id")) return {
+        rows: state.profileExists ? [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Provisioned", phone: null }] : [],
+        rowCount: state.profileExists ? 1 : 0,
+      };
+      if (sql.includes("UPDATE public.profiles")) {
+        if (state.failProfileUpdate) throw new Error("simulated database failure");
+        return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Updated", phone: "09123456789" }], rowCount: 1 };
+      }
+      if (sql.includes("private.bootstrap_customer_from_signed_token")) {
+        if (args?.[0] !== "signed-bootstrap-token") throw new Error("Unsigned bootstrap call");
+        return { rows: [{ status: state.bootstrapStatus }] };
+      }
+      if (sql.includes("SELECT role FROM public.user_roles")) return { rows: state.activeRole ? [{ role: state.activeRole }] : [] };
+      throw new Error("Unexpected client query: " + sql);
+    });
+    fetchHandler = (await import("./index.mjs")).default.fetch;
+  });
+
+  afterEach(() => {
+    delete process.env.DATABASE_URL;
+    delete process.env.CUSTOMER_BOOTSTRAP_KEY_ID;
+    delete process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY;
+    delete process.env.NEON_AUTH_BASE_URL;
+    delete process.env.NEON_AUTH_JWKS_URL;
+    delete process.env.APP_ENV;
+  });
+
+  it("answers allowed CORS preflight without opening a database session", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "OPTIONS", headers: { Origin: "https://sangfa727-sketch.github.io" },
+    }));
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://sangfa727-sketch.github.io");
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
+  it("rejects disallowed preflight origins", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "OPTIONS", headers: { Origin: "https://attacker.example" },
+    }));
+    expect(response.status).toBe(403);
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
+  it("blocks localhost origins when APP_ENV is production or unset", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "OPTIONS", headers: { Origin: "http://localhost:3000" },
+    }));
+    expect(response.status).toBe(403);
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
+  it("allows localhost origins only when APP_ENV explicitly enables Development", async () => {
+    process.env.APP_ENV = "development";
+    vi.resetModules();
+    fetchHandler = (await import("./index.mjs")).default.fetch;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "OPTIONS", headers: { Origin: "http://localhost:5173" },
+    }));
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
+  it("rejects a disallowed request origin before runtime identity lookup", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/health", {
+      headers: { Origin: "https://attacker.example" },
+    }));
+    expect(response.status).toBe(403);
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
+  it("requires the restricted runtime database identity", async () => {
+    state.role = "shwe_mong_hsat_app";
+    const response = await fetchHandler(new Request("https://api.example.test/health"));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "Service unavailable" });
+  });
+
+  it("serves health only after runtime identity verification", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/health"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, database: "connected" });
+    expect(state.query).toHaveBeenCalledWith("SELECT current_user AS role");
+    expect(state.query).toHaveBeenCalledWith("SELECT 1");
+  });
+
+  it("returns 401 for protected routes without an authenticated user", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(401);
+    expect((await response.json()).error).toBe("Unauthorized");
+  });
+
+  it("returns 404 for unknown route/method combinations", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", { method: "DELETE" }));
+    expect(response.status).toBe(404);
+  });
+
+  it("returns no-store and request correlation headers on JSON responses", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/missing"));
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("fails closed when the shared rate limiter is unavailable", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    state.rateResult = { status: "unavailable" };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(503);
+  });
+
+  it("fails closed when bootstrap signing configuration is missing", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    delete process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(503);
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("returns profile data through a committed transaction for an authenticated user", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ roles: ["customer"], user: { display_name: "Test" } });
+    expect(body).not.toHaveProperty("roleRequest");
+    expect(state.clientQuery).toHaveBeenCalledWith("BEGIN");
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("ensure_customer_role"))).toBe(false);
+    const signedCall = state.clientQuery.mock.calls.find(([sql]) => sql.includes("private.bootstrap_customer_from_signed_token"));
+    expect(signedCall[1]).toEqual(["signed-bootstrap-token"]);
+    expect(state.signedClaims).toEqual({ subject: "11111111-1111-4111-8111-111111111111", jwtExpiresAt: 4102444800 });
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed for invalid or replayed signed bootstrap tokens", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    state.bootstrapStatus = "invalid_or_replayed";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "Account is not provisioned for this app" });
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("SELECT role FROM public.user_roles"))).toBe(false);
+    expect(state.clientQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("does not disclose a privileged role on a bootstrap role conflict", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    state.bootstrapStatus = "role_conflict";
+    state.activeRole = "shop_owner";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    const body = await response.text();
+    expect(response.status).toBe(403);
+    expect(body).not.toContain("shop_owner");
+    expect(body).not.toContain("rider");
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("ROLLBACK");
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("SELECT role FROM public.user_roles"))).toBe(false);
+  });
+
+  it("does not create a Customer role or profile from the Shop Owner app context", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "New OAuth identity",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    state.profileExists = false;
+    state.activeRole = null;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=shop_owner"));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "Account is not provisioned for this app" });
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("INSERT INTO public.profiles"))).toBe(false);
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("ensure_customer_role"))).toBe(false);
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("allows only an existing exact Rider role in the Rider app context", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Provisioned Rider",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    state.activeRole = "rider";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=rider"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ roles: ["rider"], user: { display_name: "Provisioned" } });
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("ensure_customer_role"))).toBe(false);
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("rejects unknown profile app contexts", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=super_admin"));
+    expect(response.status).toBe(400);
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("returns 429 with Retry-After when the authenticated user exceeds the limit", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    state.rateResult = { status: "ok", allowed: false, limit: 60, remaining: 0, retryAfterSeconds: 17 };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("17");
+    expect(response.headers.get("x-ratelimit-limit")).toBe("60");
+    expect(await response.json()).toMatchObject({ error: "Too many requests", retryAfterSeconds: 17 });
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("validates and persists profile PATCH within a committed transaction", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Updated", phone: "09123456789" }),
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ user: { display_name: "Updated" } });
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("ignores caller-supplied user IDs and scopes profile reads to the verified JWT subject", async () => {
+    const verifiedUserId = "11111111-1111-4111-8111-111111111111";
+    const attackerUserId = "22222222-2222-4222-8222-222222222222";
+    state.authUser = {
+      id: verifiedUserId,
+      name: "Verified User",
+      jwtClaims: {
+        sub: verifiedUserId,
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request(
+      `https://api.example.test/v1/me?user_id=${attackerUserId}&context=customer`,
+    ));
+    expect(response.status).toBe(200);
+    const profileBootstrap = state.clientQuery.mock.calls.find(([sql]) =>
+      sql.includes("INSERT INTO public.profiles"));
+    expect(profileBootstrap[1][0]).toBe(verifiedUserId);
+    expect(profileBootstrap[1]).not.toContain(attackerUserId);
+  });
+
+  it("ignores caller-supplied owner IDs in profile PATCH and writes only the verified JWT subject", async () => {
+    const verifiedUserId = "11111111-1111-4111-8111-111111111111";
+    const attackerUserId = "22222222-2222-4222-8222-222222222222";
+    state.authUser = {
+      id: verifiedUserId,
+      name: "Verified User",
+      jwtClaims: {
+        sub: verifiedUserId,
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Updated",
+        phone: "09123456789",
+        user_id: attackerUserId,
+        owner_user_id: attackerUserId,
+      }),
+    }));
+    expect(response.status).toBe(200);
+    const profileUpdate = state.clientQuery.mock.calls.find(([sql]) =>
+      sql.includes("UPDATE public.profiles"));
+    expect(profileUpdate[1][0]).toBe(verifiedUserId);
+    expect(profileUpdate[1]).not.toContain(attackerUserId);
+  });
+
+  it("rejects invalid profile PATCH payloads without opening a transaction", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "", phone: "123" }),
+    }));
+    expect(response.status).toBe(400);
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("rolls back and releases the client when a profile update fails", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    state.failProfileUpdate = true;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Updated", phone: "09123456789" }),
+    }));
+    expect(response.status).toBe(500);
+    expect(state.clientQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(state.clientQuery).not.toHaveBeenCalledWith("COMMIT");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("does not expose the retired public role-request endpoint", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Test",
+      jwtClaims: {
+        sub: "11111111-1111-4111-8111-111111111111",
+        iss: "https://auth.example.test",
+        aud: "https://auth.example.test",
+        exp: 4102444800,
+      },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/role-requests", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role: "shop_owner" }),
+    }));
+    expect(response.status).toBe(404);
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+});
