@@ -136,3 +136,14 @@ test("runtime provisioning retains the pre-v6 helper grant only behind the migra
   assert.ok(guardEnd >= 0 && legacyGrant > guardEnd);
   assert.ok(sql.includes("BEGIN;") && sql.trimEnd().endsWith("COMMIT;"));
 });
+
+
+test("runtime provisioning fails closed when migration history cannot be read", async () => {
+  const sql = await readFile(new URL("../db/provisioning/0001_profile_runtime_grants.sql", import.meta.url), "utf8");
+  const guard = sql.match(/DO \\$migration_history_guard\\$[\\s\\S]*?\\$migration_history_guard\\$;/)?.[0];
+  assert.ok(guard);
+  assert.ok(guard.includes("SELECT count(*), min(name)"));
+  assert.ok(guard.includes("FROM public.schema_migrations"));
+  assert.ok(!guard.includes("EXCEPTION WHEN"));
+  assert.ok(guard.includes("to_regclass('public.schema_migrations') IS NULL"));
+});
