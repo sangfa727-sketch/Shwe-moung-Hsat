@@ -69,6 +69,8 @@ describe("admin assign/unassign", () => {
     const { pool, seen } = makePool();
     const res = await call(pool, "POST", `/v1/admin/orders/${ORDER}/assign`, { riderId: RIDER });
     expect(res.status).toBe(200);
+    const riderLock = seen.find(([s]) => s.includes("FROM public.riders WHERE id"));
+    expect(riderLock[0]).toContain("FOR SHARE");
     const upd = seen.find(([s]) => s.startsWith("UPDATE public.orders"));
     expect(upd[0]).toContain("status IN ('ready','assigned','delivery_failed')");
     expect(seen.some(([s, a]) => s.includes("order_status_events") && a[1] === "assigned")).toBe(true);
@@ -102,8 +104,20 @@ describe("rider self-service", () => {
     expect(list[1][0]).toBe(RIDER);
     const tog = await call(pool, "PATCH", "/v1/rider/online", { isOnline: false }, RIDER_USER);
     expect(tog).toMatchObject({ status: 200, body: { rider: { isOnline: false } } });
+    const onlineUpdate = seen.find(([sql]) => sql.startsWith("UPDATE public.riders"));
+    expect(onlineUpdate[0]).toContain("(is_active = true OR $2 = false)");
     expect((await call(pool, "PATCH", "/v1/rider/online", { isOnline: "yes" }, RIDER_USER)).status).toBe(400);
   });
+  it("prevents inactive riders from going online but lets them force offline", async () => {
+    const { pool, seen } = riderPool({ rider: riderRow({ is_active: false, is_online: false }) });
+    const denied = await call(pool, "PATCH", "/v1/rider/online", { isOnline: true }, RIDER_USER);
+    expect(denied).toMatchObject({ status: 403, body: { error: "Inactive rider cannot go online" } });
+    expect(seen.some(([sql]) => sql.startsWith("UPDATE public.riders"))).toBe(false);
+    const offline = await call(pool, "PATCH", "/v1/rider/online", { isOnline: false }, RIDER_USER);
+    expect(offline.status).toBe(200);
+    expect(seen.some(([sql]) => sql.startsWith("UPDATE public.riders") && sql.includes("(is_active = true OR $2 = false)"))).toBe(true);
+  });
+
   it("pickup/delivered/failed transitions with events", async () => {
     const { pool, seen } = riderPool();
     expect((await call(pool, "POST", `/v1/rider/orders/${ORDER}/pickup`, {}, RIDER_USER)).status).toBe(200);
