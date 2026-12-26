@@ -24,6 +24,7 @@ import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen } from "./Auth";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
+import { NEON_API_URL, chooseCatalogue, fetchApiCatalogue } from "@/lib/catalogue-api";
 import {
   fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
@@ -45,6 +46,8 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(!connected);
   const [guest, setGuest] = useState(false);
   const [remoteError, setRemoteError] = useState("");
+  const [catalogueSource, setCatalogueSource] = useState<"api" | "demo">("demo");
+  const demoCatalogueRef = useRef<{ wards: Ward[]; shops: Shop[]; items: MenuItem[] } | null>(null);
   const profileRef = useRef<Profile | null>(null);
   profileRef.current = profile;
   const syncChain = useRef<Promise<void>>(Promise.resolve());
@@ -79,13 +82,39 @@ export default function App() {
 
   useEffect(() => {
     const initial = loadState();
+    demoCatalogueRef.current = { wards: initial.wards, shops: initial.shops, items: initial.items };
     // Connected mode: remote data မရောက်ခင် demo data ကို အစစ်လို မပြပါ။
     setRawState(connected
       ? { ...initial, shops: [], items: [], orders: [], riders: [], cart: clearCart() }
       : initial);
+    // Slice 2: catalogue API ရှိရင် အစစ်ဖတ်တယ်၊ မရရင် နမူနာ demo အတိုင်းပဲ။
+    if (!connected) {
+      let alive = true;
+      void fetchApiCatalogue(NEON_API_URL).then((api) => {
+        if (!alive || !api) return;
+        const chosen = chooseCatalogue(api, demoCatalogueRef.current!);
+        if (chosen.source !== "api") return;
+        setCatalogueSource("api");
+        setRawState((cur) => (cur ? {
+          ...cur, wards: chosen.wards, shops: chosen.shops, items: chosen.items,
+          selectedWardId: chosen.wards.some((w) => w.id === cur.selectedWardId)
+            ? cur.selectedWardId : chosen.wards[0].id,
+          cart: chosen.shops.some((s) => s.id === cur.cart.shopId) ? cur.cart : clearCart(),
+        } : cur));
+      });
+      return () => { alive = false; };
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { if (state && !connected) saveState(state); }, [state, connected]);
+  useEffect(() => {
+    if (!state || connected) return;
+    // API catalogue ကို on-device demo data အဖြစ် မသိမ်းပါ။
+    if (catalogueSource === "api" && demoCatalogueRef.current) {
+      saveState({ ...state, ...demoCatalogueRef.current, cart: clearCart() });
+    } else {
+      saveState(state);
+    }
+  }, [state, connected, catalogueSource]);
 
   // Connected mode: session/profile ဖတ်၊ remote data ဖတ်၊ realtime နားထောင်။
   useEffect(() => {
@@ -238,7 +267,7 @@ export default function App() {
                   <span className="whitespace-nowrap text-[17px] font-black tracking-[0.1em]"><span className="text-ink">BIG</span> <span className="text-primary">BIG</span></span>
                   {!connected && (
                     <span data-testid="demo-badge" className="rounded-full bg-white/70 px-1.5 py-px text-[9px] font-extrabold text-primary ring-1 ring-primary/40">
-                      နမူနာ demo
+                      {catalogueSource === "api" ? "ဆိုင် အစစ် · order နမူနာ" : "နမူနာ demo"}
                     </span>
                   )}
                 </h1>
