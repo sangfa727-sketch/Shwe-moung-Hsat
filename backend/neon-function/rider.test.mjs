@@ -114,6 +114,19 @@ describe("rider self-service", () => {
     expect((await call(pool, "POST", `/v1/rider/orders/${ORDER}/failed`, { reason: "ဖုန်းမကိုင်" }, RIDER_USER)).status).toBe(200);
     expect((await call(pool, "POST", `/v1/rider/orders/${ORDER}/failed`, {}, RIDER_USER)).status).toBe(400);
   });
+
+  it("blocks inactive riders from delivery state changes but preserves read-only order access", async () => {
+    const { pool, seen } = riderPool({ rider: riderRow({ is_active: false }) });
+    const read = await call(pool, "GET", "/v1/rider/orders", undefined, RIDER_USER);
+    expect(read.status).toBe(200);
+    for (const action of ["pickup", "delivered", "failed"]) {
+      const res = await call(pool, "POST", `/v1/rider/orders/${ORDER}/${action}`, { reason: "မပို့နိုင်" }, RIDER_USER);
+      expect(res.status).toBe(403);
+    }
+    expect(seen.some(([sql]) => sql.startsWith("UPDATE public.orders"))).toBe(false);
+    const own = seen.find(([sql]) => sql.includes("FROM public.riders WHERE user_id"));
+    expect(own[0]).toContain("FOR SHARE");
+  });
   it("COD differing amount requires note", async () => {
     const { pool } = riderPool();
     expect((await call(pool, "POST", `/v1/rider/orders/${ORDER}/delivered`, { codCollectedMmk: 10000 }, RIDER_USER)).status).toBe(400);
