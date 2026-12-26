@@ -7,6 +7,7 @@ import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
 import { createRateLimiter, RATE_LIMIT_POLICIES } from "./rate-limit.mjs";
+import { handleCatalogue } from "./catalogue.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -233,6 +234,10 @@ export default {
         }
         return json(request, { error: "Internal server error", requestId: id }, 500, id);
       }
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/v1/catalogue/")) {
+      const catalogue = await handleCatalogue({ pool, url });
+      if (catalogue) return json(request, { ...catalogue.body, requestId: id }, catalogue.status, id);
     }
     return json(request, { error: "Not found", requestId: id }, 404, id);
   },
