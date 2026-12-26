@@ -22,8 +22,9 @@
     "build:pages": "GITHUB_PAGES=true next build",
     "dev": "next dev",
     "start": "next start",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run && node --test tests/migration-validator.node.mjs",
+    "typecheck": "tsc --noEmit",
+    "migrations:check": "node scripts/validate-migrations.mjs"
   },
   "version": "0.1.0",
   "overrides": {
