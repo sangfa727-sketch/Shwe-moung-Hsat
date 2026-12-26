@@ -79,8 +79,8 @@ const SHOP_COLUMNS = `s.id, s.name, s.description, s.phone, s.address, s.landmar
   s.open_time, s.close_time, s.closed_days`;
 const SHOP_JOINS = `FROM public.shops s
   JOIN public.wards w ON w.id = s.ward_id AND w.is_active = true
-  LEFT JOIN public.shop_categories c ON c.id = s.category_id`;
-const SHOP_VISIBLE = `s.approval_status = 'approved' AND s.is_suspended = false`;
+  LEFT JOIN public.shop_categories c ON c.id = s.category_id AND c.is_visible = true`;
+const SHOP_VISIBLE = `s.approval_status = 'approved' AND s.is_suspended = false AND (s.category_id IS NULL OR c.id IS NOT NULL)`;
 
 const badRequest = (error) => ({ status: 400, body: { error } });
 const notFound = () => ({ status: 404, body: { error: "Not found" } });
@@ -166,6 +166,7 @@ export async function handleCatalogue({ pool, url }) {
        FROM public.menu_items m
        JOIN public.shops s ON s.id = m.shop_id
        JOIN public.wards w ON w.id = s.ward_id AND w.is_active = true
+       LEFT JOIN public.shop_categories c ON c.id = s.category_id AND c.is_visible = true
        WHERE ${SHOP_VISIBLE} AND m.shop_id = $1::uuid AND m.is_archived = false
        ORDER BY m.is_popular DESC, m.category_name, m.name
        LIMIT $2 OFFSET $3`,
@@ -176,6 +177,7 @@ export async function handleCatalogue({ pool, url }) {
       const visible = await pool.query(
         `SELECT 1 FROM public.shops s
          JOIN public.wards w ON w.id = s.ward_id AND w.is_active = true
+         LEFT JOIN public.shop_categories c ON c.id = s.category_id AND c.is_visible = true
          WHERE ${SHOP_VISIBLE} AND s.id = $1::uuid`,
         [shopId],
       );
