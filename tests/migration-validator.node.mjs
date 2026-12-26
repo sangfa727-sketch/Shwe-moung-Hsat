@@ -101,3 +101,36 @@ test("runtime provisioning has a transaction-scoped fail-closed postcondition bl
   assert.match(sql, /Runtime role has unexpected table-level privileges/);
   assert.match(sql, /Runtime role has unexpected sequence privileges/);
 });
+
+
+test("migration 0006 revokes every role_requests column privilege and verifies effective denial", async () => {
+  const sql = await readFile(new URL("../db/migrations/0006_signed_customer_bootstrap.sql", import.meta.url), "utf8");
+  assert.match(sql, /REVOKE ALL \\(%s\\) ON TABLE public\\.role_requests FROM smh_api_runtime/);
+  assert.doesNotMatch(sql, /REVOKE SELECT \\(%s\\) ON TABLE public\\.role_requests FROM smh_api_runtime/);
+  assert.match(sql, /DO \\$role_request_acl_postcondition\\$/);
+  assert.match(sql, /has_table_privilege\\('smh_api_runtime', 'public\\.role_requests', 'INSERT'\\)/);
+  assert.match(sql, /has_column_privilege\\('smh_api_runtime', 'public\\.role_requests', target_column\\.column_name, 'INSERT'\\)/);
+  assert.match(sql, /has_column_privilege\\('smh_api_runtime', 'public\\.role_requests', target_column\\.column_name, 'UPDATE'\\)/);
+  assert.match(sql, /has_column_privilege\\('smh_api_runtime', 'public\\.role_requests', target_column\\.column_name, 'REFERENCES'\\)/);
+});
+
+test("runtime provisioning checks migration history before its first privilege mutation", async () => {
+  const sql = await readFile(new URL("../db/provisioning/0001_profile_runtime_grants.sql", import.meta.url), "utf8");
+  const begin = sql.indexOf("BEGIN;");
+  const guard = sql.indexOf("DO $migration_history_guard$");
+  const firstMutation = sql.search(/\\b(GRANT|REVOKE)\\b/);
+  assert.ok(begin >= 0 && guard > begin && firstMutation > guard);
+  assert.match(sql, /to_regclass\\('public\\.schema_migrations'\\) IS NULL/);
+  assert.match(sql, /FROM public\\.schema_migrations\\s+WHERE version = 6/);
+  assert.match(sql, /version_six_name IS DISTINCT FROM 'signed_customer_bootstrap'/);
+  assert.match(sql, /Migration 0006 signed_customer_bootstrap is applied; legacy provisioning is permanently disabled/);
+  assert.match(sql, /WHERE version > 6/);
+});
+
+test("runtime provisioning retains the pre-v6 helper grant only behind the migration-history guard", async () => {
+  const sql = await readFile(new URL("../db/provisioning/0001_profile_runtime_grants.sql", import.meta.url), "utf8");
+  const guardEnd = sql.indexOf("$migration_history_guard$;");
+  const legacyGrant = sql.indexOf("GRANT EXECUTE ON FUNCTION public.ensure_customer_role(uuid) TO smh_api_runtime");
+  assert.ok(guardEnd >= 0 && legacyGrant > guardEnd);
+  assert.ok(sql.includes("BEGIN;") && sql.trimEnd().endsWith("COMMIT;"));
+});
