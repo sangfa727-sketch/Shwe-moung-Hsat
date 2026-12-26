@@ -115,7 +115,7 @@ export async function handleRider({ pool, user, method, url, body }) {
           const riderId = body?.riderId;
           if (!UUID_RE.test(riderId || "")) return err(400, "Invalid rider id");
           const riderRes = await client.query(
-            `SELECT id, name, phone, is_active, is_online FROM public.riders WHERE id = $1::uuid`,
+            `SELECT id, name, phone, is_active, is_online FROM public.riders WHERE id = $1::uuid FOR SHARE`,
             [riderId],
           );
           const rider = riderRes.rows[0];
@@ -169,12 +169,17 @@ export async function handleRider({ pool, user, method, url, body }) {
       if (onlineMatch) {
         if (method !== "PATCH") return err(405, "Method not allowed");
         if (typeof body?.isOnline !== "boolean") return err(400, "Invalid online state");
+        // Inactive riders may go offline, but must never become online.
+        if (body.isOnline && !rider.is_active) {
+          return err(403, "Inactive rider cannot go online");
+        }
         const r = await client.query(
           `UPDATE public.riders SET is_online = $2, updated_at = now()
-           WHERE id = $1::uuid
+           WHERE id = $1::uuid AND (is_active = true OR $2 = false)
            RETURNING id, name, phone, vehicle_note, is_active, is_online`,
           [rider.id, body.isOnline],
         );
+        if (!r.rowCount) return err(409, "Rider is not available");
         return { status: 200, body: { rider: mapRider(r.rows[0]) } };
       }
       const [, orderId, action] = riderMatch;
