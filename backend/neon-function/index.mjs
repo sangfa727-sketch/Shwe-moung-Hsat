@@ -8,6 +8,7 @@ import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
 import { createRateLimiter, RATE_LIMIT_POLICIES } from "./rate-limit.mjs";
 import { handleCatalogue } from "./catalogue.mjs";
+import { handleCustomerAccount } from "./customer-account.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -234,6 +235,21 @@ export default {
         }
         return json(request, { error: "Internal server error", requestId: id }, 500, id);
       }
+    }
+    if (url.pathname.startsWith("/v1/me/addresses") || url.pathname.startsWith("/v1/me/favourites")) {
+      const user = await authenticate(request);
+      if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      const policy = request.method === "GET" ? RATE_LIMIT_POLICIES.profileRead : RATE_LIMIT_POLICIES.profileWrite;
+      const limited = await rateLimitResponse(request, user, policy, id);
+      if (limited) return limited;
+      let body;
+      if (request.method === "POST" || request.method === "PATCH") {
+        const parsed = await readJsonLimited(request, 4000);
+        if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
+        body = parsed.value;
+      }
+      const account = await handleCustomerAccount({ pool, user, method: request.method, url, body });
+      if (account) return json(request, { ...account.body, requestId: id }, account.status, id);
     }
     if (request.method === "GET" && url.pathname.startsWith("/v1/catalogue/")) {
       const catalogue = await handleCatalogue({ pool, url });
