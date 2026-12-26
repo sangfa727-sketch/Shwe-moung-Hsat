@@ -119,12 +119,45 @@ BEGIN
       AND NOT a.attisdropped;
   IF v_columns IS NOT NULL THEN
     EXECUTE format(
-      'REVOKE SELECT (%s) ON TABLE public.role_requests FROM smh_api_runtime',
+      'REVOKE ALL (%s) ON TABLE public.role_requests FROM smh_api_runtime',
       v_columns
     );
   END IF;
 END;
 $role_request_acl$;
+
+-- Verify effective privileges, including grants inherited through PUBLIC or
+-- memberships. Any residual access aborts this migration transaction.
+DO $role_request_acl_postcondition$
+DECLARE
+  target_column record;
+BEGIN
+  IF has_table_privilege('smh_api_runtime', 'public.role_requests', 'SELECT')
+     OR has_table_privilege('smh_api_runtime', 'public.role_requests', 'INSERT')
+     OR has_table_privilege('smh_api_runtime', 'public.role_requests', 'UPDATE')
+     OR has_table_privilege('smh_api_runtime', 'public.role_requests', 'DELETE')
+     OR has_table_privilege('smh_api_runtime', 'public.role_requests', 'TRUNCATE')
+     OR has_table_privilege('smh_api_runtime', 'public.role_requests', 'REFERENCES')
+     OR has_table_privilege('smh_api_runtime', 'public.role_requests', 'TRIGGER') THEN
+    RAISE EXCEPTION 'Runtime role retains table-level privileges on public.role_requests';
+  END IF;
+
+  FOR target_column IN
+    SELECT a.attname AS column_name
+    FROM pg_catalog.pg_attribute a
+    WHERE a.attrelid = 'public.role_requests'::regclass
+      AND a.attnum > 0
+      AND NOT a.attisdropped
+  LOOP
+    IF has_column_privilege('smh_api_runtime', 'public.role_requests', target_column.column_name, 'SELECT')
+       OR has_column_privilege('smh_api_runtime', 'public.role_requests', target_column.column_name, 'INSERT')
+       OR has_column_privilege('smh_api_runtime', 'public.role_requests', target_column.column_name, 'UPDATE')
+       OR has_column_privilege('smh_api_runtime', 'public.role_requests', target_column.column_name, 'REFERENCES') THEN
+      RAISE EXCEPTION 'Runtime role retains column privileges on public.role_requests.%', target_column.column_name;
+    END IF;
+  END LOOP;
+END;
+$role_request_acl_postcondition$;
 
 REVOKE EXECUTE ON FUNCTION public.ensure_customer_role(uuid) FROM PUBLIC, smh_api_runtime;
 
