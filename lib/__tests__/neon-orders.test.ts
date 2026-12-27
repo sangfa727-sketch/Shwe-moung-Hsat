@@ -56,6 +56,7 @@ describe("Neon customer orders", () => {
   it("hydrates list results and returns server-confirmed cancellations", async () => {
     request.mockResolvedValueOnce({ orders: [base], limit: 50, offset: 0 })
       .mockResolvedValueOnce({ order: base })
+      .mockResolvedValueOnce({ order: { ...base, status: "cancelled" } })
       .mockResolvedValueOnce({ order: { ...base, status: "cancelled" } });
     const { listNeonOrders, cancelNeonOrder } = await import("../neon-orders");
     await expect(listNeonOrders()).resolves.toMatchObject([{ id: "order-1", items: [{ itemId: "item-1" }] }]);
