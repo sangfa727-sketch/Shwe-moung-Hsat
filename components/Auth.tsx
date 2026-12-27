@@ -444,7 +444,7 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
               className="min-h-[44px] w-full text-sm font-bold text-teal">Email အတည်ပြုကုဒ် ပြန်ပို့ရန်</button>}
             <p className="text-center text-[13px] leading-relaxed text-ink/55">အကောင့်အသစ်တိုင်း Customer အဖြစ် စတင်ပါမယ်။ ဆိုင်ရှင် / Rider အကောင့်များကို Admin ကသာ provision လုပ်ပေးရပါမယ်။</p>
             <button type="button" data-testid="neon-owner-register"
-              onClick={() => { setOwnerRegistration(true); setVerificationPending(false); setPendingOwner(false); setMode("signup"); setError(""); }}
+              onClick={() => { setOwnerRegistration(true); setVerificationPending(false); setPendingOwner(false); setEmail("sangfa727@gmail.com"); setMode("signup"); setError(""); }}
               className="min-h-[44px] w-full rounded-full text-sm font-extrabold text-teal ring-1 ring-primary/30">
               App Owner အကောင့်ဖွင့်ရန်
             </button>
