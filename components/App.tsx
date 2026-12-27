@@ -41,8 +41,8 @@ import {
 type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider" | "profile";
 
 export default function App() {
-  const sb = getSupabase();
   const neonMode = isNeonAuthConfigured;
+  const sb = neonMode ? null : getSupabase();
   // Neon Auth is deliberately isolated from the legacy Supabase data client.
   const connected = !neonMode && isSupabaseConfigured() && sb !== null;
   const authRequired = neonMode || connected;
