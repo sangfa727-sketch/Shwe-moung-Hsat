@@ -218,10 +218,10 @@ $function$;
 
 REVOKE ALL ON FUNCTION private.appoint_admin(uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION private.revoke_admin(uuid, uuid) FROM PUBLIC;
-RESET ROLE;
-REVOKE CREATE ON SCHEMA private FROM smh_admin_authority_owner;
 GRANT EXECUTE ON FUNCTION private.appoint_admin(uuid, text) TO smh_api_runtime;
 GRANT EXECUTE ON FUNCTION private.revoke_admin(uuid, uuid) TO smh_api_runtime;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA private FROM smh_admin_authority_owner;
 
 -- Explicitly deny direct owner/audit mutation to the runtime role.
 REVOKE ALL PRIVILEGES ON TABLE public.app_owner_authorities FROM PUBLIC, smh_api_runtime;
