@@ -179,6 +179,7 @@ export default function App() {
           // Clear any prior account's local order snapshot before exposing the new role.
           setRawState((cur) => cur ? { ...cur, orders: [] } : cur);
           setProfile(verifiedProfile);
+          setView(verifiedProfile.role === "rider" ? "rider" : "home");
           setRawState((cur) => cur ? {
             ...cur,
             riders: verifiedProfile.rider ? [verifiedProfile.rider] : [],
