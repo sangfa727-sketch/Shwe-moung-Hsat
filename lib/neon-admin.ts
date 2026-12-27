@@ -191,7 +191,7 @@ export async function revokeNeonAdmin(adminId: string): Promise<void> {
 }
 
 export interface NeonOwnerAuditEvent {
-  id: number;
+  id: string;
   action: "admin_appointed" | "admin_revoked";
   occurredAt: string;
   details: Record<string, unknown>;
