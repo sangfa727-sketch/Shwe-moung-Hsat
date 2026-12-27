@@ -245,7 +245,7 @@ export function NeonAdmin({ state, setState, showToast }: {
               </Card>
             );
           })}
-          {ordersStatus === "all" && hasMoreOrders && <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("orders-more", loadMoreOrders, "Order နောက်ထပ် 100 ခု ဖတ်ပြီးပါပြီ")}>နောက်ထပ် Order 100 ခု ဖတ်ရန်</ActionButton>}
+          {hasMoreOrders && <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("orders-more", loadMoreOrders, "Order နောက်ထပ် 100 ခု ဖတ်ပြီးပါပြီ")}>နောက်ထပ် Order 100 ခု ဖတ်ရန်</ActionButton>}
         </div>
       )}
 
