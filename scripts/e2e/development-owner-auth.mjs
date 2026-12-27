@@ -15,8 +15,32 @@ if (email !== "sangfa727@gmail.com") throw new Error("This read-only Owner E2E r
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext();
 const page = await context.newPage();
-const failures = [];
-page.on("pageerror", (error) => failures.push(error.message));
+const diagnostics = { consoleErrors: [], pageErrors: [], requests: [], responses: [] };
+const safeUrl = (raw) => {
+  try {
+    const url = new URL(raw);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return "[unparseable URL]";
+  }
+};
+
+page.on("console", (message) => {
+  if (message.type() === "error") diagnostics.consoleErrors.push(message.text().slice(0, 500));
+});
+page.on("pageerror", (error) => diagnostics.pageErrors.push(error.message.slice(0, 500)));
+page.on("request", (request) => {
+  const url = safeUrl(request.url());
+  if (/auth|sign-in|session|token|jwt|\\/v1\\/me/i.test(url)) {
+    diagnostics.requests.push({ method: request.method(), url });
+  }
+});
+page.on("response", (response) => {
+  const url = safeUrl(response.url());
+  if (/auth|sign-in|session|token|jwt|\\/v1\\/me/i.test(url)) {
+    diagnostics.responses.push({ status: response.status(), url });
+  }
+});
 
 try {
   await page.goto(baseURL, { waitUntil: "domcontentloaded" });
@@ -24,14 +48,30 @@ try {
   await page.locator('input[type="email"]').fill(email);
   await page.locator('input[type="password"]').fill(password);
 
-  const adminMe = page.waitForResponse((response) =>
-    response.url().includes("/v1/me?context=admin") && response.status() === 200,
-  { timeout: 45000 });
+  await page.getByTestId("neon-auth-submit").click();
 
-  await page.getByRole("button", { name: "ဝင်ရန်" }).click();
-  const response = await adminMe;
-  const payload = await response.json();
+  const outcome = await Promise.race([
+    page.waitForResponse((response) => /\\/v1\\/me(?:\\?|$)/.test(response.url()), { timeout: 45000 })
+      .then(async (response) => ({ type: "api", status: response.status(), response })),
+    page.locator('[role="alert"]').waitFor({ state: "visible", timeout: 45000 })
+      .then(async () => ({ type: "alert", message: (await page.locator('[role="alert"]').first().innerText()).slice(0, 500) })),
+  ]).catch(() => ({ type: "timeout" }));
 
+  if (outcome.type !== "api" || outcome.status !== 200) {
+    const alertText = await page.locator('[role="alert"]').first().isVisible().catch(() => false)
+      ? await page.locator('[role="alert"]').first().innerText().catch(() => "")
+      : "";
+    console.error(JSON.stringify({
+      result: "failed",
+      stage: outcome.type === "alert" ? "authentication-ui-error" : outcome.type === "api" ? "authenticated-profile-api" : "no-profile-response-or-ui-alert",
+      apiStatus: outcome.type === "api" ? outcome.status : null,
+      alert: (outcome.message || alertText).slice(0, 500),
+      diagnostics,
+    }, null, 2));
+    throw new Error("Owner E2E stopped before a successful authenticated /v1/me response");
+  }
+
+  const payload = await outcome.response.json();
   if (!Array.isArray(payload.roles) || payload.roles.length !== 1 || payload.roles[0] !== "admin") {
     throw new Error("Owner must have exactly one app role: admin");
   }
@@ -40,8 +80,8 @@ try {
   }
   if (!payload.user?.user_id) throw new Error("Authenticated /v1/me response has no user ID");
 
-  await page.getByText(/Owner \/ Admin|Owner/).first().waitFor({ state: "visible", timeout: 30000 });
-  if (failures.length) throw new Error("Browser runtime errors: " + failures.join("; "));
+  await page.getByText(/Owner \\/ Admin|Owner/).first().waitFor({ state: "visible", timeout: 30000 });
+  if (diagnostics.pageErrors.length) throw new Error("Browser runtime errors: " + diagnostics.pageErrors.join("; "));
 
   console.log(JSON.stringify({
     result: "passed",
@@ -54,6 +94,7 @@ try {
       "no uncaught browser page errors",
     ],
     userId: payload.user.user_id,
+    diagnostics,
   }, null, 2));
 } finally {
   await context.close();
