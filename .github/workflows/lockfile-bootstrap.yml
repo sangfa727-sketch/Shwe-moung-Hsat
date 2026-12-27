@@ -28,6 +28,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Use lockfile-compatible npm version
+        run: npm install --global npm@11.19.1
       - name: Regenerate root lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install root dependencies
