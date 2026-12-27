@@ -139,9 +139,14 @@ DECLARE
   v_target_email text;
   v_existing_role text;
   v_count integer;
+  v_claim_subject uuid;
 BEGIN
   IF session_user <> 'smh_api_runtime' THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'not authorized';
+  END IF;
+  v_claim_subject := (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid;
+  IF p_actor IS DISTINCT FROM v_claim_subject THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'actor does not match verified JWT';
   END IF;
   IF p_actor IS NULL OR p_email IS NULL
      OR length(p_email) > 254
@@ -192,9 +197,14 @@ SET search_path = pg_catalog, public, private
 AS $function$
 DECLARE
   v_removed uuid;
+  v_claim_subject uuid;
 BEGIN
   IF session_user <> 'smh_api_runtime' THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'not authorized';
+  END IF;
+  v_claim_subject := (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid;
+  IF p_actor IS DISTINCT FROM v_claim_subject THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'actor does not match verified JWT';
   END IF;
   IF p_actor IS NULL OR p_target IS NULL
      OR NOT EXISTS (SELECT 1 FROM public.app_owner_authorities WHERE user_id = p_actor) THEN
