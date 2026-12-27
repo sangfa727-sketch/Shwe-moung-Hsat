@@ -51,7 +51,7 @@ describe("App Owner authority", () => {
   });
 
   it("appoints only an existing unassigned Neon Auth identity", async () => {
-    const pool = makePool({ target: { id: ADMIN, name: "Admin", email: "admin@example.test" } });
+    const pool = makePool();
     const result = await call(pool, "POST", "/v1/owner/admins", { email: " ADMIN@example.test " });
     expect(result.status).toBe(201);
     expect(result.body.admin).toMatchObject({ id: ADMIN, email: "admin@example.test", isOwner: false });
