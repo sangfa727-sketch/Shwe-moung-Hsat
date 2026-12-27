@@ -22,11 +22,23 @@ the JWT separately. The API remains responsible for JWT verification and role
 resolution; `/v1/me` is the profile/role source of truth. Never trust a role
 stored in browser state or user metadata.
 
-This is a staged migration foundation. It does not yet switch the production
-login/session UI, migrate Supabase-backed AppState sync/realtime, alter Neon
-Auth settings, or remove the Supabase dependency. Those changes require
-separate end-to-end verification, including reload/session restoration,
-registration, login/logout, token issuer/audience/expiry, and ownership checks.
+When NEXT_PUBLIC_NEON_AUTH_URL is configured, App.tsx now uses Neon Auth for
+session restoration, auth-state changes, login/register, and sign-out. It calls
+the Neon Function API to resolve exactly one server-provisioned role. Read-only
+privileged contexts are checked before the Customer context, because Customer
+context may perform the signed Customer bootstrap. Shop Owner is currently
+enabled only when exactly one owned Shop resource is returned; Rider requires
+its provisioned Rider resource.
+
+This remains a staged auth-only cutover. In Neon mode, the legacy Supabase
+client, AppState sync, and Supabase Realtime are deliberately disabled. The
+public catalogue may still load, but checkout and privileged Owner/Admin/Rider
+screens remain unavailable until their domain APIs are connected. No Neon
+Auth settings are changed and the Supabase dependency is retained for the
+legacy data migration. Do not treat authentication migration as production
+complete until live JWT + Neon Function E2E verifies registration, login,
+logout, reload/session restoration, token issuer/audience/expiry, role
+provisioning, and ownership boundaries.
 
 ## Verified app context contract
 
