@@ -12,7 +12,7 @@ interface NeonOrderItem {
   lineTotalMmk: number;
 }
 
-interface NeonOrderRecord {
+export interface NeonOrderRecord {
   id: string;
   code: string;
   shopId: string;
@@ -172,6 +172,13 @@ export async function updateNeonShopOrder(
 
 export async function listNeonRiderOrders(): Promise<Order[]> {
   const page = await neonApiRequest<OrdersResponse>("/v1/rider/orders?limit=100&offset=0");
+  return page.orders.map(mapNeonOrder);
+}
+
+export async function listNeonAdminOrders(status = "all"): Promise<Order[]> {
+  const page = await neonApiRequest<OrdersResponse>(
+    `/v1/admin/orders?status=${encodeURIComponent(status)}&limit=100&offset=0`,
+  );
   return page.orders.map(mapNeonOrder);
 }
 
