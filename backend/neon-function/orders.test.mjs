@@ -161,6 +161,30 @@ describe("shop owner transitions", () => {
       ? { rows: [{ role: "shop_owner" }], rowCount: 1 } : { rows: [], rowCount: 0 });
     expect((await handleOrders({ pool: other, user: user(CUST_B), method: "POST", url: url(`/v1/shop/orders/${ORDER}/accept`), body: {} })).status).toBe(404);
   });
+  it("lists only the owner's shop orders with item snapshots", async () => {
+    const pool = poolWith(async (sql, args) => {
+      if (sql.includes("user_roles")) return { rows: [{ role: "shop_owner" }], rowCount: 1 };
+      if (sql.includes("FROM public.orders")) {
+        expect(sql).toContain("owner_user_id = $1::uuid");
+        expect(args[0]).toBe(OWNER);
+        return { rows: [orderRow()], rowCount: 1 };
+      }
+      if (sql.includes("FROM public.order_items WHERE order_id = ANY")) {
+        expect(args[0]).toEqual([ORDER]);
+        return { rows: [{
+          order_id: ORDER, id: ITEM, menu_item_id: ITEM, item_name_snapshot: "ခေါက်ဆွဲ",
+          option_snapshot: "အစပ်", unit_price_mmk: "5500", quantity: 2,
+          line_note: "", line_total_mmk: "11000",
+        }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const res = await handleOrders({ pool, user: user(OWNER), method: "GET", url: url("/v1/shop/orders?limit=100&offset=0") });
+    expect(res).toMatchObject({
+      status: 200,
+      body: { orders: [{ id: ORDER, items: [{ menuItemId: ITEM, quantity: 2, unitPriceMmk: 5500 }] }] },
+    });
+  });
   it("customer role cannot use shop routes", async () => {
     const pool = poolWith(async () => ({ rows: [], rowCount: 0 }));
     expect((await handleOrders({ pool, user: user(CUST), method: "GET", url: url("/v1/shop/orders") })).status).toBe(403);
