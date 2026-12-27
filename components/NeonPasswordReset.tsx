@@ -14,8 +14,14 @@ export function NeonPasswordResetScreen() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setToken(params.get("token") ?? "");
-    if (params.has("error") || !params.get("token")) {
+    const resetToken = params.get("token") ?? "";
+    setToken(resetToken);
+    // Remove the one-time credential from the address bar/history immediately.
+    // The reset token is kept only in component memory for this page session.
+    if (resetToken || params.has("error")) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    if (params.has("error") || !resetToken) {
       setError("Reset Link သက်တမ်းကုန်သွားခြင်း သို့မဟုတ် မမှန်ကန်ခြင်း ဖြစ်နိုင်ပါတယ်။ Link အသစ်တောင်းပါ။");
     }
   }, []);
