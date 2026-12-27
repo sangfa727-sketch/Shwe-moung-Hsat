@@ -436,7 +436,7 @@ export default function App() {
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
             connected={connected} profile={profile}
-            onSignOut={neonMode && neonAuthClient ? () => { void neonAuthClient.adapter.signOut().then(({ error }) => { if (error) { showToast("အကောင့်ထွက်မအောင်မြင်ပါ"); return; } setProfile(null); setGuest(false); setRawState((cur) => cur ? { ...cur, currentRiderId: null } : cur); setView("home"); }); } : connected && sb ? () => { void sb.auth.signOut(); setProfile(null); setView("home"); } : undefined} />
+            onSignOut={neonMode && neonAuthClient ? () => { void handleNeonSignOut(); } : connected && sb ? () => { void sb.auth.signOut(); setProfile(null); setView("home"); } : undefined} />
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
