@@ -42,6 +42,7 @@ type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider
 
 export default function App() {
   const neonMode = isNeonAuthConfigured;
+  const neonAuthClient = neonAuth;
   const sb = neonMode ? null : getSupabase();
   // Neon Auth is deliberately isolated from the legacy Supabase data client.
   const connected = !neonMode && isSupabaseConfigured() && sb !== null;
@@ -435,7 +436,7 @@ export default function App() {
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
             connected={connected} profile={profile}
-            onSignOut={neonMode && neonAuth ? () => { void neonAuth.adapter.signOut().then(({ error }) => { if (error) { showToast("အကောင့်ထွက်မအောင်မြင်ပါ"); return; } setProfile(null); setGuest(false); setRawState((cur) => cur ? { ...cur, currentRiderId: null } : cur); setView("home"); }); } : connected && sb ? () => { void sb.auth.signOut(); setProfile(null); setView("home"); } : undefined} />
+            onSignOut={neonMode && neonAuthClient ? () => { void neonAuthClient.adapter.signOut().then(({ error }) => { if (error) { showToast("အကောင့်ထွက်မအောင်မြင်ပါ"); return; } setProfile(null); setGuest(false); setRawState((cur) => cur ? { ...cur, currentRiderId: null } : cur); setView("home"); }); } : connected && sb ? () => { void sb.auth.signOut(); setProfile(null); setView("home"); } : undefined} />
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
