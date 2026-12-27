@@ -76,10 +76,10 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Start local Next.js application
         run: |
-          npm run dev -- --hostname 127.0.0.1 > /tmp/smh-next-dev.log 2>&1 &
+          npm run dev -- --hostname 0.0.0.0 > /tmp/smh-next-dev.log 2>&1 &
           echo $! > /tmp/smh-next-dev.pid
           for i in $(seq 1 60); do
-            if curl --silent --fail http://127.0.0.1:3000/ >/dev/null; then exit 0; fi
+            if curl --silent --fail http://localhost:3000/ >/dev/null; then exit 0; fi
             sleep 2
           done
           cat /tmp/smh-next-dev.log
