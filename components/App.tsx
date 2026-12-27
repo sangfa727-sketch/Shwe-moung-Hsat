@@ -124,8 +124,11 @@ export default function App() {
   }, [state, connected, catalogueSource]);
 
   useEffect(() => {
-    if (!neonMode || profile?.role !== "customer" || !state) return;
+    if (!neonMode || !state) return;
     let alive = true;
+    // Never retain another session's locally cached orders in Neon mode.
+    setRawState((current) => current ? { ...current, orders: [] } : current);
+    if (profile?.role !== "customer") return () => { alive = false; };
     void listNeonOrders().then((orders) => {
       if (!alive) return;
       setRawState((current) => current ? { ...current, orders } : current);
