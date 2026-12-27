@@ -80,6 +80,24 @@ describe("Neon API client", () => {
     expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/v1/me?context=shop_owner", expect.any(Object));
   });
 
+  it("maps App Owner as a separate authority on the exact Admin role", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "https://api.example.test");
+    getToken.mockResolvedValue("jwt-value");
+    const forbidden = () => new Response(JSON.stringify({ error: "Account is not provisioned for this app" }), { status: 403 });
+    const admin = new Response(JSON.stringify({
+      user: { user_id: "u-owner", display_name: "Owner", phone: null },
+      roles: ["admin"], resources: {}, authorities: { appOwner: true }, requestId: "owner-admin",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const fetchMock = vi.fn().mockResolvedValueOnce(forbidden()).mockResolvedValueOnce(forbidden()).mockResolvedValueOnce(admin);
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await import("../api-client");
+    await expect(api.fetchNeonProfile()).resolves.toMatchObject({
+      id: "u-owner", role: "admin", appOwner: true, shopId: null, riderId: null,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenLastCalledWith("https://api.example.test/v1/me?context=admin", expect.any(Object));
+  });
+
   it("fails closed for ambiguous Shop Owner resources and accounts with no matching role", async () => {
     vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "https://api.example.test");
     getToken.mockResolvedValue("jwt-value");
