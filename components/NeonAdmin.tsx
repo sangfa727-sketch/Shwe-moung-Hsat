@@ -117,7 +117,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
 
   useEffect(() => {
     let alive = true;
-    const tasks = [
+    const tasks: Promise<unknown>[] = [
       listNeonAdminRiders(), listNeonAdminShops("pending"),
       listNeonAdminWards(), listNeonAdminCategories(),
     ];
@@ -125,10 +125,10 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
     void Promise.allSettled(tasks).then((results) => {
       if (!alive) return;
       const [riderResult, shopResult, wardResult, categoryResult] = results;
-      if (riderResult.status === "fulfilled") setRiders(riderResult.value);
-      if (shopResult.status === "fulfilled") { setShops(shopResult.value); setPendingShopCount(shopResult.value.length); }
-      if (wardResult.status === "fulfilled") setWards(wardResult.value);
-      if (categoryResult.status === "fulfilled") setCategories(categoryResult.value);
+      if (riderResult.status === "fulfilled") setRiders(riderResult.value as NeonAdminRider[]);
+      if (shopResult.status === "fulfilled") { const rows = shopResult.value as NeonAdminShop[]; setShops(rows); setPendingShopCount(rows.length); }
+      if (wardResult.status === "fulfilled") setWards(wardResult.value as NeonAdminWard[]);
+      if (categoryResult.status === "fulfilled") setCategories(categoryResult.value as NeonAdminCategory[]);
       const ownerResult = results[4];
       if (isAppOwner && ownerResult?.status === "fulfilled") setOwnerAdmins(ownerResult.value as NeonOwnerAdmin[]);
       const failed = results.find((result) => result.status === "rejected");
