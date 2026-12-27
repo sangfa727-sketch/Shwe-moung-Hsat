@@ -12,6 +12,7 @@ import { handleCustomerAccount } from "./customer-account.mjs";
 import { handleOrders } from "./orders.mjs";
 import { handleRider } from "./rider.mjs";
 import { handleAdmin } from "./admin.mjs";
+import { handleOwner } from "./owner.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -290,7 +291,7 @@ export default {
       const orders = await handleOrders({ pool, user, method: request.method, url, body });
       if (orders) return json(request, { ...orders.body, requestId: id }, orders.status, id);
     }
-    if (url.pathname.startsWith("/v1/admin/") || url.pathname.startsWith("/v1/rider/")) {
+    if (url.pathname.startsWith("/v1/admin/") || url.pathname.startsWith("/v1/rider/") || url.pathname.startsWith("/v1/owner/")) {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
       const policy = request.method === "GET" ? RATE_LIMIT_POLICIES.profileRead : RATE_LIMIT_POLICIES.profileWrite;
@@ -302,6 +303,8 @@ export default {
         if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
         body = parsed.value;
       }
+      const owner = await handleOwner({ pool, user, method: request.method, url, body });
+      if (owner) return json(request, { ...owner.body, requestId: id }, owner.status, id);
       const rider = await handleRider({ pool, user, method: request.method, url, body });
       if (rider) return json(request, { ...rider.body, requestId: id }, rider.status, id);
       const admin = await handleAdmin({ pool, user, method: request.method, url, body });
