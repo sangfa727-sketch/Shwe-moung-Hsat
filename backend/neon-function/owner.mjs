@@ -35,6 +35,31 @@ export async function handleOwner({ pool, user, method, url, body }) {
         })) } };
       }
 
+      if (isAudit && method === "GET") {
+        const limit = url.searchParams.get("limit") === null ? 50 : Number(url.searchParams.get("limit"));
+        const offset = url.searchParams.get("offset") === null ? 0 : Number(url.searchParams.get("offset"));
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100
+          || !Number.isInteger(offset) || offset < 0 || offset > 10000) return err(400, "Invalid pagination");
+        const rows = await client.query(
+          `SELECT a.id, a.action, a.occurred_at, a.details,
+                  actor.display_name AS actor_name, actor_auth.email AS actor_email,
+                  target.display_name AS target_name, target_auth.email AS target_email
+           FROM public.admin_authority_audit a
+           JOIN public.profiles actor ON actor.user_id = a.actor_user_id
+           JOIN neon_auth."user" actor_auth ON actor_auth.id = a.actor_user_id
+           JOIN public.profiles target ON target.user_id = a.target_user_id
+           JOIN neon_auth."user" target_auth ON target_auth.id = a.target_user_id
+           ORDER BY a.occurred_at DESC, a.id DESC
+           LIMIT $1 OFFSET $2`,
+          [limit, offset],
+        );
+        return { status: 200, body: { events: rows.rows.map((r) => ({
+          id: r.id, action: r.action, occurredAt: r.occurred_at, details: r.details,
+          actorName: r.actor_name, actorEmail: r.actor_email,
+          targetName: r.target_name, targetEmail: r.target_email,
+        })), limit, offset } };
+      }
+
       if (isAdmins && method === "POST") {
         const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
         if (!EMAIL_RE.test(email) || email.length > 254) return err(400, "Valid email required");
