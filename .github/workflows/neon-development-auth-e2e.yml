@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   authenticated-api:
+    if: github.ref == 'refs/heads/feat/neon-auth-client'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
