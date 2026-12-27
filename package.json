@@ -28,8 +28,5 @@
     "migrations:check": "node scripts/validate-migrations.mjs",
     "migrations:plan": "node scripts/run-migrations.mjs"
   },
-  "version": "0.1.0",
-  "overrides": {
-    "postcss": "$postcss"
-  }
+  "version": "0.1.0"
 }
