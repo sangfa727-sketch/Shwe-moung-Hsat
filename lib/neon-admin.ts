@@ -47,7 +47,7 @@ export interface NeonAdminRider {
   id: string;
   name: string;
   phone: string;
-  vehicleNote: string;
+  vehicleNote: string | null;
   isActive: boolean;
   isOnline: boolean;
 }
@@ -63,8 +63,8 @@ export interface NeonSettlementEntity {
   kbzpayMmk?: number;
   waveMmk?: number;
   codCollectedMmk?: number;
-  commissionPercent: number | null;
-  commissionMmk: number | null;
+  commissionPercent?: number | null;
+  commissionMmk?: number | null;
 }
 
 export interface NeonSettlementReport {
