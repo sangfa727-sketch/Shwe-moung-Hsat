@@ -125,7 +125,8 @@ export default function App() {
   // the legacy Supabase data layer remains disabled while Neon Auth is configured.
   useEffect(() => {
     if (neonMode) {
-      if (!neonAuth) {
+      const auth = neonAuth;
+      if (!auth) {
         setRemoteError("Neon Auth configuration မပြည့်စုံပါ");
         setAuthChecked(true);
         return;
@@ -135,7 +136,7 @@ export default function App() {
       async function loadNeonSession() {
         const current = ++revision;
         try {
-          const { data, error } = await neonAuth!.adapter.getSession();
+          const { data, error } = await auth.adapter.getSession();
           if (error) throw error;
           if (!data.session) {
             if (!alive || current !== revision) return;
@@ -163,7 +164,7 @@ export default function App() {
         }
       }
       void loadNeonSession();
-      const { data: authSub } = neonAuth.adapter.onAuthStateChange(() => {
+      const { data: authSub } = auth.adapter.onAuthStateChange(() => {
         void loadNeonSession();
       });
       return () => {
