@@ -55,15 +55,14 @@ describe("Neon customer orders", () => {
 
   it("hydrates list results and returns server-confirmed cancellations", async () => {
     request.mockResolvedValueOnce({ orders: [base], limit: 50, offset: 0 })
-      .mockResolvedValueOnce({ order: base })
       .mockResolvedValueOnce({ order: { ...base, status: "cancelled" } })
       .mockResolvedValueOnce({ order: { ...base, status: "cancelled" } });
     const { listNeonOrders, cancelNeonOrder } = await import("../neon-orders");
     await expect(listNeonOrders()).resolves.toMatchObject([{ id: "order-1", items: [{ itemId: "item-1" }] }]);
     await expect(cancelNeonOrder("order-1")).resolves.toMatchObject({ status: "cancelled" });
-    expect(request).toHaveBeenNthCalledWith(2, "/v1/orders/order-1");
-    expect(request).toHaveBeenNthCalledWith(3, "/v1/orders/order-1/cancel", expect.objectContaining({ method: "POST" }));
-    expect(request).toHaveBeenNthCalledWith(4, "/v1/orders/order-1");
+    expect(request).toHaveBeenNthCalledWith(1, "/v1/orders?limit=50&offset=0");
+    expect(request).toHaveBeenNthCalledWith(2, "/v1/orders/order-1/cancel", expect.objectContaining({ method: "POST" }));
+    expect(request).toHaveBeenNthCalledWith(3, "/v1/orders/order-1");
   });
 
   it("rejects invalid server timestamps rather than silently corrupting ETA", async () => {
