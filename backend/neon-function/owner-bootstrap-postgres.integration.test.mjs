@@ -82,7 +82,6 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
       );
 
       CREATE TABLE public.user_roles (
-        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         user_id uuid NOT NULL REFERENCES public.profiles(user_id) ON DELETE RESTRICT,
         role text NOT NULL,
         granted_by uuid REFERENCES public.profiles(user_id) ON DELETE RESTRICT,
