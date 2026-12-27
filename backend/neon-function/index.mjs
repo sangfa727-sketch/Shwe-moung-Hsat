@@ -169,7 +169,7 @@ export default {
           let bootstrapStatus = null;
           if (appContext === "customer") {
             // Public self-registration is restricted to Customer. Never run this
-            // bootstrap from Shop/Rider shells, where OAuth may create an Auth identity.
+            // bootstrap from Shop/Rider/Admin shells, where OAuth may create an Auth identity.
             const profileResult = await client.query(
               `INSERT INTO public.profiles(user_id, display_name)
                VALUES ($1::uuid, $2)
@@ -207,50 +207,50 @@ export default {
             );
             profile = profileResult.rows[0];
           }
+
           const rolesResult = bootstrapStatus === "role_conflict"
             ? { rows: [] }
             : await client.query(
-              "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+              "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role FOR SHARE",
               [user.id],
             );
-          return {
-            profile,
-            roles: rolesResult.rows.map((row) => row.role),
-            bootstrapStatus,
-          };
-        });
-        const expectedRole = appContext;
-        if (appContext === "customer" && profileData.bootstrapStatus === "role_conflict") {
-          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
-        }
-        if (!profileData.profile || profileData.roles.length !== 1 || profileData.roles[0] !== expectedRole) {
-          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
-        }
-        // Resolve app resources from the verified JWT subject. Never accept
-        // caller-supplied shop/rider IDs as identity or authorization inputs.
-        let resources = {};
-        if (appContext === "shop_owner") {
-          const shops = await inAuthenticatedTransaction(pool, user, (client) => client.query(
-            `SELECT id, name, approval_status, is_suspended
-             FROM public.shops WHERE owner_user_id = $1::uuid ORDER BY name`,
-            [user.id],
-          ));
-          resources.shops = shops.rows;
-        } else if (appContext === "rider") {
-          const rider = await inAuthenticatedTransaction(pool, user, (client) => client.query(
-            `SELECT id, name, phone, is_active, is_online
-             FROM public.riders WHERE user_id = $1::uuid`,
-            [user.id],
-          ));
-          if (!rider.rowCount) {
-            return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
+          const roles = rolesResult.rows.map((row) => row.role);
+          const expectedRole = appContext;
+          if (!profile || roles.length !== 1 || roles[0] !== expectedRole) {
+            return { authorized: false, profile, roles, bootstrapStatus, resources: {} };
           }
-          resources.rider = rider.rows[0];
+
+          // Resolve app resources in the same transaction as the locked role
+          // check. Never accept caller-supplied IDs as identity/ownership inputs.
+          const resources = {};
+          if (appContext === "shop_owner") {
+            const shops = await client.query(
+              `SELECT id, name, approval_status, is_suspended
+               FROM public.shops WHERE owner_user_id = $1::uuid ORDER BY name FOR SHARE`,
+              [user.id],
+            );
+            resources.shops = shops.rows;
+          } else if (appContext === "rider") {
+            const rider = await client.query(
+              `SELECT id, name, phone, is_active, is_online
+               FROM public.riders WHERE user_id = $1::uuid FOR SHARE`,
+              [user.id],
+            );
+            if (!rider.rowCount) {
+              return { authorized: false, profile, roles, bootstrapStatus, resources };
+            }
+            resources.rider = rider.rows[0];
+          }
+
+          return { authorized: true, profile, roles, bootstrapStatus, resources };
+        });
+        if (!profileData.authorized) {
+          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
         }
         return json(request, {
           user: profileData.profile,
           roles: profileData.roles,
-          resources,
+          resources: profileData.resources,
           requestId: id,
         });
       } catch (error) {
