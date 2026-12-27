@@ -142,7 +142,10 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
   const [forgotPassword, setForgotPassword] = useState(false);
   const [resetEmailSent, setResetEmailSent] = useState(false);
   const [ownerRegistration, setOwnerRegistration] = useState(false);
-  const [ownerPending, setOwnerPending] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [pendingOwner, setPendingOwner] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -190,8 +193,11 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
         });
         if (result.error) throw result.error;
         if (!result.data.session) {
-          setOwnerPending(true);
-          showToast("Email အတည်ပြုရန် လင့်ခ်ကို ပို့ထားပါတယ်။ အတည်ပြုပြီးနောက် App Owner Registration ကို ဆက်လုပ်ပါ။");
+          setVerificationEmail(normalizedEmail);
+          setVerificationCode("");
+          setPendingOwner(true);
+          setVerificationPending(true);
+          showToast("Email သို့ အတည်ပြုကုဒ် ပို့ထားပါတယ်။ ကုဒ်ထည့်ပြီး Owner Registration ကို ဆက်လုပ်ပါ။");
           return;
         }
         await bootstrapNeonOwner({ name: name.trim(), phone: phone.trim() });
@@ -210,14 +216,71 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
 
       if (result.error) throw result.error;
       if (mode === "signup" && !result.data.session) {
-        showToast("အကောင့်ဖွင့်ပြီးပါပြီ — Email အတည်ပြုပြီးမှ ဝင်နိုင်ပါတယ်");
-        setMode("login");
+        setVerificationEmail(normalizedEmail);
+        setVerificationCode("");
+        setPendingOwner(false);
+        setVerificationPending(true);
+        showToast("Email သို့ အတည်ပြုကုဒ် ပို့ထားပါတယ်။ ကုဒ်ထည့်ပြီး Register ကို ပြီးစီးပါ။");
         return;
       }
       showToast(mode === "signup" ? "အကောင့်ဖွင့်ပြီး ဝင်ပြီးပါပြီ" : "ဝင်ပြီးပါပြီ");
       onDone();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "အကောင့်ဝင်ရာတွင် အမှားဖြစ်နေပါတယ်");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifySignupEmail() {
+    setError("");
+    const code = verificationCode.trim();
+    if (!/^\\d{6}$/.test(code)) {
+      setError("Email မှ အတည်ပြုကုဒ် ၆ လုံး ထည့်ပါ"); return;
+    }
+    setBusy(true);
+    try {
+      const { neonAuth } = await import("@/lib/neon-auth");
+      if (!neonAuth?.emailOtp) throw new Error("Email Verification service မရရှိပါ");
+      const verified = await neonAuth.emailOtp.verifyEmail({ email: verificationEmail, otp: code });
+      if (verified.error) throw verified.error;
+      const current = await neonAuth.adapter.getSession();
+      if (current.error) throw current.error;
+      if (!current.data.session) {
+        const login = await neonAuth.adapter.signInWithPassword({ email: verificationEmail, password });
+        if (login.error) throw login.error;
+        if (!login.data.session) throw new Error("Email အတည်ပြုပြီးပါပြီ။ အကောင့်ဝင်ရန် ပြန်ကြိုးစားပါ။");
+      }
+      if (pendingOwner) {
+        const { bootstrapNeonOwner } = await import("@/lib/api-client");
+        await bootstrapNeonOwner({ name: name.trim(), phone: phone.trim() });
+        showToast("App Owner အာဏာကို အတည်ပြုပြီးပါပြီ");
+        onOwnerDone();
+      } else {
+        showToast("Email အတည်ပြုပြီး အကောင့်ဖွင့်ပြီးပါပြီ");
+        onDone();
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Email အတည်ပြုရာတွင် အမှားဖြစ်နေပါတယ်");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendSignupOtp() {
+    setError("");
+    setBusy(true);
+    try {
+      const { neonAuth } = await import("@/lib/neon-auth");
+      if (!neonAuth?.emailOtp) throw new Error("Email Verification service မရရှိပါ");
+      const result = await neonAuth.emailOtp.sendVerificationOtp({
+        email: verificationEmail,
+        type: "email-verification",
+      });
+      if (result.error) throw result.error;
+      showToast("အတည်ပြုကုဒ်အသစ် ပို့ပြီးပါပြီ");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "ကုဒ်ပြန်ပို့ရာတွင် အမှားဖြစ်နေပါတယ်");
     } finally {
       setBusy(false);
     }
@@ -275,6 +338,24 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
             <button type="button" onClick={() => { setForgotPassword(false); setResetEmailSent(false); setError(""); }}
               className="min-h-[44px] w-full rounded-full text-sm font-bold text-teal">အကောင့်ဝင်ရန် ပြန်သွားမည်</button>
           </>
+        ) : verificationPending ? (
+          <>
+            <h2 className="text-lg font-extrabold">Email အတည်ပြုရန်</h2>
+            <p className="text-sm leading-relaxed text-ink/70">{verificationEmail} သို့ ပို့ထားသော ၆ လုံးပါ အတည်ပြုကုဒ်ကို ထည့်ပါ။</p>
+            <Field label="Email အတည်ပြုကုဒ်">
+              <input data-testid="neon-signup-otp" value={verificationCode}
+                onChange={(e) => setVerificationCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
+                className={inputCls} inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+            </Field>
+            {error && <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger">{error}</p>}
+            <PrimaryBtn testId="neon-verify-email" disabled={busy} onClick={() => void verifySignupEmail()}>
+              {busy ? "ခဏစောင့်ပါ…" : "Email အတည်ပြုရန်"}
+            </PrimaryBtn>
+            <button type="button" disabled={busy} onClick={() => void resendSignupOtp()}
+              className="min-h-[44px] w-full text-sm font-bold text-teal">ကုဒ်ပြန်ပို့ရန်</button>
+            <button type="button" onClick={() => { setVerificationPending(false); setPendingOwner(false); setError(""); }}
+              className="min-h-[44px] w-full text-sm font-bold text-teal">အကောင့်ဝင်ရန် ပြန်သွားမည်</button>
+          </>
         ) : ownerRegistration ? (
           <>
             <h2 className="text-lg font-extrabold">App Owner အကောင့်ဖွင့်ရန်</h2>
@@ -285,11 +366,10 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
             <Field label="ဖုန်းနံပါတ်"><input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} inputMode="tel" autoComplete="tel" /></Field>
             <Field label="Owner Email"><input value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} type="email" autoComplete="email" /></Field>
             <Field label="Password (အကောင့်အသစ်ဖွင့်ရန်)"><input value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} type="password" autoComplete="new-password" /></Field>
-            {ownerPending && <p role="status" className="rounded-xl bg-teal/10 px-3.5 py-3 text-sm leading-relaxed text-ink/80">Email ကို အတည်ပြုပြီးပါက ဤစာမျက်နှာသို့ ပြန်ဝင်ပြီး Owner Registration ကို ဆက်လုပ်ပါ။</p>}
             <PrimaryBtn testId="neon-owner-bootstrap" disabled={busy} onClick={() => void submit()}>
               {busy ? "ခဏစောင့်ပါ…" : "App Owner အဖြစ် အတည်ပြုရန်"}
             </PrimaryBtn>
-            <button type="button" onClick={() => { setOwnerRegistration(false); setOwnerPending(false); setError(""); }}
+            <button type="button" onClick={() => { setOwnerRegistration(false); setVerificationPending(false); setPendingOwner(false); setError(""); }}
               className="min-h-[44px] w-full text-sm font-bold text-teal">ပုံမှန် Login / Register သို့ ပြန်သွားရန်</button>
           </>
         ) : (
@@ -318,7 +398,7 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
               className="min-h-[44px] w-full text-sm font-bold text-teal">Password မေ့နေပါသလား?</button>}
             <p className="text-center text-[13px] leading-relaxed text-ink/55">အကောင့်အသစ်တိုင်း Customer အဖြစ် စတင်ပါမယ်။ ဆိုင်ရှင် / Rider အကောင့်များကို Admin ကသာ provision လုပ်ပေးရပါမယ်။</p>
             <button type="button" data-testid="neon-owner-register"
-              onClick={() => { setOwnerRegistration(true); setOwnerPending(false); setMode("signup"); setError(""); }}
+              onClick={() => { setOwnerRegistration(true); setVerificationPending(false); setPendingOwner(false); setMode("signup"); setError(""); }}
               className="min-h-[44px] w-full rounded-full text-sm font-extrabold text-teal ring-1 ring-primary/30">
               App Owner အကောင့်ဖွင့်ရန်
             </button>

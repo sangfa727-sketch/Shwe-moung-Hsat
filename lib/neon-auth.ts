@@ -38,6 +38,10 @@ export type NeonAuthAdapter = {
 type NeonAuthClient = {
   getJWTToken: () => Promise<string | null>;
   adapter: NeonAuthAdapter;
+  emailOtp: {
+    verifyEmail: (input: { email: string; otp: string }) => Promise<{ data: unknown; error: AuthError }>;
+    sendVerificationOtp: (input: { email: string; type: "email-verification" }) => Promise<{ data: unknown; error: AuthError }>;
+  };
 };
 
 // Keep the SDK's large Better Auth/Supabase compatibility declaration behind

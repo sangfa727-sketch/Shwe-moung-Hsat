@@ -48,6 +48,7 @@ ALTER TABLE public.admin_authority_audit
 
 GRANT SELECT ("emailVerified") ON TABLE neon_auth."user" TO smh_admin_authority_owner;
 GRANT INSERT (user_id, authority_key) ON TABLE public.app_owner_authorities TO smh_admin_authority_owner;
+GRANT INSERT (phone) ON TABLE public.profiles TO smh_admin_authority_owner;
 GRANT CREATE ON SCHEMA private TO smh_admin_authority_owner;
 
 SET ROLE smh_admin_authority_owner;
@@ -112,10 +113,7 @@ BEGIN
 
   INSERT INTO public.profiles(user_id, display_name, phone)
   VALUES (p_actor, coalesce(nullif(btrim(p_display_name), ''), nullif(btrim(v_auth_name), ''), 'App Owner'), nullif(p_phone, ''))
-  ON CONFLICT (user_id) DO UPDATE
-    SET display_name = EXCLUDED.display_name,
-        phone = coalesce(EXCLUDED.phone, public.profiles.phone),
-        updated_at = now();
+  ON CONFLICT (user_id) DO NOTHING;
 
   INSERT INTO public.user_roles(user_id, role, granted_by)
   VALUES (p_actor, 'admin', NULL);
