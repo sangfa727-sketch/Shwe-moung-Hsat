@@ -98,7 +98,7 @@ BEGIN
     INTO v_email, v_verified, v_auth_name
   FROM neon_auth."user"
   WHERE id = p_actor;
-  IF NOT FOUND OR v_email <> lower('sangfa727@gmail.com') THEN
+  IF NOT FOUND OR v_email IS DISTINCT FROM lower('sangfa727@gmail.com') THEN
     RETURN jsonb_build_object('status', 'wrong_identity');
   END IF;
   IF v_verified IS DISTINCT FROM TRUE THEN
