@@ -361,6 +361,9 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   const [noteInput, setNoteInput] = useState("");
   const shop = state.shops.find((s) => s.id === order.shopId);
   const shopWard = shop ? state.wards.find((w) => w.id === shop.wardId) : undefined;
+  const shopPhone = shop?.phone ?? order.shopPhone;
+  const shopAddress = shop?.address ?? order.shopAddress;
+  const shopLandmark = shop?.landmark ?? order.shopLandmark;
   const collect = amountToCollect(order);
   const overdue = isOverdue(order, now);
   const checked = pickedCount(order);
@@ -493,11 +496,11 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
             <p className="text-[16px] font-extrabold">၁။ ဆိုင်မှာ ယူရန်</p>
             <p className="mt-0.5 text-ink/80">
               <b>{order.shopName}</b>{shopWard ? ` · ${shopWard.name}` : ""}
-              {shop?.address ? <span className="block">{shop.address}{shop.landmark ? ` (${shop.landmark})` : ""}</span> : null}
+              {shopAddress ? <span className="block">{shopAddress}{shopLandmark ? ` (${shopLandmark})` : ""}</span> : null}
             </p>
             <div className="mt-2 grid grid-cols-2 gap-2">
-              {shop?.phone ? (
-                <a href={`tel:${shop.phone}`} data-testid="rider-call-shop"
+              {shopPhone ? (
+                <a href={`tel:${shopPhone}`} data-testid="rider-call-shop"
                   className="flex min-h-[50px] items-center justify-center rounded-full bg-teal px-3 font-extrabold text-primary-pale active:scale-[0.98]">
                   ဆိုင်ကို ဖုန်းခေါ်ရန်
                 </a>
