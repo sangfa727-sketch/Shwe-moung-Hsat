@@ -42,15 +42,20 @@ from `GET /v1/orders`, and pending-order cancellation uses
 response to avoid per-order API calls and rate-limit exhaustion. Neon order
 records are not persisted in browser local storage.
 
-Customer profile/address-book/favourites, Shop Owner order management,
-Rider workflows, and Admin screens are not yet wired to their Neon domain APIs.
-Order status-event history and live status updates are also not yet surfaced
-in the Customer UI. No Neon Auth settings, database configuration, or
-Production deployment are changed. The Supabase dependency is retained for
-the legacy data migration. Do not treat this as production complete until live
-JWT + Neon Function E2E verifies registration, login, logout, reload/session
-restoration, order creation/retry idempotency, server-calculated totals,
-cancellation rules, role provisioning, and ownership boundaries.
+Customer profile/address-book/favourites and order status-event history/live
+status updates are not yet surfaced in the Customer UI. Shop Owner order
+management, Rider workflows, Admin operations, and the separate App Owner
+admin-appointment/revocation capability have code-level API/UI integrations,
+but their real Neon JWT + browser E2E coverage is still pending. Password reset
+uses Better Auth's `/request-password-reset` and `/reset-password` endpoints;
+email delivery, token completion, and sign-in with the new password still
+require a real Development account test. No Neon Auth settings, Production
+database configuration, or Production deployment are changed. Do not treat
+this as production complete until live JWT + Neon Function E2E verifies
+registration, login, logout, reload/session restoration, password reset,
+order creation/retry idempotency, server-calculated totals, cancellation
+rules, role provisioning, App Owner authority boundaries, and resource
+ownership isolation.
 
 ## Verified app context contract
 
