@@ -36,6 +36,16 @@ interface NeonOrderRecord {
   endReason: string | null;
   prepExtraMinutes: number;
   readyAt: string | number | null;
+  riderId?: string | null;
+  riderName?: string | null;
+  riderPhone?: string | null;
+  assignedAt?: string | number | null;
+  pickedUpAt?: string | number | null;
+  deliveredAt?: string | number | null;
+  codCollectedMmk?: number | string | null;
+  codNote?: string | null;
+  deliveryFailReason?: string | null;
+  failedAt?: string | number | null;
   items?: NeonOrderItem[];
 }
 
@@ -81,6 +91,16 @@ export function mapNeonOrder(row: NeonOrderRecord): Order {
     endReason: row.endReason ?? undefined,
     prepExtraMinutes: row.prepExtraMinutes ?? 0,
     readyAt: row.readyAt === null ? undefined : epoch(row.readyAt),
+    riderId: row.riderId ?? undefined,
+    riderName: row.riderName ?? undefined,
+    riderPhone: row.riderPhone ?? undefined,
+    assignedAt: row.assignedAt == null ? undefined : epoch(row.assignedAt),
+    pickedUpAt: row.pickedUpAt == null ? undefined : epoch(row.pickedUpAt),
+    deliveredAt: row.deliveredAt == null ? undefined : epoch(row.deliveredAt),
+    codCollected: row.codCollectedMmk == null ? undefined : Number(row.codCollectedMmk),
+    codNote: row.codNote ?? undefined,
+    deliveryFailReason: row.deliveryFailReason ?? undefined,
+    failedAt: row.failedAt == null ? undefined : epoch(row.failedAt),
     isDemo: false,
   };
 }
