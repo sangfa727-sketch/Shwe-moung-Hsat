@@ -127,6 +127,23 @@ export async function listNeonOrders(): Promise<Order[]> {
   return page.orders.map(mapNeonOrder);
 }
 
+export async function listNeonShopOrders(): Promise<Order[]> {
+  const page = await neonApiRequest<OrdersResponse>("/v1/shop/orders?limit=100&offset=0");
+  return page.orders.map(mapNeonOrder);
+}
+
+export async function updateNeonShopOrder(
+  orderId: string,
+  action: "accept" | "reject" | "preparing" | "ready",
+  options: { reason?: string; prepExtraMinutes?: number } = {},
+): Promise<Order> {
+  const result = await neonApiRequest<OrderResponse>(
+    `/v1/shop/orders/${encodeURIComponent(orderId)}/${action}`,
+    { method: "POST", body: options },
+  );
+  return mapNeonOrder(result.order);
+}
+
 export async function cancelNeonOrder(orderId: string, reason = "Customer cancelled"): Promise<Order> {
   await neonApiRequest<OrderResponse>(`/v1/orders/${encodeURIComponent(orderId)}/cancel`, {
     method: "POST",
