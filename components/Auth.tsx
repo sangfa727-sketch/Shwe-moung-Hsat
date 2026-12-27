@@ -235,12 +235,12 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
   async function verifySignupEmail() {
     setError("");
     const code = verificationCode.trim();
-    if (!/^\\d{6}$/.test(code)) {
+    if (!/^[0-9]{6}$/.test(code)) {
       setError("Email မှ အတည်ပြုကုဒ် ၆ လုံး ထည့်ပါ"); return;
     }
     setBusy(true);
     try {
-      const { neonAuthEmailOtp } = await import("@/lib/neon-auth");
+      const { neonAuth, neonAuthEmailOtp } = await import("@/lib/neon-auth");
       const emailOtp = neonAuthEmailOtp?.adapter.emailOtp;
       if (!emailOtp) throw new Error("Email Verification service မရရှိပါ");
       const verified = await emailOtp.verifyEmail({ email: verificationEmail, otp: code });
