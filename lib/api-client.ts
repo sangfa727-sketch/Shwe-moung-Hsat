@@ -47,8 +47,8 @@ export async function neonApiRequest<T>(
 
 export interface NeonProfile {
   user_id: string;
-  display_name: string;
-  phone: string;
+  display_name: string | null;
+  phone: string | null;
 }
 
 interface NeonMeResponse {
