@@ -91,6 +91,15 @@ describe("Neon customer orders", () => {
     expect(request).toHaveBeenNthCalledWith(3, "/v1/rider/orders/order-1/pickup", { method: "POST", body: {} });
   });
 
+  it("loads Admin orders from the server-filtered endpoint", async () => {
+    request.mockResolvedValueOnce({ orders: [{ ...base, status: "assigned", riderId: "rider-1" }], limit: 100, offset: 0 });
+    const { listNeonAdminOrders } = await import("../neon-orders");
+    await expect(listNeonAdminOrders("assigned")).resolves.toMatchObject([
+      { id: "order-1", status: "assigned", riderId: "rider-1" },
+    ]);
+    expect(request).toHaveBeenCalledWith("/v1/admin/orders?status=assigned&limit=100&offset=0");
+  });
+
   it("maps rider assignment, delivery, COD and shop contact snapshots from the server", async () => {
     const { mapNeonOrder } = await import("../neon-orders");
     const assignedAt = "2026-12-27T10:05:00.000Z";
