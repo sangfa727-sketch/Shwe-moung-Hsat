@@ -31,7 +31,7 @@ page.on("console", (message) => {
 page.on("pageerror", (error) => diagnostics.pageErrors.push(error.message.slice(0, 500)));
 page.on("request", (request) => {
   const url = safeUrl(request.url());
-  if (/auth|sign-in|session|token|jwt|\\/v1\\/me/i.test(url)) {
+  if (/auth|sign-in|session|token|jwt/i.test(url) || url.includes("/v1/me")) {
     diagnostics.requests.push({ method: request.method(), url });
   }
 });
@@ -51,7 +51,7 @@ try {
   await page.getByTestId("neon-auth-submit").click();
 
   const outcome = await Promise.race([
-    page.waitForResponse((response) => /\\/v1\\/me(?:\\?|$)/.test(response.url()), { timeout: 45000 })
+    page.waitForResponse((response) => /\\/v1\\/me(?:\\?|$)/.test(response.url().includes("/v1/me"), { timeout: 45000 })
       .then(async (response) => ({ type: "api", status: response.status(), response })),
     page.locator('[role="alert"]').waitFor({ state: "visible", timeout: 45000 })
       .then(async () => ({ type: "alert", message: (await page.locator('[role="alert"]').first().innerText()).slice(0, 500) })),
@@ -80,7 +80,7 @@ try {
   }
   if (!payload.user?.user_id) throw new Error("Authenticated /v1/me response has no user ID");
 
-  await page.getByText(/Owner \\/ Admin|Owner/).first().waitFor({ state: "visible", timeout: 30000 });
+  await page.getByText("Owner").first().waitFor({ state: "visible", timeout: 30000 });
   if (diagnostics.pageErrors.length) throw new Error("Browser runtime errors: " + diagnostics.pageErrors.join("; "));
 
   console.log(JSON.stringify({
