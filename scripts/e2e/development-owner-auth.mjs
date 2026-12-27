@@ -15,7 +15,7 @@ if (email !== "sangfa727@gmail.com") throw new Error("This read-only Owner E2E r
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext();
 const page = await context.newPage();
-const diagnostics = { consoleErrors: [], pageErrors: [], requests: [], responses: [] };
+const diagnostics = { consoleErrors: [], pageErrors: [], requests: [], responses: [], failedRequests: [] };
 const safeUrl = (raw) => {
   try {
     const url = new URL(raw);
@@ -23,6 +23,11 @@ const safeUrl = (raw) => {
   } catch {
     return "[unparseable URL]";
   }
+};
+const safeFailure = (request) => {
+  const reason = request.failure()?.errorText ?? "unknown";
+  const match = reason.match(/net::ERR_[A-Z_]+/);
+  return match ? match[0] : "request-failed";
 };
 
 page.on("console", (message) => {
@@ -38,7 +43,13 @@ page.on("request", (request) => {
 page.on("response", (response) => {
   const url = safeUrl(response.url());
   if (/auth|sign-in|session|token|jwt/i.test(url) || url.includes("/v1/me")) {
-    diagnostics.responses.push({ status: response.status(), url });
+    diagnostics.responses.push({ method: response.request().method(), status: response.status(), url });
+  }
+});
+page.on("requestfailed", (request) => {
+  const url = safeUrl(request.url());
+  if (/auth|sign-in|session|token|jwt/i.test(url) || url.includes("/v1/me")) {
+    diagnostics.failedRequests.push({ method: request.method(), url, reason: safeFailure(request) });
   }
 });
 
