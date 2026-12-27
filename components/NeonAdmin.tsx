@@ -58,6 +58,7 @@ export function NeonAdmin({ state, setState, showToast }: {
   const [hasMoreOrders, setHasMoreOrders] = useState(false);
   const [riders, setRiders] = useState<NeonAdminRider[]>([]);
   const [shops, setShops] = useState<NeonAdminShop[]>([]);
+  const [pendingShopCount, setPendingShopCount] = useState(0);
   const [shopStatus, setShopStatus] = useState<"pending" | "approved" | "rejected" | "all">("pending");
   const [shopReasons, setShopReasons] = useState<Record<string, string>>({});
   const [wards, setWards] = useState<NeonAdminWard[]>([]);
@@ -93,15 +94,18 @@ export function NeonAdmin({ state, setState, showToast }: {
       if (page.length < 100) break;
     }
     setState((current) => current ? { ...current, orders } : current);
-    setHasMoreOrders(orders.length >= targetCount && orders.length > 0 && orders.length % 100 === 0);
+    setHasMoreOrders(orders.length >= targetCount && orders.length > 0 && orders.length % 100 === 0 && orders.length < 10100);
   }
   async function loadMoreOrders() {
-    const page = await listNeonAdminOrders("all", state.orders.length);
+    const offset = state.orders.length;
+    if (offset > 10000) { setHasMoreOrders(false); return; }
+    const page = await listNeonAdminOrders("all", offset);
     setState((current) => current ? { ...current, orders: [...current.orders, ...page] } : current);
-    setHasMoreOrders(page.length === 100);
+    setHasMoreOrders(page.length === 100 && offset < 10000);
   }
   async function refreshRiders() { setRiders(await listNeonAdminRiders()); }
   async function refreshShops(status = shopStatus) { setShops(await listNeonAdminShops(status)); }
+  async function refreshPendingShopCount() { setPendingShopCount((await listNeonAdminShops("pending")).length); }
   async function refreshWards() { setWards(await listNeonAdminWards()); }
   async function refreshCategories() { setCategories(await listNeonAdminCategories()); }
   async function refreshSettlement(date = settlementDate) { setSettlement(await getNeonAdminSettlement(date)); }
@@ -115,7 +119,7 @@ export function NeonAdmin({ state, setState, showToast }: {
       if (!alive) return;
       const [riderResult, shopResult, wardResult, categoryResult] = results;
       if (riderResult.status === "fulfilled") setRiders(riderResult.value);
-      if (shopResult.status === "fulfilled") setShops(shopResult.value);
+      if (shopResult.status === "fulfilled") { setShops(shopResult.value); setPendingShopCount(shopResult.value.length); }
       if (wardResult.status === "fulfilled") setWards(wardResult.value);
       if (categoryResult.status === "fulfilled") setCategories(categoryResult.value);
       const failed = results.find((result) => result.status === "rejected");
@@ -159,7 +163,7 @@ export function NeonAdmin({ state, setState, showToast }: {
     }
     await runAction(`shop-${shop.id}`, async () => {
       await reviewNeonAdminShop(shop.id, action, reason);
-      await refreshShops();
+      await Promise.all([refreshShops(), refreshPendingShopCount()]);
     }, "ဆိုင်အခြေအနေကို Server မှ အတည်ပြုပြီးပါပြီ");
   }
 
@@ -173,7 +177,7 @@ export function NeonAdmin({ state, setState, showToast }: {
           <button key={value} type="button" role="tab" aria-selected={tab === value}
             data-testid={`neon-admin-tab-${value}`} onClick={() => setTab(value)}
             className={`min-h-[44px] shrink-0 rounded-full px-3 text-sm font-extrabold ${tab === value ? "primary-grad text-primary-ink" : "text-white/65"}`}>
-            {label}{value === "shops" && shops.filter((shop) => shop.approvalStatus === "pending").length ? ` (${shops.filter((shop) => shop.approvalStatus === "pending").length})` : ""}
+            {label}{value === "shops" && pendingShopCount ? ` (${pendingShopCount})` : ""}
           </button>
         ))}
       </div>
@@ -189,7 +193,7 @@ export function NeonAdmin({ state, setState, showToast }: {
             <h3 className="font-extrabold">လက်ရှိလုပ်ငန်းအခြေအနေ</h3>
             <p className="text-xs text-ink/50">Dashboard Order အရေအတွက်သည် လက်ရှိဖတ်ထားသော Order များအပေါ် အခြေခံသည်။ ငွေရှင်းစာရင်းသည် Server aggregate ဖြစ်သည်။</p>
             <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-              {[["ဖတ်ထားသော Order", state.orders.length], ["စောင့်နေ", pendingOrders], ["Rider မပေးရသေး", unassignedReady], ["ပို့မရခဲ့", failedOrders], ["ဒီနေ့ ပို့ပြီး", deliveredToday], ["Online Rider", activeRiders.length], ["ဆိုင်လျှောက်ထား", shops.filter((shop) => shop.approvalStatus === "pending").length]].map(([label, value]) => (
+              {[["ဖတ်ထားသော Order", state.orders.length], ["စောင့်နေ", pendingOrders], ["Rider မပေးရသေး", unassignedReady], ["ပို့မရခဲ့", failedOrders], ["ဒီနေ့ ပို့ပြီး", deliveredToday], ["Online Rider", activeRiders.length], ["ဆိုင်လျှောက်ထား", pendingShopCount]].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl bg-white/70 px-2 py-3 ring-1 ring-primary/15">
                   <p className="text-xl font-extrabold">{value}</p><p className="text-xs font-semibold text-ink/55">{label}</p>
                 </div>
