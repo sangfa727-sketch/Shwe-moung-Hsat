@@ -8,7 +8,6 @@ import { handleOwner } from "./owner.mjs";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const ADMIN = "22222222-2222-4222-8222-222222222222";
-const CUSTOMER = "33333333-3333-4333-8333-333333333333";
 const user = { id: OWNER };
 const url = (path) => new URL(`https://api.example.test${path}`);
 
@@ -58,7 +57,7 @@ describe("App Owner authority", () => {
   });
 
   it("prevents self-revocation and protects the Owner authority", async () => {
-    expect((await call(makePool(), "DELETE", `/v1/owner/admins/${OWNER}`)).status).toBe(409);
+    expect((await call(makePool({ revokeResult: "self_revoke" }), "DELETE", `/v1/owner/admins/${OWNER}`)).status).toBe(409);
     expect((await call(makePool({ revokeResult: "owner_protected" }), "DELETE", `/v1/owner/admins/${ADMIN}`)).status).toBe(403);
   });
 
