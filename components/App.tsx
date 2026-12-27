@@ -22,11 +22,13 @@ import { customerVisibleShops, isShopApproved } from "@/lib/shop-registration";
 import { Checkout, CustomerOrders } from "./Orders";
 import { Admin } from "./Admin";
 import { Owner } from "./Owner";
-import { AuthScreen } from "./Auth";
+import { AuthScreen, NeonAuthScreen } from "./Auth";
+import { isNeonAuthConfigured, neonAuth } from "@/lib/neon-auth";
+import { fetchNeonProfile } from "@/lib/api-client";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { NEON_API_URL, chooseCatalogue, fetchApiCatalogue } from "@/lib/catalogue-api";
 import {
-  fetchProfile, fetchRemoteSlice, getSupabase, mergeRemoteSlice,
+  fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
 } from "@/lib/supabase";
 import { RiderView } from "./Rider";
@@ -40,10 +42,13 @@ type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider
 
 export default function App() {
   const sb = getSupabase();
-  const connected = isSupabaseConfigured() && sb !== null;
+  const neonMode = isNeonAuthConfigured;
+  // Neon Auth is deliberately isolated from the legacy Supabase data client.
+  const connected = !neonMode && isSupabaseConfigured() && sb !== null;
+  const authRequired = neonMode || connected;
   const [state, setRawState] = useState<AppState | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [authChecked, setAuthChecked] = useState(!connected);
+  const [authChecked, setAuthChecked] = useState(!authRequired);
   const [guest, setGuest] = useState(false);
   const [remoteError, setRemoteError] = useState("");
   const [catalogueSource, setCatalogueSource] = useState<"api" | "demo">("demo");
@@ -116,8 +121,58 @@ export default function App() {
     }
   }, [state, connected, catalogueSource]);
 
-  // Connected mode: session/profile ဖတ်၊ remote data ဖတ်၊ realtime နားထောင်။
+  // Auth/session lifecycle. Neon identity is resolved only by the Neon Function API;
+  // the legacy Supabase data layer remains disabled while Neon Auth is configured.
   useEffect(() => {
+    if (neonMode) {
+      if (!neonAuth) {
+        setRemoteError("Neon Auth configuration မပြည့်စုံပါ");
+        setAuthChecked(true);
+        return;
+      }
+      let alive = true;
+      let revision = 0;
+      async function loadNeonSession() {
+        const current = ++revision;
+        try {
+          const { data, error } = await neonAuth!.adapter.getSession();
+          if (error) throw error;
+          if (!data.session) {
+            if (!alive || current !== revision) return;
+            setProfile(null);
+            setRemoteError("");
+            setAuthChecked(true);
+            return;
+          }
+          const verifiedProfile = await fetchNeonProfile();
+          if (!alive || current !== revision) return;
+          setProfile(verifiedProfile);
+          setRemoteError("");
+          setGuest(false);
+          setAuthChecked(true);
+          if (verifiedProfile.role === "rider" && verifiedProfile.riderId) {
+            setRawState((cur) => (cur ? { ...cur, currentRiderId: verifiedProfile.riderId } : cur));
+          } else {
+            setRawState((cur) => (cur ? { ...cur, currentRiderId: null } : cur));
+          }
+        } catch (cause) {
+          if (!alive || current !== revision) return;
+          setProfile(null);
+          setRemoteError(cause instanceof Error ? cause.message : "Neon account verification မအောင်မြင်ပါ");
+          setAuthChecked(true);
+        }
+      }
+      void loadNeonSession();
+      const { data: authSub } = neonAuth.adapter.onAuthStateChange(() => {
+        void loadNeonSession();
+      });
+      return () => {
+        alive = false;
+        revision += 1;
+        authSub.subscription.unsubscribe();
+      };
+    }
+
     if (!connected || !sb) return;
     let alive = true;
     async function resuccess() {
@@ -136,15 +191,7 @@ export default function App() {
       if (!alive) return;
       if (user) {
         try {
-          let prof = await fetchProfile(sb!, user.id);
-          if (!prof) {
-            await sb!.from("profiles").insert({
-              id: user.id, role: "customer",
-              name: String(user.user_metadata?.name ?? ""),
-              phone: String(user.user_metadata?.phone ?? ""),
-            });
-            prof = await fetchProfile(sb!, user.id);
-          }
+          const prof = await (await import("@/lib/supabase")).fetchProfile(sb!, user.id);
           if (!alive) return;
           setProfile(prof);
           if (prof?.role === "rider" && prof.riderId) {
@@ -170,7 +217,7 @@ export default function App() {
       void sb.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected]);
+  }, [connected, neonMode]);
 
   // Auto-cancel pending orders the shop did not accept in time.
   useEffect(() => {
@@ -195,15 +242,18 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(""), 2600);
   }
 
-  if (connected && sb && authChecked && !profile && !guest) {
+  if (authRequired && authChecked && !profile && !guest) {
     return (
-      <AuthScreen sb={sb} showToast={showToast}
-        onDone={() => setGuest(false)}
-        onGuest={() => setGuest(true)} />
+      <div>
+        {neonMode
+          ? <NeonAuthScreen showToast={showToast} onDone={() => setGuest(false)} onGuest={() => setGuest(true)} />
+          : sb ? <AuthScreen sb={sb} showToast={showToast} onDone={() => setGuest(false)} onGuest={() => setGuest(true)} /> : null}
+        {remoteError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger">{remoteError}</p>}
+      </div>
     );
   }
 
-  if (!state || (connected && !authChecked)) {
+  if (!state || (authRequired && !authChecked)) {
     return <SplashScreen />;
   }
 
@@ -215,7 +265,9 @@ export default function App() {
   const unassignedReadyCount = state.orders.filter(isUnassignedReady).length;
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
-  const tabs = visibleTabs(connected, profile);
+  const tabs = neonMode
+    ? { home: true, cart: true, orders: false, owner: false, admin: false, rider: false }
+    : visibleTabs(authRequired, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
@@ -274,7 +326,7 @@ export default function App() {
                 <p className="mt-0.5 whitespace-nowrap text-[11px] font-semibold leading-snug text-ink/70">{state.cityName} · အစားအစာ ပို့ဆောင်မှု</p>
               </div>
             </div>
-            {connected && !profile && (
+            {authRequired && !profile && (
               <button type="button" data-testid="nav-signin" onClick={() => setGuest(false)}
                 className="glass-chip flex min-h-[44px] shrink-0 items-center rounded-full px-4 text-sm font-extrabold text-teal transition active:scale-[0.97]">
                 ဝင်ရန်
@@ -323,7 +375,8 @@ export default function App() {
           <CartView state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
             onBrowse={() => { setView("home"); setShopDetailId(null); }}
             onCheckout={() => {
-              if (connected && !profile) { setGuest(false); showToast("Order တင်ဖို့ အကောင့်ဝင်ပေးပါ"); return; }
+              if (authRequired && !profile) { setGuest(false); showToast("Order တင်ဖို့ အကောင့်ဝင်ပေးပါ"); return; }
+              if (neonMode) { showToast("Neon Order API ချိတ်ဆက်မှု မပြီးသေးပါ — Order မတင်နိုင်သေးပါ"); return; }
               setView("checkout");
             }} />
         )}
@@ -351,18 +404,18 @@ export default function App() {
         )}
         {view === "owner" && (
           <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
-            ownShopId={connected && profile?.role === "shop_owner" ? profile.shopId : undefined}
-            ownerId={connected && profile?.role === "shop_owner" ? profile.id : undefined}
-            ownerName={connected && profile?.role === "shop_owner" ? profile.name : undefined} />
+            ownShopId={authRequired && profile?.role === "shop_owner" ? profile.shopId : undefined}
+            ownerId={authRequired && profile?.role === "shop_owner" ? profile.id : undefined}
+            ownerName={authRequired && profile?.role === "shop_owner" ? profile.name : undefined} />
         )}
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
             connected={connected} profile={profile}
-            onSignOut={connected && sb ? () => { void sb.auth.signOut(); setView("home"); } : undefined} />
+            onSignOut={neonMode && neonAuth ? () => { void neonAuth.adapter.signOut().then(({ error }) => { if (error) { showToast("အကောင့်ထွက်မအောင်မြင်ပါ"); return; } setProfile(null); setGuest(false); setRawState((cur) => cur ? { ...cur, currentRiderId: null } : cur); setView("home"); }); } : connected && sb ? () => { void sb.auth.signOut(); setProfile(null); setView("home"); } : undefined} />
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast}
-            lockedRiderId={connected && profile?.role === "rider" ? profile.riderId : null} />
+            lockedRiderId={authRequired && profile?.role === "rider" ? profile.riderId : null} />
         )}
       </main>
 
