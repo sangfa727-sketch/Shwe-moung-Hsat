@@ -16,6 +16,7 @@ const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext();
 const page = await context.newPage();
 const diagnostics = { consoleErrors: [], pageErrors: [], requests: [], responses: [], failedRequests: [] };
+const requestStartedAt = new WeakMap();
 const safeUrl = (raw) => {
   try {
     const url = new URL(raw);
@@ -36,6 +37,7 @@ page.on("console", (message) => {
 page.on("pageerror", (error) => diagnostics.pageErrors.push(error.name));
 page.on("request", (request) => {
   const url = safeUrl(request.url());
+  requestStartedAt.set(request, Date.now());
   if (/auth|sign-in|session|token|jwt/i.test(url) || url.includes("/v1/me")) {
     diagnostics.requests.push({ method: request.method(), url });
   }
@@ -43,13 +45,13 @@ page.on("request", (request) => {
 page.on("response", (response) => {
   const url = safeUrl(response.url());
   if (/auth|sign-in|session|token|jwt/i.test(url) || url.includes("/v1/me")) {
-    diagnostics.responses.push({ method: response.request().method(), status: response.status(), url });
+    diagnostics.responses.push({ method: response.request().method(), status: response.status(), elapsedMs: Date.now() - (requestStartedAt.get(response.request()) ?? Date.now()), url });
   }
 });
 page.on("requestfailed", (request) => {
   const url = safeUrl(request.url());
   if (/auth|sign-in|session|token|jwt/i.test(url) || url.includes("/v1/me")) {
-    diagnostics.failedRequests.push({ method: request.method(), url, reason: safeFailure(request) });
+    diagnostics.failedRequests.push({ method: request.method(), url, elapsedMs: Date.now() - (requestStartedAt.get(request) ?? Date.now()), reason: safeFailure(request) });
   }
 });
 
@@ -60,17 +62,16 @@ try {
   await page.locator('input[type="password"]').fill(password);
   await page.getByTestId("neon-auth-submit").click();
 
+  const authError = page.locator('[data-testid="neon-auth-card"] [role="alert"]').filter({ hasText: /\\S/ });
   const outcome = await Promise.race([
     page.waitForResponse((response) => response.url().includes("/v1/me?context=admin"), { timeout: 45000 })
       .then((response) => ({ type: "api", status: response.status(), response })),
-    page.locator('[role="alert"]').waitFor({ state: "visible", timeout: 45000 })
-      .then(async () => ({ type: "alert", message: (await page.locator('[role="alert"]').first().innerText()).slice(0, 500) })),
+    authError.waitFor({ state: "visible", timeout: 45000 })
+      .then(async () => ({ type: "alert", message: (await authError.first().innerText()).slice(0, 500) })),
   ]).catch(() => ({ type: "timeout" }));
 
   if (outcome.type !== "api" || outcome.status !== 200) {
-    const alertText = await page.locator('[role="alert"]').first().isVisible().catch(() => false)
-      ? await page.locator('[role="alert"]').first().innerText().catch(() => "")
-      : "";
+    const alertText = await authError.first().innerText().catch(() => "");
     console.error(JSON.stringify({
       result: "failed",
       stage: outcome.type === "alert" ? "authentication-ui-error" : outcome.type === "api" ? "authenticated-profile-api" : "no-profile-response-or-ui-alert",
