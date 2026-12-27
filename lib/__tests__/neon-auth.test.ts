@@ -51,7 +51,7 @@ describe("Neon Managed Auth client", () => {
     expect(getJWTToken).toHaveBeenCalledOnce();
   });
 
-  it("surfaces session errors instead of silently issuing an unauthenticated request", async () => {
+  it("surfaces JWT retrieval errors instead of silently issuing an unauthenticated request", async () => {
     const tokenError = new Error("token unavailable");
     mocks.createInternalNeonAuth.mockReturnValue({
       adapter: { getSession: mocks.getSession },
