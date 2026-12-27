@@ -26,9 +26,9 @@ const safeUrl = (raw) => {
 };
 
 page.on("console", (message) => {
-  if (message.type() === "error") diagnostics.consoleErrors.push(message.text().slice(0, 500));
+  if (message.type() === "error") diagnostics.consoleErrors.push("browser-console-error");
 });
-page.on("pageerror", (error) => diagnostics.pageErrors.push(error.message.slice(0, 500)));
+page.on("pageerror", (error) => diagnostics.pageErrors.push(error.name));
 page.on("request", (request) => {
   const url = safeUrl(request.url());
   if (/auth|sign-in|session|token|jwt/i.test(url) || url.includes("/v1/me")) {
