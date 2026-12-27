@@ -241,6 +241,7 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
     setBusy(true);
     try {
       const { neonAuth, neonAuthEmailOtp } = await import("@/lib/neon-auth");
+      if (!neonAuth) throw new Error("Neon Auth မသတ်မှတ်ရသေးပါ");
       const emailOtp = neonAuthEmailOtp?.adapter.emailOtp;
       if (!emailOtp) throw new Error("Email Verification service မရရှိပါ");
       const verified = await emailOtp.verifyEmail({ email: verificationEmail, otp: code });
