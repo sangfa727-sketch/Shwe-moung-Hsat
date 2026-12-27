@@ -19,13 +19,13 @@ import {
 } from "@/lib/order-logic";
 import { riderActiveDeliveries } from "@/lib/rider-logic";
 import { customerVisibleShops, isShopApproved } from "@/lib/shop-registration";
-import { Checkout, CustomerOrders } from "./Orders";
+import { Checkout, CustomerOrders, OwnerOrders } from "./Orders";
 import { Admin } from "./Admin";
 import { Owner } from "./Owner";
 import { AuthScreen, NeonAuthScreen } from "./Auth";
 import { isNeonAuthConfigured, neonAuth } from "@/lib/neon-auth";
 import { fetchNeonProfile } from "@/lib/api-client";
-import { cancelNeonOrder, listNeonOrders } from "@/lib/neon-orders";
+import { cancelNeonOrder, listNeonOrders, listNeonShopOrders, updateNeonShopOrder } from "@/lib/neon-orders";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { NEON_API_URL, chooseCatalogue, fetchApiCatalogue } from "@/lib/catalogue-api";
 import {
@@ -130,13 +130,16 @@ export default function App() {
     let alive = true;
     // Never retain another session's locally cached orders in Neon mode.
     setRawState((current) => current ? { ...current, orders: [] } : current);
-    if (profile?.role !== "customer") return () => { alive = false; };
-    void listNeonOrders().then((orders) => {
+    if (profile?.role !== "customer" && profile?.role !== "shop_owner") return () => { alive = false; };
+    const loadOrders = profile.role === "customer" ? listNeonOrders : listNeonShopOrders;
+    void loadOrders().then((orders) => {
       if (!alive) return;
       setRawState((current) => current ? { ...current, orders } : current);
       setRemoteError("");
     }).catch(() => {
-      if (alive) setRemoteError("မှာထားသော Order များကို Neon မှ ပြန်ဖတ်မရပါ — အင်တာနက်ကို စစ်ပေးပါ");
+      if (alive) setRemoteError(profile?.role === "shop_owner"
+        ? "ဆိုင်၏ Order များကို Neon မှ ပြန်ဖတ်မရပါ — အင်တာနက်ကို စစ်ပေးပါ"
+        : "မှာထားသော Order များကို Neon မှ ပြန်ဖတ်မရပါ — အင်တာနက်ကို စစ်ပေးပါ");
     });
     return () => { alive = false; };
   }, [neonMode, profile?.id, profile?.role, state?.schemaVersion]);
@@ -308,7 +311,7 @@ export default function App() {
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
   const tabs = neonMode
-    ? { home: true, cart: true, orders: profile?.role === "customer", owner: false, admin: false, rider: false }
+    ? { home: true, cart: true, orders: profile?.role === "customer", owner: profile?.role === "shop_owner", admin: false, rider: false }
     : visibleTabs(authRequired, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
@@ -316,18 +319,31 @@ export default function App() {
 
   async function handleOrderAction(order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) {
     if (neonMode) {
-      if (profile?.role !== "customer" || action !== "cancel") {
-        showToast("ဤ Order လုပ်ဆောင်ချက်ကို Server ချိတ်ဆက်ပြီးမှ အသုံးပြုနိုင်ပါမည်");
-        return;
-      }
       try {
-        const updated = await cancelNeonOrder(order.id, reason ?? "Customer cancelled");
-        setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, updated) } : st));
-        showToast(`Order ${order.code} ကို ပယ်ပြီးပါပြီ`);
+        if (profile?.role === "customer" && action === "cancel") {
+          const updated = await cancelNeonOrder(order.id, reason ?? "Customer cancelled");
+          setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, updated) } : st));
+          showToast(`Order ${order.code} ကို ပယ်ပြီးပါပြီ`);
+          return;
+        }
+        if (profile?.role === "shop_owner" && ["accept", "reject", "preparing", "ready"].includes(action)) {
+          await updateNeonShopOrder(order.id, action as "accept" | "reject" | "preparing" | "ready", {
+            reason, prepExtraMinutes,
+          });
+          const orders = await listNeonShopOrders();
+          setState((st) => (st ? { ...st, orders } : st));
+          showToast(action === "accept" ? `Order ${order.code} လက်ခံပြီးပါပြီ`
+            : action === "reject" ? `Order ${order.code} ငြင်းပြီးပါပြီ`
+            : action === "preparing" ? "ပြင်ဆင်နေပြီလို့ မှတ်ပြီးပါပြီ" : "Order အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ");
+          return;
+        }
+        showToast("ဤ Order လုပ်ဆောင်ချက်ကို ခွင့်မပြုပါ");
       } catch (error) {
-        showToast(error instanceof Error && error.message.includes("can no longer")
-          ? "ဆိုင်က လက်ခံပြီးဖြစ်သောကြောင့် Order ပယ်လို့မရတော့ပါ"
-          : "Order ပယ်မရပါ — အခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+        const message = error instanceof Error ? error.message : "";
+        showToast(message.includes("Invalid order transition")
+          ? "Order အခြေအနေ ပြောင်းလဲသွားပါပြီ — ပြန်လည်စစ်ဆေးပါ"
+          : message.includes("Reject reason required") ? "ငြင်းပယ်ရသည့် အကြောင်းရင်း ထည့်ပေးပါ"
+          : "Order လုပ်ဆောင်ချက် မအောင်မြင်ပါ — ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
       }
       return;
     }
@@ -467,10 +483,17 @@ export default function App() {
             onBrowseOrders={() => setView("orders")} />
         )}
         {view === "owner" && (
-          <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
-            ownShopId={authRequired && profile?.role === "shop_owner" ? profile.shopId : undefined}
-            ownerId={authRequired && profile?.role === "shop_owner" ? profile.id : undefined}
-            ownerName={authRequired && profile?.role === "shop_owner" ? profile.name : undefined} />
+          {neonMode ? (
+            profile?.role === "shop_owner" && state.shops.some((shop) => shop.id === profile.shopId)
+              ? <OwnerOrders state={state} shop={state.shops.find((shop) => shop.id === profile.shopId)!}
+                  onAction={handleOrderAction} showToast={showToast} />
+              : <EmptyState title="ဆိုင်အချက်အလက် မရရှိသေးပါ" body="Admin က သတ်မှတ်ပေးထားသော ဆိုင်အချက်အလက်ကို ပြန်စစ်ပေးပါ။" />
+          ) : (
+            <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
+              ownShopId={authRequired && profile?.role === "shop_owner" ? profile.shopId : undefined}
+              ownerId={authRequired && profile?.role === "shop_owner" ? profile.id : undefined}
+              ownerName={authRequired && profile?.role === "shop_owner" ? profile.name : undefined} />
+          )}
         )}
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
