@@ -56,10 +56,10 @@ jobs:
       - name: Validate required Development configuration
         run: |
           set -euo pipefail
-          test -n "$NEXT_PUBLIC_NEON_AUTH_URL"
-          test -n "$NEXT_PUBLIC_NEON_API_URL"
-          test -n "$E2E_TEST_EMAIL"
-          test -n "$E2E_TEST_PASSWORD"
+          : "${NEXT_PUBLIC_NEON_AUTH_URL:?Missing Development Neon Auth URL}"
+          : "${NEXT_PUBLIC_NEON_API_URL:?Missing Development Neon API URL}"
+          : "${E2E_TEST_EMAIL:?Missing GitHub Actions secret E2E_TEST_EMAIL}"
+          : "${E2E_TEST_PASSWORD:?Missing GitHub Actions secret E2E_TEST_PASSWORD}"
           case "$NEXT_PUBLIC_NEON_API_URL" in
             https://br-cool-grass-bid0kcxw-smhapi.compute.*) ;;
             *) echo "Refusing to run against a non-Development Neon API URL"; exit 1 ;;
