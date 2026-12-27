@@ -175,9 +175,10 @@ export async function listNeonRiderOrders(): Promise<Order[]> {
   return page.orders.map(mapNeonOrder);
 }
 
-export async function listNeonAdminOrders(status = "all"): Promise<Order[]> {
+export async function listNeonAdminOrders(status = "all", offset = 0): Promise<Order[]> {
+  if (!Number.isInteger(offset) || offset < 0 || offset > 10000) throw new Error("Invalid Admin order offset");
   const page = await neonApiRequest<OrdersResponse>(
-    `/v1/admin/orders?status=${encodeURIComponent(status)}&limit=100&offset=0`,
+    `/v1/admin/orders?status=${encodeURIComponent(status)}&limit=100&offset=${offset}`,
   );
   return page.orders.map(mapNeonOrder);
 }
