@@ -5,6 +5,7 @@ vi.mock("../neon-auth", () => ({ getNeonAuthAccessToken: getToken }));
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.resetModules();
   vi.resetAllMocks();
 });
