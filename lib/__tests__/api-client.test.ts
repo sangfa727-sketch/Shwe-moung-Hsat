@@ -58,4 +58,57 @@ describe("Neon API client", () => {
       name: "NeonApiError", status: 403, requestId: "req-2",
     });
   });
+  it("resolves the exact server-provisioned role and maps its resource IDs", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "https://api.example.test");
+    getToken.mockResolvedValue("jwt-value");
+    const forbidden = () => new Response(
+      JSON.stringify({ error: "Account is not provisioned for this app", requestId: "no-role" }),
+      { status: 403, headers: { "Content-Type": "application/json" } },
+    );
+    const customer = new Response(JSON.stringify({
+      user: { user_id: "u-owner", display_name: "Owner", phone: "09123456789" },
+      roles: ["shop_owner"],
+      resources: { shops: [{ id: "shop-1", name: "Shop", approval_status: "approved", is_suspended: false }] },
+      requestId: "owner-ok",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(forbidden())
+      .mockResolvedValueOnce(customer);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const api = await import("../api-client");
+    await expect(api.fetchNeonProfile()).resolves.toEqual({
+      id: "u-owner", role: "shop_owner", name: "Owner", phone: "09123456789",
+      shopId: "shop-1", riderId: null,
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "https://api.example.test/v1/me?context=customer", expect.any(Object));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "https://api.example.test/v1/me?context=shop_owner", expect.any(Object));
+  });
+
+  it("fails closed for ambiguous Shop Owner resources and accounts with no matching role", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "https://api.example.test");
+    getToken.mockResolvedValue("jwt-value");
+    const twoShops = new Response(JSON.stringify({
+      user: { user_id: "u-owner", display_name: "Owner", phone: null },
+      roles: ["shop_owner"],
+      resources: { shops: [
+        { id: "shop-1", name: "One", approval_status: "approved", is_suspended: false },
+        { id: "shop-2", name: "Two", approval_status: "approved", is_suspended: false },
+      ] },
+      requestId: "owner-multi",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 403 }))
+      .mockResolvedValueOnce(twoShops));
+    const api = await import("../api-client");
+    await expect(api.fetchNeonProfile()).rejects.toThrow("exactly one provisioned shop");
+
+    vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "Account is not provisioned for this app" }), { status: 403 }),
+    ));
+    const apiAgain = await import("../api-client");
+    await expect(apiAgain.fetchNeonProfile()).rejects.toMatchObject({ status: 403 });
+  });
+
 });
