@@ -38,10 +38,13 @@ function onlineLabel(r: Rider): string {
 
 type RiderTab = "queue" | "earnings" | "profile";
 
-export function RiderView({ state, setState, showToast, lockedRiderId }: {
+export function RiderView({ state, setState, showToast, lockedRiderId, neonMode = false, onNeonOnline, onNeonDelivery }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   /** Connected mode: အကောင့်နဲ့ ချိတ်ထားတဲ့ rider — ပြောင်းလို့မရ။ */
   lockedRiderId?: string | null;
+  neonMode?: boolean;
+  onNeonOnline?: (isOnline: boolean) => Promise<void>;
+  onNeonDelivery?: (orderId: string, action: "pickup" | "delivered" | "failed", options?: { codCollectedMmk?: number; codNote?: string; reason?: string }) => Promise<void>;
 }) {
   const now = useNow();
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -51,6 +54,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
   const detail = detailId ? state.orders.find((o) => o.id === detailId) ?? null : null;
 
   if (!rider) {
+    if (neonMode) return <EmptyState title="Rider အချက်အလက် မရရှိပါ" body="ဤအကောင့်အတွက် Admin က Rider resource ကို provision လုပ်ထားခြင်း ရှိမရှိ ပြန်စစ်ပေးပါ။" />;
     return (
       <div className="rise space-y-3">
         <SectionTitle>Rider အပိုင်း</SectionTitle>
@@ -98,6 +102,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
       <RiderOrderDetail
         key={detail.id} state={state} setState={setState} showToast={showToast}
         order={detail} rider={rider} now={now} onBack={() => setDetailId(null)}
+        neonMode={neonMode} onNeonDelivery={onNeonDelivery}
       />
     );
   }
@@ -109,6 +114,12 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
 
   const riderId = rider.id;
   function setOnline(v: boolean) {
+    if (neonMode) {
+      if (!onNeonOnline) { showToast("Rider API မရရှိပါ"); return; }
+      void onNeonOnline(v).then(() => showToast(v ? "Server မှ Online အတည်ပြုပြီးပါပြီ" : "Server မှ Offline အတည်ပြုပြီးပါပြီ"))
+        .catch((error) => showToast(error instanceof Error ? error.message : "Online အခြေအနေ ပြောင်းလဲမရပါ"));
+      return;
+    }
     setState((st) => (st ? {
       ...st,
       riders: st.riders.map((r) => (r.id === riderId ? { ...r, isOnline: v } : r)),
@@ -186,12 +197,12 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
         <RiderQueueList queue={queue} now={now} onOpen={setDetailId} />
       )}
       {tab === "earnings" && (
-        <RiderEarnings state={state} rider={rider} now={now} showToast={showToast} onOpen={setDetailId} />
+        <RiderEarnings state={state} rider={rider} now={now} showToast={showToast} onOpen={setDetailId} serverManaged={neonMode} />
       )}
       {tab === "profile" && (
         <RiderProfile
           state={state} setState={setState} rider={rider} showToast={showToast}
-          locked={Boolean(lockedRiderId)} online={online}
+          locked={Boolean(lockedRiderId)} online={online} serverManaged={neonMode}
           onToggleOnline={() => (online && queue.pickup.length + queue.delivering.length > 0 ? setOfflineConfirm(true) : setOnline(!online))}
         />
       )}
@@ -335,9 +346,11 @@ function ChangeCalculator({ total, given, setGiven }: {
   );
 }
 
-function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBack }: {
+function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBack, neonMode = false, onNeonDelivery }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   order: Order; rider: Rider; now: number; onBack: () => void;
+  neonMode?: boolean;
+  onNeonDelivery?: (orderId: string, action: "pickup" | "delivered" | "failed", options?: { codCollectedMmk?: number; codNote?: string; reason?: string }) => Promise<void>;
 }) {
   const [sheet, setSheet] = useState<"deliver" | "fail" | "pickup-warn" | null>(null);
   const [codInput, setCodInput] = useState(String(order.total));
@@ -348,12 +361,26 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   const [noteInput, setNoteInput] = useState("");
   const shop = state.shops.find((s) => s.id === order.shopId);
   const shopWard = shop ? state.wards.find((w) => w.id === shop.wardId) : undefined;
+  const shopPhone = shop?.phone ?? order.shopPhone;
+  const shopAddress = shop?.address ?? order.shopAddress;
+  const shopLandmark = shop?.landmark ?? order.shopLandmark;
   const collect = amountToCollect(order);
   const overdue = isOverdue(order, now);
   const checked = pickedCount(order);
   const step = order.status === "delivered" ? 3 : order.status === "picked_up" ? 2 : 1;
 
-  function doPickup() {
+  async function doPickup() {
+    if (neonMode) {
+      if (!onNeonDelivery) { setError("Rider API မရရှိပါ"); return; }
+      try {
+        await onNeonDelivery(order.id, "pickup");
+        setSheet(null);
+        showToast(`Order ${order.code} ကို Server မှ ယူပြီးကြောင်း အတည်ပြုပြီးပါပြီ`);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Pickup မအောင်မြင်ပါ — Order အခြေအနေကို ပြန်စစ်ပါ");
+      }
+      return;
+    }
     const r = pickupOrder(order);
     if (!r.ok) { showToast("အခု ယူလို့မရသေးပါ — ဆိုင် အသင့်ဖြစ်မှ ယူပါ"); return; }
     applyOrder(setState, r.order);
@@ -361,7 +388,27 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
     showToast(`Order ${order.code} ကို ယူပြီးပါပြီ — ပို့ဆောင်နေပါတယ်`);
   }
 
-  function doDeliver() {
+  async function doDeliver() {
+    if (neonMode) {
+      if (!onNeonDelivery) { setError("Rider API မရရှိပါ"); return; }
+      const amount = order.paymentMethod === "cod" ? Number(codInput) : 0;
+      if (!Number.isSafeInteger(amount) || amount < 0) { setError("ကောက်ခဲ့သည့် ငွေပမာဏ မှန်ကန်စွာ ထည့်ပါ"); return; }
+      try {
+        await onNeonDelivery(order.id, "delivered", {
+          codCollectedMmk: amount,
+          ...(codNote.trim() ? { codNote: codNote.trim() } : {}),
+        });
+        setSheet(null);
+        showToast(`Order ${order.code} ကို Server မှ ပို့ဆောင်ပြီးကြောင်း အတည်ပြုပြီးပါပြီ`);
+        onBack();
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "";
+        setError(message.includes("COD note required")
+          ? "ကောက်တဲ့ငွေက စုစုပေါင်းနဲ့ မတူရင် အကြောင်းရင်း မှတ်ချက်ထည့်ပေးပါ"
+          : message || "ပို့ဆောင်ပြီး အတည်ပြုမရပါ — Order အခြေအနေကို ပြန်စစ်ပါ");
+      }
+      return;
+    }
     const r = deliverOrder(order, {
       codCollected: order.paymentMethod === "cod" ? Number(codInput) : 0,
       codNote,
@@ -382,7 +429,20 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
     onBack();
   }
 
-  function doFail() {
+  async function doFail() {
+    if (neonMode) {
+      if (!onNeonDelivery) { setError("Rider API မရရှိပါ"); return; }
+      if (!failReason.trim()) { setError("အကြောင်းရင်း ရွေးပေးပါ သို့မဟုတ် ရေးပေးပါ"); return; }
+      try {
+        await onNeonDelivery(order.id, "failed", { reason: failReason.trim() });
+        setSheet(null);
+        showToast("ပို့လို့မရကြောင်း Server မှ မှတ်တမ်းတင်ပြီးပါပြီ");
+        onBack();
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "ပို့မရကြောင်း မှတ်တမ်းတင်မရပါ");
+      }
+      return;
+    }
     const r = failDelivery(order, failReason);
     if (!r.ok) { setError("အကြောင်းရင်း ရွေးပေးပါ သို့မဟုတ် ရေးပေးပါ"); return; }
     applyOrder(setState, r.order);
@@ -436,11 +496,11 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
             <p className="text-[16px] font-extrabold">၁။ ဆိုင်မှာ ယူရန်</p>
             <p className="mt-0.5 text-ink/80">
               <b>{order.shopName}</b>{shopWard ? ` · ${shopWard.name}` : ""}
-              {shop?.address ? <span className="block">{shop.address}{shop.landmark ? ` (${shop.landmark})` : ""}</span> : null}
+              {shopAddress ? <span className="block">{shopAddress}{shopLandmark ? ` (${shopLandmark})` : ""}</span> : null}
             </p>
             <div className="mt-2 grid grid-cols-2 gap-2">
-              {shop?.phone ? (
-                <a href={`tel:${shop.phone}`} data-testid="rider-call-shop"
+              {shopPhone ? (
+                <a href={`tel:${shopPhone}`} data-testid="rider-call-shop"
                   className="flex min-h-[50px] items-center justify-center rounded-full bg-teal px-3 font-extrabold text-primary-pale active:scale-[0.98]">
                   ဆိုင်ကို ဖုန်းခေါ်ရန်
                 </a>
@@ -452,12 +512,19 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
               </a>
             </div>
 
-            <p className="mt-3 font-extrabold">ပစ္စည်း စစ်ရန် ({checked}/{order.items.length})</p>
+            <p className="mt-3 font-extrabold">{neonMode ? "Server Order ပစ္စည်းစာရင်း" : `ပစ္စည်း စစ်ရန် (${checked}/${order.items.length})`}</p>
+            {neonMode && <p className="text-xs text-ink/55">ဤစာရင်းသည် Server မှရရှိသော Order snapshot ဖြစ်သည်။ Checklist မှတ်သားမှုကို Server က မသိမ်းသေးပါ။</p>}
             <div className="mt-1.5 space-y-1.5">
               {order.items.map((item, idx) => {
                 const key = pickedItemKey(item, idx);
-                const on = (order.pickedItemKeys ?? []).includes(key);
-                return (
+                const on = !neonMode && (order.pickedItemKeys ?? []).includes(key);
+                return neonMode ? (
+                  <div key={key} className="flex min-h-[48px] items-center gap-3 rounded-2xl bg-white px-3 ring-1 ring-primary/20">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/10 text-ink/55">{idx + 1}</span>
+                    <span className="min-w-0 flex-1 font-bold">{item.name}{item.option ? ` (${item.option})` : ""} × {item.qty}</span>
+                    <span className="shrink-0 font-semibold text-ink/60">{formatMMK(item.unitPrice * item.qty)}</span>
+                  </div>
+                ) : (
                   <button
                     key={key} type="button" data-testid={`rider-check-${idx}`} aria-pressed={on}
                     onClick={() => applyOrder(setState, togglePickedItem(order, key))}
@@ -528,18 +595,20 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
                 <b>{formatClock(n.at)}</b> · {n.text}
               </p>
             ))}
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              <Chip testId="rider-unreachable" onClick={() => addNote("Customer ဖုန်းမကိုင်ပါ")}>ဖုန်းမကိုင် မှတ်ရန်</Chip>
-              <Chip testId="rider-arrived-note" onClick={() => addNote("လိပ်စာရှေ့ ရောက်ပြီ")}>ရောက်ပြီ မှတ်ရန်</Chip>
-            </div>
-            <div className="mt-2 flex gap-2">
-              <input data-testid="rider-note-input" value={noteInput} onChange={(e) => setNoteInput(e.target.value)}
-                className={inputCls} placeholder="အခြား မှတ်ချက် ရေးရန်" aria-label="Rider မှတ်ချက်" />
-              <button type="button" data-testid="rider-note-add" onClick={() => addNote(noteInput)}
-                className="min-h-[50px] shrink-0 rounded-2xl bg-teal px-5 font-extrabold text-primary-pale active:scale-[0.98]">
-                မှတ်ရန်
-              </button>
-            </div>
+            {!neonMode && <>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <Chip testId="rider-unreachable" onClick={() => addNote("Customer ဖုန်းမကိုင်ပါ")}>ဖုန်းမကိုင် မှတ်ရန်</Chip>
+                <Chip testId="rider-arrived-note" onClick={() => addNote("လိပ်စာရှေ့ ရောက်ပြီ")}>ရောက်ပြီ မှတ်ရန်</Chip>
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input data-testid="rider-note-input" value={noteInput} onChange={(e) => setNoteInput(e.target.value)}
+                  className={inputCls} placeholder="အခြား မှတ်ချက် ရေးရန်" aria-label="Rider မှတ်ချက်" />
+                <button type="button" data-testid="rider-note-add" onClick={() => addNote(noteInput)}
+                  className="min-h-[50px] shrink-0 rounded-2xl bg-teal px-5 font-extrabold text-primary-pale active:scale-[0.98]">
+                  မှတ်ရန်
+                </button>
+              </div>
+            </>}
           </div>
         </div>
       </section>
@@ -564,7 +633,7 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
       <div className="space-y-2">
         {order.status === "assigned" && (
           <button type="button" data-testid="rider-pickup"
-            onClick={() => (allItemsPicked(order) ? doPickup() : setSheet("pickup-warn"))}
+            onClick={() => (neonMode || allItemsPicked(order) ? doPickup() : setSheet("pickup-warn"))}
             className="primary-grad min-h-[64px] w-full rounded-full px-5 text-[17px] font-extrabold text-primary-ink shadow-primary ring-1 ring-primary/50 transition active:scale-[0.98]">
             ဆိုင်က ယူပြီ — ပို့ဆောင်မယ်
           </button>
@@ -658,8 +727,8 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   );
 }
 
-function RiderEarnings({ state, rider, now, showToast, onOpen }: {
-  state: AppState; rider: Rider; now: number; showToast: (m: string) => void; onOpen: (id: string) => void;
+function RiderEarnings({ state, rider, now, showToast, onOpen, serverManaged = false }: {
+  state: AppState; rider: Rider; now: number; showToast: (m: string) => void; onOpen: (id: string) => void; serverManaged?: boolean;
 }) {
   const today = riderStats(state.orders, rider.id, now, 1);
   const week = riderStats(state.orders, rider.id, now, 7);
@@ -698,11 +767,11 @@ function RiderEarnings({ state, rider, now, showToast, onOpen }: {
   return (
     <div className="space-y-3">
       {statCard("ဒီနေ့", today, "rider-earnings-today")}
-      <p className={`rounded-[16px] px-4 py-3 font-bold ring-1 ${handedIn ? "bg-success-soft text-success ring-success/30" : "bg-primary-soft text-teal ring-primary/30"}`} data-testid="rider-cod-handed">
-        {handedIn
-          ? "✓ ဒီနေ့ COD ငွေ Admin ကို အပ်ပြီး မှတ်ထားပါတယ်"
-          : `ဒီနေ့ COD ${formatMMK(today.codCollected)} Admin ကို အပ်ရန် ကျန်ပါတယ်`}
-      </p>
+      {!serverManaged ? (
+        <p className={`rounded-[16px] px-4 py-3 font-bold ring-1 ${handedIn ? "bg-success-soft text-success ring-success/30" : "bg-primary-soft text-teal ring-primary/30"}`} data-testid="rider-cod-handed">
+          {handedIn ? "✓ ဒီနေ့ COD ငွေ Admin ကို အပ်ပြီး မှတ်ထားပါတယ်" : `ဒီနေ့ COD ${formatMMK(today.codCollected)} Admin ကို အပ်ရန် ကျန်ပါတယ်`}
+        </p>
+      ) : <p className="rounded-[16px] bg-primary-soft px-4 py-3 text-sm font-semibold text-teal">COD အပ်နှံမှုအခြေအနေကို Server-side Settlement API ချိတ်ဆက်ပြီးမှ အတည်ပြုဖော်ပြပါမည်။</p>}
       {statCard("နောက်ဆုံး ၇ ရက်", week, "rider-earnings-week")}
 
       <section className="card-premium rounded-[18px] p-4" aria-label="၇ ရက် ပို့ဆောင်ခ">
@@ -719,10 +788,10 @@ function RiderEarnings({ state, rider, now, showToast, onOpen }: {
         <p className="mt-2 text-xs text-ink/55">ပို့ဆောင်ခ ဝေစု မသတ်မှတ်ရသေးလို့ စုစုပေါင်းကိုပဲ ပြထားပါတယ် — ကိုယ်ရမယ့်ငွေလို့ မဆိုလိုပါ။</p>
       </section>
 
-      <button type="button" data-testid="rider-copy-summary" onClick={copySummary}
+      {!serverManaged && <button type="button" data-testid="rider-copy-summary" onClick={copySummary}
         className="min-h-[54px] w-full rounded-full bg-teal font-extrabold text-primary-pale shadow active:scale-[0.98]">
         နေ့စဉ်အကျဉ်း ကူးရန်
-      </button>
+      </button>}
 
       <h3 className="text-[17px] font-extrabold">ပို့ဆောင်မှု မှတ်တမ်း (၇ ရက်)</h3>
       {history.length === 0 && <EmptyState title="မှတ်တမ်း မရှိသေးပါ" body="ပို့ဆောင်ပြီးတဲ့ order တွေ ဒီနေရာမှာ ပေါ်လာပါမယ်။" />}
@@ -743,9 +812,9 @@ function RiderEarnings({ state, rider, now, showToast, onOpen }: {
   );
 }
 
-function RiderProfile({ state, setState, rider, showToast, locked, online, onToggleOnline }: {
+function RiderProfile({ state, setState, rider, showToast, locked, online, onToggleOnline, serverManaged = false }: {
   state: AppState; setState: SetState; rider: Rider; showToast: (m: string) => void;
-  locked: boolean; online: boolean; onToggleOnline: () => void;
+  locked: boolean; online: boolean; onToggleOnline: () => void; serverManaged?: boolean;
 }) {
   const [name, setName] = useState(rider.name);
   const [phone, setPhone] = useState(rider.phone);
@@ -772,6 +841,9 @@ function RiderProfile({ state, setState, rider, showToast, locked, online, onTog
     <div className="space-y-3">
       <section className="card-premium space-y-3 rounded-[18px] p-4">
         <h3 className="text-[16px] font-extrabold">ကိုယ်ရေးအချက်အလက်</h3>
+        {serverManaged ? (
+          <div className="space-y-2 text-sm"><p><b>နာမည်:</b> {rider.name}</p><p><b>ဖုန်း:</b> {rider.phone}</p><p><b>ယာဉ်:</b> {rider.vehicleNote || "မသတ်မှတ်ရသေး"}</p><p className="text-xs text-ink/55">ကိုယ်ရေးအချက်အလက်ကို Admin မှ စီမံသည်။</p></div>
+        ) : <>
         <Field label="နာမည်">
           <input data-testid="rider-profile-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
         </Field>
@@ -783,6 +855,7 @@ function RiderProfile({ state, setState, rider, showToast, locked, online, onTog
         </Field>
         {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
         <PrimaryBtn testId="rider-profile-save" onClick={save}>သိမ်းရန်</PrimaryBtn>
+        </>}
       </section>
 
       <section className="card-premium rounded-[18px] p-4">

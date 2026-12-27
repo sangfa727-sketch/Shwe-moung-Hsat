@@ -8,6 +8,7 @@ const RATE_LIMIT_SCRIPT = [
 export const RATE_LIMIT_POLICIES = Object.freeze({
   profileRead: Object.freeze({ scope: "profile-read", limit: 60, windowMs: 60_000 }),
   profileWrite: Object.freeze({ scope: "profile-write", limit: 10, windowMs: 60_000 }),
+  ownerBootstrap: Object.freeze({ scope: "owner-bootstrap", limit: 3, windowMs: 60_000 }),
 });
 
 const MAX_LOCAL_COUNTERS = 10_000;

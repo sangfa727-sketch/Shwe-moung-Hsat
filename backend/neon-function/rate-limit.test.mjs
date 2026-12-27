@@ -191,6 +191,7 @@ describe("createRateLimiter", () => {
     expect(RATE_LIMIT_POLICIES).toEqual({
       profileRead: { scope: "profile-read", limit: 60, windowMs: 60_000 },
       profileWrite: { scope: "profile-write", limit: 10, windowMs: 60_000 },
+      ownerBootstrap: { scope: "owner-bootstrap", limit: 3, windowMs: 60_000 },
     });
   });
 });

@@ -152,6 +152,10 @@ export interface Order {
   code: string;
   shopId: string;
   shopName: string; // snapshot
+  /** Server-provided shop contact/location snapshots for assigned riders. */
+  shopPhone?: string;
+  shopAddress?: string;
+  shopLandmark?: string;
   customerName: string;
   phone: string;
   wardId: string;

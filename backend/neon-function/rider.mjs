@@ -12,7 +12,8 @@ const ORDER_COLUMNS = `o.id, o.code, o.shop_id, o.shop_name_snapshot,
   o.customer_name, o.customer_phone, o.ward_id, o.ward_name_snapshot,
   o.delivery_address, o.landmark, o.customer_note, o.payment_method,
   o.subtotal_mmk, o.delivery_fee_mmk, o.total_mmk, o.eta_minutes,
-  o.placed_at, o.eta_deadline, o.status, o.rider_id, o.rider_name_snapshot,
+  o.placed_at, o.eta_deadline, o.accept_deadline, o.status, o.end_reason,
+  o.prep_extra_minutes, o.rider_id, o.rider_name_snapshot,
   o.rider_phone_snapshot, o.assigned_at, o.ready_at, o.picked_up_at,
   o.delivered_at, o.cod_collected_mmk, o.cod_note, o.delivery_fail_reason,
   o.failed_at, s.phone AS shop_phone, s.address AS shop_address,
@@ -29,7 +30,9 @@ function mapOrder(r) {
     customerNote: r.customer_note, paymentMethod: r.payment_method,
     subtotalMmk: money(r.subtotal_mmk), deliveryFeeMmk: money(r.delivery_fee_mmk),
     totalMmk: money(r.total_mmk), etaMinutes: r.eta_minutes,
-    placedAt: r.placed_at, etaDeadline: r.eta_deadline, status: r.status,
+    placedAt: r.placed_at, etaDeadline: r.eta_deadline,
+    acceptDeadline: r.accept_deadline, endReason: r.end_reason,
+    prepExtraMinutes: r.prep_extra_minutes, status: r.status,
     riderId: r.rider_id, riderName: r.rider_name_snapshot,
     riderPhone: r.rider_phone_snapshot, assignedAt: r.assigned_at,
     readyAt: r.ready_at, pickedUpAt: r.picked_up_at, deliveredAt: r.delivered_at,
@@ -52,7 +55,7 @@ function parsePage(url) {
 }
 async function requireRole(client, userId, role) {
   const r = await client.query(
-    "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = $2",
+    "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = $2 FOR SHARE",
     [userId, role],
   );
   return r.rowCount > 0;
@@ -193,7 +196,28 @@ export async function handleRider({ pool, user, method, url, body }) {
            ORDER BY o.eta_deadline ASC LIMIT $2 OFFSET $3`,
           [rider.id, page.limit, page.offset],
         );
-        return { status: 200, body: { orders: r.rows.map(mapOrder), ...page } };
+        const orderIds = r.rows.map((row) => row.id);
+        const itemRows = orderIds.length ? await client.query(
+          `SELECT order_id, id, menu_item_id, item_name_snapshot, option_snapshot,
+                  unit_price_mmk, quantity, line_note, line_total_mmk
+           FROM public.order_items WHERE order_id = ANY($1::uuid[])
+           ORDER BY order_id, id`,
+          [orderIds],
+        ) : { rows: [] };
+        const itemsByOrder = new Map();
+        for (const item of itemRows.rows) {
+          const items = itemsByOrder.get(item.order_id) ?? [];
+          items.push({
+            id: item.id, menuItemId: item.menu_item_id, name: item.item_name_snapshot,
+            option: item.option_snapshot, unitPriceMmk: money(item.unit_price_mmk),
+            quantity: item.quantity, note: item.line_note, lineTotalMmk: money(item.line_total_mmk),
+          });
+          itemsByOrder.set(item.order_id, items);
+        }
+        const orders = r.rows.map((row) => ({
+          ...mapOrder(row), items: itemsByOrder.get(row.id) ?? [],
+        }));
+        return { status: 200, body: { orders, ...page } };
       }
       if (method === "GET" && orderId && !action) {
         const r = await client.query(

@@ -1,7 +1,8 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, Order, OrderStatus, PaymentMethod, Shop, Ward } from "@/lib/types";
 import { cartTotals, formatMMK, unitPriceWithOption } from "@/lib/logic";
+import { createNeonOrder } from "@/lib/neon-orders";
 import {
   PAYMENT_LABELS, STATUS_LABELS, createOrder, filterOrders, isActiveOrder,
   isOverdue, isUnassignedReady, isValidMyanmarPhone, normalizePhone, replaceOrder, type OrderAction,
@@ -250,9 +251,10 @@ const PAYMENT_NOTES: Record<PaymentMethod, string> = {
   wave: "ဆိုင်က အတည်ပြုပြီးမှ လွှဲပါ — app ထဲက တိုက်ရိုက်လွှဲလို့ မရသေးပါ",
 };
 
-export function Checkout({ state, setState, selectedWard, onBack, onDone, showToast }: {
+export function Checkout({ state, setState, selectedWard, onBack, onDone, showToast, neonMode = false }: {
   state: AppState; setState: SetState; selectedWard: Ward;
   onBack: () => void; onDone: (order: Order) => void; showToast: (m: string) => void;
+  neonMode?: boolean;
 }) {
   const shop = state.shops.find((s) => s.id === state.cart.shopId);
   const totals = cartTotals(state.cart, state.items, shop, selectedWard);
@@ -269,6 +271,7 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
   const [payment, setPayment] = useState<PaymentMethod>("cod");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const idempotencyKey = useRef<string | null>(null);
 
   // Prefill the default address's ward once, so fee/total match it.
   useEffect(() => {
@@ -288,8 +291,8 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
     );
   }
 
-  function submit() {
-    if (submitting) return; // duplicate-submit guard
+  async function submit() {
+    if (submitting) return;
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.name = "နာမည် ထည့်ပေးပါ";
     if (!isValidMyanmarPhone(phone)) errs.phone = "ဖုန်းနံပါတ် မှန်အောင် ထည့်ပေးပါ (ဥပမာ 09123456789)";
@@ -297,17 +300,52 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
+    if (neonMode) {
+      if (!shop?.id || !selectedWard?.id) {
+        showToast("ဆိုင် သို့မဟုတ် ရပ်ကွက် အချက်အလက် မပြည့်စုံပါ");
+        return;
+      }
+      if (!idempotencyKey.current) idempotencyKey.current = crypto.randomUUID();
+      setSubmitting(true);
+      try {
+        const result = await createNeonOrder({
+          cart: state.cart, customerName: name, customerPhone: phone,
+          wardId: selectedWard.id, deliveryAddress: address, landmark,
+          customerNote: note, paymentMethod: payment, idempotencyKey: idempotencyKey.current,
+        });
+        idempotencyKey.current = null;
+        setState((st) => {
+          if (!st) return st;
+          let cust = { ...ensureCustomer(st.customer), name: name.trim(), phone: normalizePhone(phone) };
+          const duplicate = cust.addresses.some((a) => a.wardId === selectedWard.id && a.address === address.trim());
+          if (saveAddress && !duplicate) cust = upsertAddress(cust, {
+            label: addressLabel, wardId: selectedWard.id, address, landmark,
+            isDefault: cust.addresses.length === 0,
+          });
+          return { ...st, customer: cust };
+        });
+        onDone(result.order);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        showToast(
+          message.includes("Shop is closed") ? "ဆိုင် ပိတ်သွားပါပြီ"
+          : message.includes("Below minimum order") ? `အနည်းဆုံး ${formatMMK(shop.minOrder ?? 0)} ဖိုး မှာပေးပါ`
+          : message.includes("Item sold out") ? "ခြင်းထဲက ပစ္စည်းတစ်ခု ကုန်သွားပါပြီ — ခြင်းကို စစ်ပေးပါ"
+          : "Order တင်မအောင်မြင်ပါ — အင်တာနက်နှင့် Order အချက်အလက်ကို စစ်ပြီး ထပ်ကြိုးစားပါ",
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     const result = createOrder({
-      cart: state.cart,
-      items: state.items,
-      shop,
-      ward: selectedWard,
+      cart: state.cart, items: state.items, shop, ward: selectedWard,
       input: { customerName: name, phone, address, landmark, note, paymentMethod: payment },
       acceptTimeoutMinutes: state.settings.acceptTimeoutMinutes,
       existingOrderCount: state.orders.length,
     });
     if (!result.ok) {
-      setSubmitting(false);
       showToast(
         result.reason === "shop-closed" ? "ဆိုင် ပိတ်သွားပါပြီ"
         : result.reason === "below-minimum" ? `အနည်းဆုံး ${formatMMK(shop?.minOrder ?? 0)} ဖိုး မှာပေးပါ`
@@ -317,19 +355,14 @@ export function Checkout({ state, setState, selectedWard, onBack, onDone, showTo
       return;
     }
     setSubmitting(true);
-    // Remember profile (and the address, if asked) for next time.
     setState((st) => {
       if (!st) return st;
       let cust = { ...ensureCustomer(st.customer), name: name.trim(), phone: normalizePhone(phone) };
-      const duplicate = cust.addresses.some(
-        (a) => a.wardId === selectedWard.id && a.address === address.trim(),
-      );
-      if (saveAddress && !duplicate) {
-        cust = upsertAddress(cust, {
-          label: addressLabel, wardId: selectedWard.id,
-          address, landmark, isDefault: cust.addresses.length === 0,
-        });
-      }
+      const duplicate = cust.addresses.some((a) => a.wardId === selectedWard.id && a.address === address.trim());
+      if (saveAddress && !duplicate) cust = upsertAddress(cust, {
+        label: addressLabel, wardId: selectedWard.id, address, landmark,
+        isDefault: cust.addresses.length === 0,
+      });
       return { ...st, customer: cust };
     });
     onDone(result.order);

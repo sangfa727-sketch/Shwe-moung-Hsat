@@ -12,6 +12,7 @@ import { handleCustomerAccount } from "./customer-account.mjs";
 import { handleOrders } from "./orders.mjs";
 import { handleRider } from "./rider.mjs";
 import { handleAdmin } from "./admin.mjs";
+import { handleOwner } from "./owner.mjs";
 
 const { Pool } = pg;
 const allowedOrigins = new Set([
@@ -116,6 +117,47 @@ export default {
         return json(request, { error: "Service unavailable", requestId: id }, 503, id);
       }
     }
+    if (url.pathname === "/v1/owner/bootstrap" && request.method === "POST") {
+      const user = await authenticate(request);
+      if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.ownerBootstrap, id);
+      if (limited) return limited;
+      const parsed = await readJsonLimited(request, 4000);
+      if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
+      const name = typeof parsed.value?.name === "string" ? parsed.value.name.trim() : "";
+      const phone = typeof parsed.value?.phone === "string" ? normalizePhone(parsed.value.phone) : "";
+      if (!name || name.length > 120 || (phone && !isValidMyanmarPhone(phone))) {
+        return json(request, { error: "Invalid App Owner profile details", requestId: id }, 400, id);
+      }
+      try {
+        const result = await inAuthenticatedTransaction(pool, user, async (client) => {
+          const outcome = await client.query(
+            "SELECT private.bootstrap_primary_owner($1::uuid, $2::text, $3::text) AS result",
+            [user.id, name, phone || null],
+          );
+          return outcome.rows?.[0]?.result;
+        });
+        if (result?.status === "created" || result?.status === "already_owner") {
+          return json(request, { owner: true, created: result.status === "created", requestId: id },
+            result.status === "created" ? 201 : 200, id);
+        }
+        if (result?.status === "email_not_verified") {
+          return json(request, { error: "Email verification is required before App Owner activation", requestId: id }, 403, id);
+        }
+        if (result?.status === "wrong_identity") {
+          return json(request, { error: "This identity is not eligible for App Owner registration", requestId: id }, 403, id);
+        }
+        if (result?.status === "owner_already_claimed") {
+          return json(request, { error: "The primary App Owner has already been registered", requestId: id }, 409, id);
+        }
+        if (result?.status === "role_conflict") {
+          return json(request, { error: "This account already has an application role", requestId: id }, 409, id);
+        }
+        return json(request, { error: "App Owner registration could not be completed", requestId: id }, 409, id);
+      } catch {
+        return json(request, { error: "App Owner registration failed", requestId: id }, 500, id);
+      }
+    }
     if (url.pathname === "/v1/me" && request.method === "PATCH") {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
@@ -149,7 +191,7 @@ export default {
       const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.profileRead, id);
       if (limited) return limited;
       const appContext = url.searchParams.get("context") || "customer";
-      if (!["customer", "shop_owner", "rider"].includes(appContext)) {
+      if (!["customer", "shop_owner", "rider", "admin"].includes(appContext)) {
         return json(request, { error: "Invalid app context", requestId: id }, 400, id);
       }
       let signCustomerBootstrap;
@@ -168,8 +210,18 @@ export default {
           let profile;
           let bootstrapStatus = null;
           if (appContext === "customer") {
+            // The designated Owner identity must use the explicit, verified Owner
+            // bootstrap path; it must never be silently assigned the Customer role.
+            const ownerIdentity = await client.query(
+              `SELECT lower(email) = lower('sangfa727@gmail.com') AS designated_owner
+               FROM neon_auth."user" WHERE id = $1::uuid`,
+              [user.id],
+            );
+            if (ownerIdentity.rows?.[0]?.designated_owner === true) {
+              return { authorized: false, profile: null, roles: [], bootstrapStatus: "owner_registration_required", resources: {} };
+            }
             // Public self-registration is restricted to Customer. Never run this
-            // bootstrap from Shop/Rider shells, where OAuth may create an Auth identity.
+            // bootstrap from Shop/Rider/Admin shells, where OAuth may create an Auth identity.
             const profileResult = await client.query(
               `INSERT INTO public.profiles(user_id, display_name)
                VALUES ($1::uuid, $2)
@@ -207,29 +259,58 @@ export default {
             );
             profile = profileResult.rows[0];
           }
+
           const rolesResult = bootstrapStatus === "role_conflict"
             ? { rows: [] }
             : await client.query(
-              "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role",
+              "SELECT role FROM public.user_roles WHERE user_id = $1::uuid ORDER BY role FOR SHARE",
               [user.id],
             );
-          return {
-            profile,
-            roles: rolesResult.rows.map((row) => row.role),
-            bootstrapStatus,
-          };
+          const roles = rolesResult.rows.map((row) => row.role);
+          const expectedRole = appContext;
+          const ownerAuthority = appContext === "admin" && profile
+            ? await client.query(
+                "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid",
+                [user.id],
+              )
+            : { rowCount: 0 };
+          if (!profile || roles.length !== 1 || roles[0] !== expectedRole) {
+            return { authorized: false, profile, roles, bootstrapStatus, resources: {} };
+          }
+
+          // Resolve app resources in the same transaction as the locked role
+          // check. Never accept caller-supplied IDs as identity/ownership inputs.
+          const resources = {};
+          if (appContext === "shop_owner") {
+            const shops = await client.query(
+              `SELECT id, name, approval_status, is_suspended
+               FROM public.shops WHERE owner_user_id = $1::uuid ORDER BY name FOR SHARE`,
+              [user.id],
+            );
+            resources.shops = shops.rows;
+          } else if (appContext === "rider") {
+            const rider = await client.query(
+              `SELECT id, name, phone, is_active, is_online
+               FROM public.riders WHERE user_id = $1::uuid FOR SHARE`,
+              [user.id],
+            );
+            if (!rider.rowCount) {
+              return { authorized: false, profile, roles, bootstrapStatus, resources };
+            }
+            resources.rider = rider.rows[0];
+          }
+
+          return { authorized: true, profile, roles, bootstrapStatus, resources,
+            authorities: { appOwner: ownerAuthority.rowCount === 1 } };
         });
-        const expectedRole = appContext === "customer" ? "customer" : appContext;
-        if (appContext === "customer"
-          && profileData.bootstrapStatus === "role_conflict") {
-          return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
-        }
-        if (!profileData.profile || profileData.roles.length !== 1 || profileData.roles[0] !== expectedRole) {
+        if (!profileData.authorized) {
           return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
         }
         return json(request, {
           user: profileData.profile,
           roles: profileData.roles,
+          resources: profileData.resources,
+          authorities: profileData.authorities ?? { appOwner: false },
           requestId: id,
         });
       } catch (error) {
@@ -269,7 +350,7 @@ export default {
       const orders = await handleOrders({ pool, user, method: request.method, url, body });
       if (orders) return json(request, { ...orders.body, requestId: id }, orders.status, id);
     }
-    if (url.pathname.startsWith("/v1/admin/") || url.pathname.startsWith("/v1/rider/")) {
+    if (url.pathname.startsWith("/v1/admin/") || url.pathname.startsWith("/v1/rider/") || url.pathname.startsWith("/v1/owner/")) {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
       const policy = request.method === "GET" ? RATE_LIMIT_POLICIES.profileRead : RATE_LIMIT_POLICIES.profileWrite;
@@ -281,6 +362,8 @@ export default {
         if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
         body = parsed.value;
       }
+      const owner = await handleOwner({ pool, user, method: request.method, url, body });
+      if (owner) return json(request, { ...owner.body, requestId: id }, owner.status, id);
       const rider = await handleRider({ pool, user, method: request.method, url, body });
       if (rider) return json(request, { ...rider.body, requestId: id }, rider.status, id);
       const admin = await handleAdmin({ pool, user, method: request.method, url, body });
