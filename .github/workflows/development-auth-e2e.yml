@@ -70,10 +70,12 @@ jobs:
           esac
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
-      - name: Install Playwright Chromium
+      - name: Install isolated Playwright and Chromium
         run: |
-          npm install --no-save --package-lock=false playwright
-          npx playwright install --with-deps chromium
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/playwright"
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-save --package-lock=false playwright
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
       - name: Start local Next.js application
         run: |
           npm run dev -- --hostname 0.0.0.0 > /tmp/smh-next-dev.log 2>&1 &
@@ -85,6 +87,8 @@ jobs:
           cat /tmp/smh-next-dev.log
           exit 1
       - name: Run read-only App Owner browser and JWT E2E
+        env:
+          PLAYWRIGHT_MODULE_ROOT: ${{ runner.temp }}/playwright
         run: node scripts/e2e/development-owner-auth.mjs
       - name: Print application log on failure
         if: failure()
