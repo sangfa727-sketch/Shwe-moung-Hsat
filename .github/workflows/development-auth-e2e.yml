@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      NEXT_PUBLIC_NEON_AUTH_URL: ${{ vars.NEXT_PUBLIC_NEON_AUTH_URL }}
-      NEXT_PUBLIC_NEON_API_URL: ${{ vars.NEXT_PUBLIC_NEON_API_URL }}
+      NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
+      NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
       NEXT_PUBLIC_BASE_PATH: ""
       E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
       E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
