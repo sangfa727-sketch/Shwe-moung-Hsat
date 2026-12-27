@@ -26,7 +26,7 @@ import { AuthScreen, NeonAuthScreen } from "./Auth";
 import { isNeonAuthConfigured, neonAuth } from "@/lib/neon-auth";
 import { fetchNeonProfile } from "@/lib/api-client";
 import {
-  cancelNeonOrder, listNeonOrders, listNeonShopOrders, listNeonRiderOrders,
+  cancelNeonOrder, listNeonOrders, listNeonShopOrders, listNeonRiderOrders, listNeonAdminOrders,
   setNeonRiderOnline, updateNeonRiderDelivery, updateNeonShopOrder,
 } from "@/lib/neon-orders";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
@@ -36,6 +36,7 @@ import {
   syncStateDiff, visibleTabs, type Profile,
 } from "@/lib/supabase";
 import { RiderView } from "./Rider";
+import { NeonAdmin } from "./NeonAdmin";
 import { CategoryIcon, Chip, ConfirmDialog, EmptyState, LogoMark, PinIcon, PrimaryBtn, Sheet, SplashScreen, Stepper, artClass, inputCls } from "./ui";
 import {
   ALL_CATEGORY_NAME, categoryColor, categoryNamesForShop,
@@ -133,9 +134,10 @@ export default function App() {
     let alive = true;
     // Never retain another session's locally cached orders in Neon mode.
     setRawState((current) => current ? { ...current, orders: [] } : current);
-    if (profile?.role !== "customer" && profile?.role !== "shop_owner" && profile?.role !== "rider") return () => { alive = false; };
+    if (profile?.role !== "customer" && profile?.role !== "shop_owner" && profile?.role !== "rider" && profile?.role !== "admin") return () => { alive = false; };
     const loadOrders = profile.role === "customer" ? listNeonOrders
-      : profile.role === "shop_owner" ? listNeonShopOrders : listNeonRiderOrders;
+      : profile.role === "shop_owner" ? listNeonShopOrders
+      : profile.role === "rider" ? listNeonRiderOrders : listNeonAdminOrders;
     void loadOrders().then((orders) => {
       if (!alive) return;
       setRawState((current) => current ? { ...current, orders } : current);
@@ -179,7 +181,7 @@ export default function App() {
           // Clear any prior account's local order snapshot before exposing the new role.
           setRawState((cur) => cur ? { ...cur, orders: [] } : cur);
           setProfile(verifiedProfile);
-          setView(verifiedProfile.role === "rider" ? "rider" : "home");
+          setView(verifiedProfile.role === "rider" ? "rider" : verifiedProfile.role === "admin" ? "admin" : "home");
           setRawState((cur) => cur ? {
             ...cur,
             riders: verifiedProfile.rider ? [verifiedProfile.rider] : [],
@@ -321,7 +323,7 @@ export default function App() {
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
   const tabs = neonMode
-    ? { home: profile?.role === "customer", cart: profile?.role === "customer", orders: profile?.role === "customer", owner: profile?.role === "shop_owner", admin: false, rider: profile?.role === "rider" }
+    ? { home: profile?.role === "customer", cart: profile?.role === "customer", orders: profile?.role === "customer", owner: profile?.role === "shop_owner", admin: profile?.role === "admin", rider: profile?.role === "rider" }
     : visibleTabs(authRequired, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
@@ -531,9 +533,12 @@ export default function App() {
           )
         )}
         {view === "admin" && (
-          <Admin state={state} setState={setState} showToast={showToast}
-            connected={connected} profile={profile}
-            onSignOut={neonMode && neonAuthClient ? () => { void handleNeonSignOut(); } : connected && sb ? () => { void sb.auth.signOut(); setProfile(null); setView("home"); } : undefined} />
+          neonMode ? profile?.role === "admin"
+            ? <NeonAdmin state={state} setState={setState} showToast={showToast} />
+            : <EmptyState title="Admin ခွင့်ပြုချက် မရှိပါ" body="Server မှ အတည်ပြုထားသော Admin role လိုအပ်ပါသည်။" />
+          : <Admin state={state} setState={setState} showToast={showToast}
+              connected={connected} profile={profile}
+              onSignOut={connected && sb ? () => { void sb.auth.signOut(); setProfile(null); setView("home"); } : undefined} />
         )}
         {view === "rider" && (
           <RiderView state={state} setState={setState} showToast={showToast} neonMode={neonMode}
