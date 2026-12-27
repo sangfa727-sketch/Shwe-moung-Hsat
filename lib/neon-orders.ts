@@ -144,6 +144,27 @@ export async function updateNeonShopOrder(
   return mapNeonOrder(result.order);
 }
 
+export async function listNeonRiderOrders(): Promise<Order[]> {
+  const page = await neonApiRequest<OrdersResponse>("/v1/rider/orders?limit=100&offset=0");
+  return page.orders.map(mapNeonOrder);
+}
+
+export async function setNeonRiderOnline(isOnline: boolean): Promise<void> {
+  await neonApiRequest("/v1/rider/online", { method: "PATCH", body: { isOnline } });
+}
+
+export async function updateNeonRiderDelivery(
+  orderId: string,
+  action: "pickup" | "delivered" | "failed",
+  options: { codCollectedMmk?: number; codNote?: string; reason?: string } = {},
+): Promise<Order> {
+  const result = await neonApiRequest<OrderResponse>(
+    `/v1/rider/orders/${encodeURIComponent(orderId)}/${action}`,
+    { method: "POST", body: options },
+  );
+  return mapNeonOrder(result.order);
+}
+
 export async function cancelNeonOrder(orderId: string, reason = "Customer cancelled"): Promise<Order> {
   await neonApiRequest<OrderResponse>(`/v1/orders/${encodeURIComponent(orderId)}/cancel`, {
     method: "POST",
