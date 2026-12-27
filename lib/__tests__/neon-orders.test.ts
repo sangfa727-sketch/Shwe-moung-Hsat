@@ -91,13 +91,17 @@ describe("Neon customer orders", () => {
     expect(request).toHaveBeenNthCalledWith(3, "/v1/rider/orders/order-1/pickup", { method: "POST", body: {} });
   });
 
-  it("loads Admin orders from the server-filtered endpoint", async () => {
-    request.mockResolvedValueOnce({ orders: [{ ...base, status: "assigned", riderId: "rider-1" }], limit: 100, offset: 0 });
+  it("loads Admin orders from the server-filtered and paginated endpoint", async () => {
+    request.mockResolvedValueOnce({ orders: [{ ...base, status: "assigned", riderId: "rider-1" }], limit: 100, offset: 0 })
+      .mockResolvedValueOnce({ orders: [], limit: 100, offset: 100 });
     const { listNeonAdminOrders } = await import("../neon-orders");
     await expect(listNeonAdminOrders("assigned")).resolves.toMatchObject([
       { id: "order-1", status: "assigned", riderId: "rider-1" },
     ]);
-    expect(request).toHaveBeenCalledWith("/v1/admin/orders?status=assigned&limit=100&offset=0");
+    await expect(listNeonAdminOrders("all", 100)).resolves.toEqual([]);
+    expect(request).toHaveBeenNthCalledWith(1, "/v1/admin/orders?status=assigned&limit=100&offset=0");
+    expect(request).toHaveBeenNthCalledWith(2, "/v1/admin/orders?status=all&limit=100&offset=100");
+    await expect(listNeonAdminOrders("all", -1)).rejects.toThrow("Invalid Admin order offset");
   });
 
   it("maps rider assignment, delivery, COD and shop contact snapshots from the server", async () => {
