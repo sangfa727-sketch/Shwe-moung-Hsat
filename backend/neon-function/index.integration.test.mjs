@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   failProfileUpdate: false,
   profileExists: true,
   activeRole: "customer",
+  appOwner: false,
   shops: [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }],
   rider: { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true },
   bootstrapStatus: "created",
@@ -70,6 +71,7 @@ describe("Neon Function fetch integration", () => {
     state.failProfileUpdate = false;
     state.profileExists = true;
     state.activeRole = "customer";
+    state.appOwner = false;
     state.shops = [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }];
     state.rider = { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true };
     state.bootstrapStatus = "created";
@@ -98,6 +100,7 @@ describe("Neon Function fetch integration", () => {
       }
       if (sql.includes("FROM public.shops WHERE owner_user_id")) return { rows: state.shops };
       if (sql.includes("FROM public.riders WHERE user_id")) return { rows: state.rider ? [state.rider] : [], rowCount: state.rider ? 1 : 0 };
+      if (sql.includes("SELECT user_id FROM public.app_owner_authorities")) return { rows: state.appOwner ? [{ user_id: state.authUser.id }] : [], rowCount: state.appOwner ? 1 : 0 };
       if (sql.includes("SELECT role FROM public.user_roles")) return { rows: (Array.isArray(state.activeRole) ? state.activeRole : state.activeRole ? [state.activeRole] : []).map((role) => ({ role })) };
       throw new Error("Unexpected client query: " + sql);
     });
@@ -323,7 +326,20 @@ describe("Neon Function fetch integration", () => {
     state.activeRole = "admin";
     const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=admin"));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ roles: ["admin"], resources: {} });
+    expect(await response.json()).toMatchObject({ roles: ["admin"], resources: {}, authorities: { appOwner: false } });
+  });
+
+  it("returns App Owner authority separately from the single Admin app role", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Owner", jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 } };
+    state.activeRole = "admin";
+    state.appOwner = true;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=admin"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ roles: ["admin"], authorities: { appOwner: true } });
+    expect(state.clientQuery).toHaveBeenCalledWith(
+      "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid FOR SHARE",
+      ["11111111-1111-4111-8111-111111111111"],
+    );
   });
 
   it("returns only shops owned by the verified Shop Owner subject", async () => {
