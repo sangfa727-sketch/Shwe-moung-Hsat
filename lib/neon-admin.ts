@@ -189,3 +189,21 @@ export async function appointNeonAdmin(email: string): Promise<NeonOwnerAdmin> {
 export async function revokeNeonAdmin(adminId: string): Promise<void> {
   await neonApiRequest(`/v1/owner/admins/${encodeURIComponent(adminId)}`, { method: "DELETE" });
 }
+
+export interface NeonOwnerAuditEvent {
+  id: number;
+  action: "admin_appointed" | "admin_revoked";
+  occurredAt: string;
+  details: Record<string, unknown>;
+  actorName: string;
+  actorEmail: string;
+  targetName: string;
+  targetEmail: string;
+}
+
+export async function listNeonOwnerAudit(limit = 50, offset = 0): Promise<NeonOwnerAuditEvent[]> {
+  const result = await neonApiRequest<{ events: NeonOwnerAuditEvent[] }>(
+    `/v1/owner/audit?limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}`,
+  );
+  return result.events;
+}
