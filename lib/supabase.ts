@@ -29,6 +29,8 @@ export interface Profile {
   riderId: string | null;
   /** Verified Neon rider resource; present only for the exact rider role. */
   rider?: Rider;
+  /** Server-verified separate authority; never inferred from the admin role. */
+  appOwner?: boolean;
 }
 
 let client: SupabaseClient | null = null;
