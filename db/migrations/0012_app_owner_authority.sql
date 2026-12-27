@@ -12,6 +12,19 @@ BEGIN
      OR to_regnamespace('private') IS NULL THEN
     RAISE EXCEPTION 'App Owner migration prerequisites are missing';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM neon_auth."user" WHERE lower(email) = lower('sangfa727@gmail.com')
+  ) THEN
+    RAISE EXCEPTION 'App Owner Neon Auth identity must exist on this branch before migration';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.user_roles'::regclass
+      AND conname = 'user_roles_one_role_per_user'
+      AND contype = 'u'
+  ) THEN
+    RAISE EXCEPTION 'Single-role constraint is required before App Owner provisioning';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.schema_migrations
              WHERE version = 12 AND name <> 'app_owner_authority') THEN
     RAISE EXCEPTION 'Migration version 12 is already recorded with a different name';
