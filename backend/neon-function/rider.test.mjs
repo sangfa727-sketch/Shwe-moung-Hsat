@@ -111,6 +111,7 @@ describe("rider self-service", () => {
   it("hydrates the rider's own order list with item snapshots", async () => {
     const { pool, seen } = riderPool();
     pool.client.query.mockImplementation(async (sql, args) => {
+      seen.push([sql, args]);
       if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || sql.includes("set_config")) return { rows: [], rowCount: 0 };
       if (sql.includes("FROM public.user_roles")) return { rows: [{ role: "rider" }], rowCount: 1 };
       if (sql.includes("FROM public.riders WHERE user_id")) return { rows: [riderRow()], rowCount: 1 };
