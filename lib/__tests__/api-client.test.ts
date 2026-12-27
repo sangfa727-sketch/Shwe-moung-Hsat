@@ -6,16 +6,20 @@ vi.mock("../neon-auth", () => ({ getNeonAuthAccessToken: getToken }));
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 describe("Neon API client", () => {
   it("fails closed without an API URL or JWT", async () => {
     vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "");
-    const api = await import("../api-client");
+    let api = await import("../api-client");
     await expect(api.neonApiRequest("/v1/me")).rejects.toThrow("not configured");
 
+    // NEON_API_URL is intentionally captured at module initialization.
+    // Re-import after changing the environment to exercise the JWT guard.
     vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "https://api.example.test");
+    vi.resetModules();
+    api = await import("../api-client");
     getToken.mockResolvedValueOnce(null);
     await expect(api.neonApiRequest("/v1/me")).rejects.toMatchObject({ status: 401 });
   });
