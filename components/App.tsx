@@ -161,6 +161,7 @@ export default function App() {
           if (error) throw error;
           if (!data.session) {
             if (!alive || current !== revision) return;
+            setRawState((cur) => cur ? { ...cur, orders: [] } : cur);
             setProfile(null);
             setRemoteError("");
             setAuthChecked(true);
@@ -168,6 +169,8 @@ export default function App() {
           }
           const verifiedProfile = await fetchNeonProfile();
           if (!alive || current !== revision) return;
+          // Clear any prior account's local order snapshot before exposing the new role.
+          setRawState((cur) => cur ? { ...cur, orders: [] } : cur);
           setProfile(verifiedProfile);
           setRemoteError("");
           setGuest(false);
@@ -179,6 +182,7 @@ export default function App() {
           }
         } catch (cause) {
           if (!alive || current !== revision) return;
+          setRawState((cur) => cur ? { ...cur, orders: [] } : cur);
           setProfile(null);
           setRemoteError(cause instanceof Error ? cause.message : "Neon account verification မအောင်မြင်ပါ");
           setAuthChecked(true);
