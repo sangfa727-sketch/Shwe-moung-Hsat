@@ -108,6 +108,30 @@ describe("rider self-service", () => {
     expect(onlineUpdate[0]).toContain("(is_active = true OR $2 = false)");
     expect((await call(pool, "PATCH", "/v1/rider/online", { isOnline: "yes" }, RIDER_USER)).status).toBe(400);
   });
+  it("hydrates the rider's own order list with item snapshots", async () => {
+    const { pool, seen } = riderPool();
+    pool.client.query.mockImplementation(async (sql, args) => {
+      if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || sql.includes("set_config")) return { rows: [], rowCount: 0 };
+      if (sql.includes("FROM public.user_roles")) return { rows: [{ role: "rider" }], rowCount: 1 };
+      if (sql.includes("FROM public.riders WHERE user_id")) return { rows: [riderRow()], rowCount: 1 };
+      if (sql.includes("JOIN public.shops")) return { rows: [orderRow()], rowCount: 1 };
+      if (sql.includes("FROM public.order_items WHERE order_id = ANY")) return { rows: [{
+        order_id: ORDER, id: "77777777-7777-4777-8777-777777777777",
+        menu_item_id: "88888888-8888-4888-8888-888888888888",
+        item_name_snapshot: "ထမင်း", option_snapshot: "အကြီး",
+        unit_price_mmk: "6000", quantity: 2, line_note: "", line_total_mmk: "12000",
+      }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    });
+    const res = await call(pool, "GET", "/v1/rider/orders", undefined, RIDER_USER);
+    expect(res).toMatchObject({
+      status: 200,
+      body: { orders: [{ id: ORDER, items: [{ name: "ထမင်း", quantity: 2, unitPriceMmk: 6000 }] }] },
+    });
+    const itemQuery = seen.find(([sql]) => sql.includes("FROM public.order_items WHERE order_id = ANY"));
+    expect(itemQuery?.[1]).toEqual([ORDER]);
+  });
+
   it("prevents inactive riders from going online but lets them force offline", async () => {
     const { pool, seen } = riderPool({ rider: riderRow({ is_active: false, is_online: false }) });
     const denied = await call(pool, "PATCH", "/v1/rider/online", { isOnline: true }, RIDER_USER);
