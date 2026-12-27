@@ -242,6 +242,21 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(""), 2600);
   }
 
+  async function handleNeonSignOut() {
+    if (!neonAuth) return;
+    try {
+      const { error } = await neonAuth.adapter.signOut();
+      if (error) throw error;
+      setProfile(null);
+      setGuest(false);
+      setRemoteError("");
+      setRawState((cur) => cur ? { ...cur, currentRiderId: null } : cur);
+      setView("home");
+    } catch {
+      showToast("အကောင့်ထွက်မအောင်မြင်ပါ — ထပ်ကြိုးစားပါ");
+    }
+  }
+
   if (authRequired && authChecked && !profile && !guest) {
     return (
       <div>
@@ -330,6 +345,12 @@ export default function App() {
               <button type="button" data-testid="nav-signin" onClick={() => setGuest(false)}
                 className="glass-chip flex min-h-[44px] shrink-0 items-center rounded-full px-4 text-sm font-extrabold text-teal transition active:scale-[0.97]">
                 ဝင်ရန်
+              </button>
+            )}
+            {neonMode && profile && (
+              <button type="button" data-testid="neon-signout" onClick={() => void handleNeonSignOut()}
+                className="glass-chip min-h-[42px] shrink-0 rounded-full px-3 text-xs font-extrabold text-teal">
+                ထွက်ရန်
               </button>
             )}
             {tabs.home && (
