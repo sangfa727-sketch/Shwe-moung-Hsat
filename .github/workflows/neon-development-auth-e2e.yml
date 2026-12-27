@@ -1,0 +1,38 @@
+name: Neon Development Authenticated API E2E
+
+on:
+  # Manual only: never run credentialed E2E from untrusted pull_request code.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-development-auth-e2e
+  cancel-in-progress: false
+
+jobs:
+  authenticated-api:
+    if: github.ref == 'refs/heads/feat/neon-auth-client'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact selected commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Run Development Neon Auth to Function API E2E
+        env:
+          NEON_AUTH_URL: https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth
+          NEON_API_URL: https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech
+          E2E_CUSTOMER_TEST_EMAIL: ${{ secrets.E2E_CUSTOMER_TEST_EMAIL }}
+          E2E_CUSTOMER_TEST_PASSWORD: ${{ secrets.E2E_CUSTOMER_TEST_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$E2E_CUSTOMER_TEST_EMAIL" || { echo "::error::Missing E2E_CUSTOMER_TEST_EMAIL repository secret"; exit 1; }
+          test -n "$E2E_CUSTOMER_TEST_PASSWORD" || { echo "::error::Missing E2E_CUSTOMER_TEST_PASSWORD repository secret"; exit 1; }
+          node scripts/e2e/neon-auth-api.mjs

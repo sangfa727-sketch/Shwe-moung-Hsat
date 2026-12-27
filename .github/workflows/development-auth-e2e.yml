@@ -1,0 +1,91 @@
+name: Development Authenticated E2E
+
+on:
+  # Manual only: credentialed Owner browser tests must not run on every push.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: development-authenticated-e2e
+  cancel-in-progress: false
+
+jobs:
+  owner-auth-e2e:
+    if: github.ref == 'refs/heads/feat/neon-auth-client'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
+      NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
+      NEXT_PUBLIC_BASE_PATH: ""
+      E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
+      E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+    steps:
+      - name: Require exact-SHA PR CI success
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 36); do
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=pull_request&per_page=100")"
+            conclusion="$(printf '%s' "$runs" | jq -r --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha)] | first | .conclusion // empty')"
+            status="$(printf '%s' "$runs" | jq -r --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha)] | first | .status // empty')"
+            if [ "$conclusion" = "success" ]; then
+              echo "Exact-SHA PR CI passed: $GITHUB_SHA"
+              exit 0
+            fi
+            if [ "$status" = "completed" ] && [ "$conclusion" != "success" ]; then
+              echo "Exact-SHA PR CI did not pass: $conclusion"
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for exact-SHA PR CI"
+          exit 1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Validate required Development configuration
+        run: |
+          set -euo pipefail
+          : "${NEXT_PUBLIC_NEON_AUTH_URL:?Missing Development Neon Auth URL}"
+          : "${NEXT_PUBLIC_NEON_API_URL:?Missing Development Neon API URL}"
+          : "${E2E_TEST_EMAIL:?Missing GitHub Actions secret E2E_TEST_EMAIL}"
+          : "${E2E_TEST_PASSWORD:?Missing GitHub Actions secret E2E_TEST_PASSWORD}"
+          case "$NEXT_PUBLIC_NEON_API_URL" in
+            https://br-cool-grass-bid0kcxw-smhapi.compute.*) ;;
+            *) echo "Refusing to run against a non-Development Neon API URL"; exit 1 ;;
+          esac
+          case "$NEXT_PUBLIC_NEON_AUTH_URL" in
+            https://ep-quiet-surf-biew92on.neonauth.*) ;;
+            *) echo "Refusing to run against a non-Development Neon Auth URL"; exit 1 ;;
+          esac
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Start local Next.js application
+        run: |
+          npm run dev -- --hostname 0.0.0.0 > /tmp/smh-next-dev.log 2>&1 &
+          echo $! > /tmp/smh-next-dev.pid
+          for i in $(seq 1 60); do
+            if curl --silent --fail http://localhost:3000/ >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/smh-next-dev.log
+          exit 1
+      - name: Run read-only App Owner browser and JWT E2E
+        run: node scripts/e2e/development-owner-auth.mjs
+      - name: Print application log on failure
+        if: failure()
+        run: cat /tmp/smh-next-dev.log || true
