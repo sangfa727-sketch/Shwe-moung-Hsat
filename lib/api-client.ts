@@ -1,4 +1,5 @@
 import { getNeonAuthAccessToken } from "./neon-auth";
+import type { Profile } from "./supabase";
 
 export const NEON_API_URL =
   typeof process !== "undefined" ? (process.env.NEXT_PUBLIC_NEON_API_URL ?? "").trim() : "";
@@ -50,8 +51,50 @@ export interface NeonProfile {
   phone: string;
 }
 
-export async function fetchNeonProfile(context: "customer" | "shop_owner" | "rider" = "customer") {
-  return neonApiRequest<{ user: NeonProfile; roles: string[]; requestId: string }>(
-    `/v1/me?context=${context}`,
-  );
+interface NeonMeResponse {
+  user: NeonProfile;
+  roles: string[];
+  resources?: {
+    shops?: Array<{ id: string; name: string; approval_status: string; is_suspended: boolean }>;
+    rider?: { id: string; name: string; phone: string; is_active: boolean; is_online: boolean };
+  };
+  requestId: string;
+}
+
+/**
+ * The server is the only role authority. Probe the supported contexts and
+ * accept only the one exact context for which /v1/me returns 200.
+ */
+export async function fetchNeonProfile(): Promise<Profile> {
+  let lastForbidden: NeonApiError | null = null;
+  for (const context of ["customer", "shop_owner", "rider", "admin"] as const) {
+    try {
+      const result = await neonApiRequest<NeonMeResponse>(`/v1/me?context=${context}`);
+      if (result.roles.length !== 1 || result.roles[0] !== context) {
+        throw new Error("Server returned an invalid account role");
+      }
+      const shopRows = result.resources?.shops ?? [];
+      if (context === "shop_owner" && shopRows.length !== 1) {
+        throw new Error("Shop Owner account must have exactly one provisioned shop before this app can use it");
+      }
+      if (context === "rider" && !result.resources?.rider?.id) {
+        throw new Error("Rider account has no provisioned Rider resource");
+      }
+      return {
+        id: result.user.user_id,
+        role: context,
+        name: result.user.display_name || (context === "rider" ? result.resources?.rider?.name ?? "" : ""),
+        phone: result.user.phone || (context === "rider" ? result.resources?.rider?.phone ?? "" : ""),
+        shopId: context === "shop_owner" ? shopRows[0].id : null,
+        riderId: context === "rider" ? result.resources!.rider!.id : null,
+      };
+    } catch (error) {
+      if (error instanceof NeonApiError && error.status === 403) {
+        lastForbidden = error;
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastForbidden ?? new NeonApiError("Account is not provisioned for this app", 403);
 }
