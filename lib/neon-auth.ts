@@ -58,3 +58,30 @@ export async function getNeonAuthAccessToken(): Promise<string | null> {
   if (!neonAuth) return null;
   return neonAuth.getJWTToken();
 }
+
+
+/** Request a Better Auth reset link without relying on the incomplete Supabase adapter wrapper. */
+export async function requestNeonPasswordReset(email: string, redirectTo: string): Promise<void> {
+  if (!isNeonAuthConfigured) throw new Error("Neon Auth is not configured");
+  const response = await fetch(`${NEON_AUTH_URL}/request-password-reset`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    cache: "no-store",
+    body: JSON.stringify({ email, redirectTo }),
+  });
+  if (!response.ok) throw new Error("Password reset request could not be processed");
+}
+
+/** Complete a reset using the single-use token delivered to the account email. */
+export async function completeNeonPasswordReset(token: string, newPassword: string): Promise<void> {
+  if (!isNeonAuthConfigured) throw new Error("Neon Auth is not configured");
+  const response = await fetch(`${NEON_AUTH_URL}/reset-password`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    cache: "no-store",
+    body: JSON.stringify({ token, newPassword }),
+  });
+  if (!response.ok) throw new Error("Reset link is invalid, expired, or could not be used");
+}
