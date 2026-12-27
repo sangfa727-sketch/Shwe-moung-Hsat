@@ -76,17 +76,54 @@ SELECT u.id FROM neon_auth."user" u
 WHERE lower(u.email) = lower('sangfa727@gmail.com')
 ON CONFLICT (user_id) DO NOTHING;
 
--- Read-only owner checks and admin roster access for the API runtime.
-GRANT USAGE ON SCHEMA neon_auth TO smh_api_runtime;
-GRANT SELECT (id, name, email) ON TABLE neon_auth."user" TO smh_api_runtime;
+-- Dedicated NOLOGIN definer owns only the privileges needed for admin
+-- authority mutations. The API runtime receives EXECUTE, not direct writes.
+DO $role$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_admin_authority_owner') THEN
+    EXECUTE 'CREATE ROLE smh_admin_authority_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT';
+  ELSE
+    IF EXISTS (
+      SELECT 1 FROM pg_roles
+      WHERE rolname = 'smh_admin_authority_owner'
+        AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole
+          OR rolreplication OR rolbypassrls OR rolinherit)
+    ) THEN
+      RAISE EXCEPTION 'Admin authority owner role has unsafe attributes';
+    END IF;
+  END IF;
+END;
+$role$;
+GRANT smh_admin_authority_owner TO shwe_mong_hsat_app;
+
+DO $membership$
+BEGIN
+  IF pg_has_role('smh_api_runtime', 'smh_admin_authority_owner', 'MEMBER') THEN
+    RAISE EXCEPTION 'Runtime role must not be a member of the admin authority owner role';
+  END IF;
+END;
+$membership$;
+
+GRANT USAGE ON SCHEMA neon_auth TO smh_api_runtime, smh_admin_authority_owner;
+GRANT SELECT (id, name, email) ON TABLE neon_auth."user" TO smh_api_runtime, smh_admin_authority_owner;
 GRANT SELECT (user_id, role, granted_at) ON TABLE public.user_roles TO smh_api_runtime;
+GRANT SELECT (user_id, role) ON TABLE public.user_roles TO smh_admin_authority_owner;
 GRANT SELECT (user_id, display_name) ON TABLE public.profiles TO smh_api_runtime;
-GRANT SELECT (user_id, granted_at, authority_key) ON TABLE public.app_owner_authorities TO smh_api_runtime;
+GRANT SELECT (user_id, granted_at, authority_key)
+  ON TABLE public.app_owner_authorities TO smh_api_runtime, smh_admin_authority_owner;
 GRANT SELECT (id, actor_user_id, target_user_id, action, occurred_at, details)
   ON TABLE public.admin_authority_audit TO smh_api_runtime;
 
--- Mutations run through narrowly scoped SECURITY DEFINER functions. The
--- runtime role receives EXECUTE only, never direct INSERT/DELETE on roles.
+GRANT USAGE ON SCHEMA private TO smh_admin_authority_owner;
+GRANT CREATE ON SCHEMA private TO smh_admin_authority_owner;
+GRANT INSERT (user_id, display_name) ON TABLE public.profiles TO smh_admin_authority_owner;
+GRANT INSERT (user_id, role, granted_by), DELETE ON TABLE public.user_roles TO smh_admin_authority_owner;
+GRANT INSERT (actor_user_id, target_user_id, action, details)
+  ON TABLE public.admin_authority_audit TO smh_admin_authority_owner;
+GRANT USAGE, SELECT ON SEQUENCE public.admin_authority_audit_id_seq TO smh_admin_authority_owner;
+
+SET ROLE smh_admin_authority_owner;
+
 CREATE OR REPLACE FUNCTION private.appoint_admin(p_actor uuid, p_email text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -178,6 +215,8 @@ $function$;
 
 REVOKE ALL ON FUNCTION private.appoint_admin(uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION private.revoke_admin(uuid, uuid) FROM PUBLIC;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA private FROM smh_admin_authority_owner;
 GRANT EXECUTE ON FUNCTION private.appoint_admin(uuid, text) TO smh_api_runtime;
 GRANT EXECUTE ON FUNCTION private.revoke_admin(uuid, uuid) TO smh_api_runtime;
 
