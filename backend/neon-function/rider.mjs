@@ -193,7 +193,28 @@ export async function handleRider({ pool, user, method, url, body }) {
            ORDER BY o.eta_deadline ASC LIMIT $2 OFFSET $3`,
           [rider.id, page.limit, page.offset],
         );
-        return { status: 200, body: { orders: r.rows.map(mapOrder), ...page } };
+        const orderIds = r.rows.map((row) => row.id);
+        const itemRows = orderIds.length ? await client.query(
+          `SELECT order_id, id, menu_item_id, item_name_snapshot, option_snapshot,
+                  unit_price_mmk, quantity, line_note, line_total_mmk
+           FROM public.order_items WHERE order_id = ANY($1::uuid[])
+           ORDER BY order_id, id`,
+          [orderIds],
+        ) : { rows: [] };
+        const itemsByOrder = new Map();
+        for (const item of itemRows.rows) {
+          const items = itemsByOrder.get(item.order_id) ?? [];
+          items.push({
+            id: item.id, menuItemId: item.menu_item_id, name: item.item_name_snapshot,
+            option: item.option_snapshot, unitPriceMmk: money(item.unit_price_mmk),
+            quantity: item.quantity, note: item.line_note, lineTotalMmk: money(item.line_total_mmk),
+          });
+          itemsByOrder.set(item.order_id, items);
+        }
+        const orders = r.rows.map((row) => ({
+          ...mapOrder(row), items: itemsByOrder.get(row.id) ?? [],
+        }));
+        return { status: 200, body: { orders, ...page } };
       }
       if (method === "GET" && orderId && !action) {
         const r = await client.query(
