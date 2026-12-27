@@ -115,13 +115,15 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (!state || connected) return;
+    // Neon server orders are never cached in browser local storage.
+    const localState = neonMode ? { ...state, orders: [], riders: [], currentRiderId: null } : state;
     // API catalogue ကို on-device demo data အဖြစ် မသိမ်းပါ။
     if (catalogueSource === "api" && demoCatalogueRef.current) {
-      saveState({ ...state, ...demoCatalogueRef.current, cart: clearCart() });
+      saveState({ ...localState, ...demoCatalogueRef.current, cart: clearCart(), orders: [] });
     } else {
-      saveState(state);
+      saveState(localState);
     }
-  }, [state, connected, catalogueSource]);
+  }, [state, connected, catalogueSource, neonMode]);
 
   useEffect(() => {
     if (!neonMode || !state) return;
