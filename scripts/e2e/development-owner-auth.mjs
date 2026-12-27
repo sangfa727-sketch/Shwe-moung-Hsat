@@ -50,7 +50,7 @@ try {
   await page.getByTestId("neon-auth-submit").click();
 
   const outcome = await Promise.race([
-    page.waitForResponse((response) => response.url().includes("/v1/me"), { timeout: 45000 })
+    page.waitForResponse((response) => response.url().includes("/v1/me?context=admin"), { timeout: 45000 })
       .then((response) => ({ type: "api", status: response.status(), response })),
     page.locator('[role="alert"]').waitFor({ state: "visible", timeout: 45000 })
       .then(async () => ({ type: "alert", message: (await page.locator('[role="alert"]').first().innerText()).slice(0, 500) })),
