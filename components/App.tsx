@@ -25,7 +25,10 @@ import { Owner } from "./Owner";
 import { AuthScreen, NeonAuthScreen } from "./Auth";
 import { isNeonAuthConfigured, neonAuth } from "@/lib/neon-auth";
 import { fetchNeonProfile } from "@/lib/api-client";
-import { cancelNeonOrder, listNeonOrders, listNeonShopOrders, updateNeonShopOrder } from "@/lib/neon-orders";
+import {
+  cancelNeonOrder, listNeonOrders, listNeonShopOrders, listNeonRiderOrders,
+  setNeonRiderOnline, updateNeonRiderDelivery, updateNeonShopOrder,
+} from "@/lib/neon-orders";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { NEON_API_URL, chooseCatalogue, fetchApiCatalogue } from "@/lib/catalogue-api";
 import {
@@ -130,8 +133,9 @@ export default function App() {
     let alive = true;
     // Never retain another session's locally cached orders in Neon mode.
     setRawState((current) => current ? { ...current, orders: [] } : current);
-    if (profile?.role !== "customer" && profile?.role !== "shop_owner") return () => { alive = false; };
-    const loadOrders = profile.role === "customer" ? listNeonOrders : listNeonShopOrders;
+    if (profile?.role !== "customer" && profile?.role !== "shop_owner" && profile?.role !== "rider") return () => { alive = false; };
+    const loadOrders = profile.role === "customer" ? listNeonOrders
+      : profile.role === "shop_owner" ? listNeonShopOrders : listNeonRiderOrders;
     void loadOrders().then((orders) => {
       if (!alive) return;
       setRawState((current) => current ? { ...current, orders } : current);
@@ -164,7 +168,7 @@ export default function App() {
           if (error) throw error;
           if (!data.session) {
             if (!alive || current !== revision) return;
-            setRawState((cur) => cur ? { ...cur, orders: [] } : cur);
+            setRawState((cur) => cur ? { ...cur, orders: [], riders: [], currentRiderId: null } : cur);
             setProfile(null);
             setRemoteError("");
             setAuthChecked(true);
@@ -175,6 +179,11 @@ export default function App() {
           // Clear any prior account's local order snapshot before exposing the new role.
           setRawState((cur) => cur ? { ...cur, orders: [] } : cur);
           setProfile(verifiedProfile);
+          setRawState((cur) => cur ? {
+            ...cur,
+            riders: verifiedProfile.rider ? [verifiedProfile.rider] : [],
+            currentRiderId: verifiedProfile.riderId,
+          } : cur);
           setRemoteError("");
           setGuest(false);
           setAuthChecked(true);
@@ -311,7 +320,7 @@ export default function App() {
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
   const tabs = neonMode
-    ? { home: true, cart: true, orders: profile?.role === "customer", owner: profile?.role === "shop_owner", admin: false, rider: false }
+    ? { home: profile?.role === "customer", cart: profile?.role === "customer", orders: profile?.role === "customer", owner: profile?.role === "shop_owner", admin: false, rider: profile?.role === "rider" }
     : visibleTabs(authRequired, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
@@ -359,6 +368,24 @@ export default function App() {
       : action === "ready" ? "အသင့်ဖြစ်ပြီလို့ မှတ်ပြီးပါပြီ"
       : `Order ${order.code} ကို ပယ်ပြီးပါပြီ`,
     );
+  }
+
+  async function handleNeonRiderOnline(isOnline: boolean) {
+    const result = await setNeonRiderOnline(isOnline);
+    setState((st) => st ? {
+      ...st,
+      riders: st.riders.map((r) => r.id === profile?.riderId ? { ...r, isOnline: result.isOnline } : r),
+    } : st);
+  }
+
+  async function handleNeonRiderDelivery(
+    orderId: string,
+    action: "pickup" | "delivered" | "failed",
+    options: { codCollectedMmk?: number; codNote?: string; reason?: string } = {},
+  ) {
+    await updateNeonRiderDelivery(orderId, action, options);
+    const orders = await listNeonRiderOrders();
+    setState((st) => st ? { ...st, orders } : st);
   }
 
   function handleReorder(order: Order) {
@@ -501,7 +528,8 @@ export default function App() {
             onSignOut={neonMode && neonAuthClient ? () => { void handleNeonSignOut(); } : connected && sb ? () => { void sb.auth.signOut(); setProfile(null); setView("home"); } : undefined} />
         )}
         {view === "rider" && (
-          <RiderView state={state} setState={setState} showToast={showToast}
+          <RiderView state={state} setState={setState} showToast={showToast} neonMode={neonMode}
+            onNeonOnline={handleNeonRiderOnline} onNeonDelivery={handleNeonRiderDelivery}
             lockedRiderId={authRequired && profile?.role === "rider" ? profile.riderId : null} />
         )}
       </main>
