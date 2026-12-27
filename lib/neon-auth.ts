@@ -41,8 +41,8 @@ export const neonAuth: NeonAuthClient | null = isNeonAuthConfigured
 
 /**
  * Return the short-lived Managed Auth JWT for Neon Function Bearer requests.
- * Do not use the Supabase-compatible session.access_token: it contains the
- * opaque Better Auth session token, not a JWT. Callers must not persist JWTs.
+ * The Supabase-compatible session.access_token is also a JWT. This module
+ * uses getJWTToken() as its single token boundary. Callers must not persist JWTs.
  */
 export async function getNeonAuthAccessToken(): Promise<string | null> {
   if (!neonAuth) return null;
