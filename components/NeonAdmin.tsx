@@ -77,7 +77,7 @@ export function NeonAdmin({ state, setState, showToast }: {
 
   const activeRiders = useMemo(() => riders.filter((rider) => rider.isActive && rider.isOnline), [riders]);
   useEffect(() => {
-    if (state.orders.length > 0 && state.orders.length % 100 === 0) setHasMoreOrders(true);
+    if (state.orders.length > 0 && state.orders.length % 100 === 0 && state.orders.length < 10100) setHasMoreOrders(true);
   }, [state.orders.length]);
   const pendingOrders = state.orders.filter((order) => order.status === "pending").length;
   const unassignedReady = state.orders.filter((order) => order.status === "ready" && !order.riderId).length;
