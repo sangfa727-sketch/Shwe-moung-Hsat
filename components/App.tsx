@@ -25,6 +25,7 @@ import { Owner } from "./Owner";
 import { AuthScreen, NeonAuthScreen } from "./Auth";
 import { isNeonAuthConfigured, neonAuth } from "@/lib/neon-auth";
 import { fetchNeonProfile } from "@/lib/api-client";
+import { cancelNeonOrder, listNeonOrders } from "@/lib/neon-orders";
 import { isSupabaseConfigured } from "@/lib/supabase-config";
 import { NEON_API_URL, chooseCatalogue, fetchApiCatalogue } from "@/lib/catalogue-api";
 import {
@@ -121,6 +122,19 @@ export default function App() {
       saveState(state);
     }
   }, [state, connected, catalogueSource]);
+
+  useEffect(() => {
+    if (!neonMode || profile?.role !== "customer" || !state) return;
+    let alive = true;
+    void listNeonOrders().then((orders) => {
+      if (!alive) return;
+      setRawState((current) => current ? { ...current, orders } : current);
+      setRemoteError("");
+    }).catch(() => {
+      if (alive) setRemoteError("မှာထားသော Order များကို Neon မှ ပြန်ဖတ်မရပါ — အင်တာနက်ကို စစ်ပေးပါ");
+    });
+    return () => { alive = false; };
+  }, [neonMode, profile?.id, profile?.role, state?.schemaVersion]);
 
   // Auth/session lifecycle. Neon identity is resolved only by the Neon Function API;
   // the legacy Supabase data layer remains disabled while Neon Auth is configured.
@@ -285,13 +299,29 @@ export default function App() {
   const failedCount = state.orders.filter((o) => o.status === "delivery_failed").length;
   const adminAttentionCount = pendingCount + unassignedReadyCount + failedCount;
   const tabs = neonMode
-    ? { home: true, cart: true, orders: false, owner: false, admin: false, rider: false }
+    ? { home: true, cart: true, orders: profile?.role === "customer", owner: false, admin: false, rider: false }
     : visibleTabs(authRequired, profile);
   const riderBadgeCount = state.currentRiderId
     ? riderActiveDeliveries(state.orders, state.currentRiderId).length
     : state.orders.filter((o) => o.riderId && (o.status === "assigned" || o.status === "picked_up")).length;
 
-  function handleOrderAction(order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) {
+  async function handleOrderAction(order: Order, action: OrderAction, reason?: string, prepExtraMinutes?: number) {
+    if (neonMode) {
+      if (profile?.role !== "customer" || action !== "cancel") {
+        showToast("ဤ Order လုပ်ဆောင်ချက်ကို Server ချိတ်ဆက်ပြီးမှ အသုံးပြုနိုင်ပါမည်");
+        return;
+      }
+      try {
+        const updated = await cancelNeonOrder(order.id, reason ?? "Customer cancelled");
+        setState((st) => (st ? { ...st, orders: replaceOrder(st.orders, updated) } : st));
+        showToast(`Order ${order.code} ကို ပယ်ပြီးပါပြီ`);
+      } catch (error) {
+        showToast(error instanceof Error && error.message.includes("can no longer")
+          ? "ဆိုင်က လက်ခံပြီးဖြစ်သောကြောင့် Order ပယ်လို့မရတော့ပါ"
+          : "Order ပယ်မရပါ — အခြေအနေကို ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ");
+      }
+      return;
+    }
     const result = action === "accept"
       ? acceptWithPrep(order, prepExtraMinutes ?? 0)
       : transitionOrder(order, action, Date.now(), reason);
@@ -401,12 +431,12 @@ export default function App() {
             onBrowse={() => { setView("home"); setShopDetailId(null); }}
             onCheckout={() => {
               if (authRequired && !profile) { setGuest(false); showToast("Order တင်ဖို့ အကောင့်ဝင်ပေးပါ"); return; }
-              if (neonMode) { showToast("Neon Order API ချိတ်ဆက်မှု မပြီးသေးပါ — Order မတင်နိုင်သေးပါ"); return; }
+              if (neonMode && profile?.role !== "customer") { showToast("Customer အကောင့်ဖြင့်သာ Order တင်နိုင်ပါသည်"); return; }
               setView("checkout");
             }} />
         )}
         {view === "checkout" && (
-          <Checkout state={state} setState={setState} selectedWard={selectedWard} showToast={showToast}
+          <Checkout state={state} setState={setState} selectedWard={selectedWard} showToast={showToast} neonMode={neonMode}
             onBack={() => setView(state.cart.lines.length ? "cart" : "home")}
             onDone={(order) => {
               setState((st) => (st ? { ...st, orders: [order, ...st.orders], cart: clearCart() } : st));
