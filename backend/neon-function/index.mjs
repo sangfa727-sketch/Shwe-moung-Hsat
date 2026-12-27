@@ -217,6 +217,12 @@ export default {
             );
           const roles = rolesResult.rows.map((row) => row.role);
           const expectedRole = appContext;
+          const ownerAuthority = appContext === "admin" && profile
+            ? await client.query(
+                "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid FOR SHARE",
+                [user.id],
+              )
+            : { rowCount: 0 };
           if (!profile || roles.length !== 1 || roles[0] !== expectedRole) {
             return { authorized: false, profile, roles, bootstrapStatus, resources: {} };
           }
@@ -243,7 +249,8 @@ export default {
             resources.rider = rider.rows[0];
           }
 
-          return { authorized: true, profile, roles, bootstrapStatus, resources };
+          return { authorized: true, profile, roles, bootstrapStatus, resources,
+            authorities: { appOwner: ownerAuthority.rowCount === 1 } };
         });
         if (!profileData.authorized) {
           return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
@@ -252,6 +259,7 @@ export default {
           user: profileData.profile,
           roles: profileData.roles,
           resources: profileData.resources,
+          authorities: profileData.authorities ?? { appOwner: false },
           requestId: id,
         });
       } catch (error) {
