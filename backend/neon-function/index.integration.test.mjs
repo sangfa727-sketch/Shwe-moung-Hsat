@@ -9,7 +9,9 @@ const state = vi.hoisted(() => ({
   release: vi.fn(),
   failProfileUpdate: false,
   profileExists: true,
-  activeRole: "customer",\n  shops: [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }],\n  rider: { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true },
+  activeRole: "customer",
+  shops: [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }],
+  rider: { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true },
   bootstrapStatus: "created",
   signedClaims: null,
 }));
@@ -67,7 +69,9 @@ describe("Neon Function fetch integration", () => {
     state.rateResult = { status: "ok", allowed: true, limit: 60, remaining: 59, retryAfterSeconds: 1 };
     state.failProfileUpdate = false;
     state.profileExists = true;
-    state.activeRole = "customer";\n    state.shops = [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }];\n    state.rider = { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true };
+    state.activeRole = "customer";
+    state.shops = [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }];
+    state.rider = { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true };
     state.bootstrapStatus = "created";
     state.signedClaims = null;
     state.query.mockImplementation(async (sql) => {
