@@ -30,15 +30,27 @@ context may perform the signed Customer bootstrap. Shop Owner is currently
 enabled only when exactly one owned Shop resource is returned; Rider requires
 its provisioned Rider resource.
 
-This remains a staged auth-only cutover. In Neon mode, the legacy Supabase
-client, AppState sync, and Supabase Realtime are deliberately disabled. The
-public catalogue may still load, but checkout and privileged Owner/Admin/Rider
-screens remain unavailable until their domain APIs are connected. No Neon
-Auth settings are changed and the Supabase dependency is retained for the
-legacy data migration. Do not treat authentication migration as production
-complete until live JWT + Neon Function E2E verifies registration, login,
-logout, reload/session restoration, token issuer/audience/expiry, role
-provisioning, and ownership boundaries.
+This is a staged Neon cutover, not a complete marketplace migration.
+In Neon mode, the legacy Supabase client, AppState sync, and Supabase Realtime
+are deliberately disabled. The public catalogue loads through the public API.
+Customer Checkout now creates orders through `POST /v1/orders`; prices,
+delivery fees, totals, availability, minimum order, and ETA remain server
+authoritative. The client sends only item IDs, quantities/options, customer
+delivery details, and a UUID idempotency key. Customer order history loads
+from `GET /v1/orders`, and pending-order cancellation uses
+`POST /v1/orders/:id/cancel`. The list endpoint returns item snapshots in one
+response to avoid per-order API calls and rate-limit exhaustion. Neon order
+records are not persisted in browser local storage.
+
+Customer profile/address-book/favourites, Shop Owner order management,
+Rider workflows, and Admin screens are not yet wired to their Neon domain APIs.
+Order status-event history and live status updates are also not yet surfaced
+in the Customer UI. No Neon Auth settings, database configuration, or
+Production deployment are changed. The Supabase dependency is retained for
+the legacy data migration. Do not treat this as production complete until live
+JWT + Neon Function E2E verifies registration, login, logout, reload/session
+restoration, order creation/retry idempotency, server-calculated totals,
+cancellation rules, role provisioning, and ownership boundaries.
 
 ## Verified app context contract
 
