@@ -288,6 +288,42 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
     }
   }
 
+  async function requestExistingSignupOtp() {
+    setError("");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!isValidEmailAddress(normalizedEmail)) {
+      setError("Email ပုံစံ မှန်အောင် ထည့်ပေးပါ"); return;
+    }
+    if (password.length < 8) {
+      setError("အကောင့် Password ကို အရင်ထည့်ပါ"); return;
+    }
+    const isDesignatedOwner = normalizedEmail === "sangfa727@gmail.com";
+    setVerificationEmail(normalizedEmail);
+    setVerificationCode("");
+    setPendingOwner(isDesignatedOwner);
+    if (isDesignatedOwner) {
+      setOwnerRegistration(true);
+      setMode("signup");
+    }
+    setVerificationPending(true);
+    setBusy(true);
+    try {
+      const { neonAuthEmailOtp } = await import("@/lib/neon-auth");
+      const emailOtp = neonAuthEmailOtp?.adapter.emailOtp;
+      if (!emailOtp) throw new Error("Email Verification service မရရှိပါ");
+      const result = await emailOtp.sendVerificationOtp({
+        email: normalizedEmail,
+        type: "email-verification",
+      });
+      if (result.error) throw result.error;
+      showToast("Email အတည်ပြုကုဒ် ပို့ပြီးပါပြီ");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "အတည်ပြုကုဒ် ပို့မရပါ");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function requestReset() {
     setError("");
     const normalizedEmail = email.trim().toLowerCase();
@@ -344,6 +380,10 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
           <>
             <h2 className="text-lg font-extrabold">Email အတည်ပြုရန်</h2>
             <p className="text-sm leading-relaxed text-ink/70">{verificationEmail} သို့ ပို့ထားသော ၆ လုံးပါ အတည်ပြုကုဒ်ကို ထည့်ပါ။</p>
+            {pendingOwner && <>
+              <Field label="နာမည်"><input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} autoComplete="name" /></Field>
+              <Field label="ဖုန်းနံပါတ်"><input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} inputMode="tel" autoComplete="tel" /></Field>
+            </>}
             <Field label="Email အတည်ပြုကုဒ်">
               <input data-testid="neon-signup-otp" value={verificationCode}
                 onChange={(e) => setVerificationCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
@@ -398,6 +438,9 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
             {mode === "login" && <button type="button" data-testid="neon-forgot-password"
               onClick={() => { setForgotPassword(true); setError(""); setPassword(""); }}
               className="min-h-[44px] w-full text-sm font-bold text-teal">Password မေ့နေပါသလား?</button>}
+            {mode === "login" && <button type="button" data-testid="neon-resend-verification"
+              disabled={busy} onClick={() => void requestExistingSignupOtp()}
+              className="min-h-[44px] w-full text-sm font-bold text-teal">Email အတည်ပြုကုဒ် ပြန်ပို့ရန်</button>}
             <p className="text-center text-[13px] leading-relaxed text-ink/55">အကောင့်အသစ်တိုင်း Customer အဖြစ် စတင်ပါမယ်။ ဆိုင်ရှင် / Rider အကောင့်များကို Admin ကသာ provision လုပ်ပေးရပါမယ်။</p>
             <button type="button" data-testid="neon-owner-register"
               onClick={() => { setOwnerRegistration(true); setVerificationPending(false); setPendingOwner(false); setMode("signup"); setError(""); }}
