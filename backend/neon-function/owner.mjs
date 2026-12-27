@@ -2,13 +2,13 @@
 // owner authority is a separate, database-backed capability.
 import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
 
-const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const err = (status, error) => ({ status, body: { error } });
 
 export async function handleOwner({ pool, user, method, url, body }) {
   const path = url.pathname;
   const isAdmins = path === "/v1/owner/admins";
-  const adminItem = path.match(/^\\/v1\\/owner\\/admins\\/([^/]+)$/);
+  const adminItem = path.match(/^\/v1\/owner\/admins\/([^/]+)$/);
   if (!isAdmins && !adminItem) return null;
   if (!user) return err(401, "Unauthorized");
 
