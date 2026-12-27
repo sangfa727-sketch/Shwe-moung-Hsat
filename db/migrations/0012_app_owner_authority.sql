@@ -70,8 +70,6 @@ GRANT INSERT (user_id, display_name) ON TABLE public.profiles TO smh_api_runtime
 GRANT SELECT (user_id, role, granted_at) ON TABLE public.user_roles TO smh_api_runtime;
 GRANT INSERT (user_id, role, granted_by) ON TABLE public.user_roles TO smh_api_runtime;
 GRANT DELETE ON TABLE public.user_roles TO smh_api_runtime;
-GRANT INSERT (user_id, role, granted_by) ON TABLE public.user_roles TO smh_api_runtime;
-GRANT DELETE ON TABLE public.user_roles TO smh_api_runtime;
 GRANT SELECT (user_id, granted_at, authority_key) ON TABLE public.app_owner_authorities TO smh_api_runtime;
 GRANT SELECT (id, actor_user_id, target_user_id, action, occurred_at, details)
   ON TABLE public.admin_authority_audit TO smh_api_runtime;
