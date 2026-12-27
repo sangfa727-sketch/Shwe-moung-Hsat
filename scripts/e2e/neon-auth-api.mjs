@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 
 const authUrl = (process.env.NEON_AUTH_URL ?? "").replace(/\/+$/, "");
 const apiUrl = (process.env.NEON_API_URL ?? "").replace(/\/+$/, "");
-const email = (process.env.E2E_TEST_EMAIL ?? "").trim().toLowerCase();
-const password = process.env.E2E_TEST_PASSWORD ?? "";
+const email = (process.env.E2E_CUSTOMER_TEST_EMAIL ?? "").trim().toLowerCase();
+const password = process.env.E2E_CUSTOMER_TEST_PASSWORD ?? "";
 
 assert(authUrl.startsWith("https://"), "NEON_AUTH_URL must be HTTPS");
 assert(apiUrl.startsWith("https://"), "NEON_API_URL must be HTTPS");
-assert(email && password, "E2E_TEST_EMAIL and E2E_TEST_PASSWORD are required");
+assert(email && password, "E2E_CUSTOMER_TEST_EMAIL and E2E_CUSTOMER_TEST_PASSWORD are required");
 assert(email !== "sangfa727@gmail.com", "The App Owner account is forbidden for this test");
 
 const request = (url, init = {}) => fetch(url, {
