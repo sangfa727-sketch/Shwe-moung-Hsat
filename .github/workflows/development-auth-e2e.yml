@@ -1,8 +1,8 @@
 name: Development Authenticated E2E
 
 on:
-  push:
-    branches: [feat/neon-auth-client]
+  # Manual only: credentialed Owner browser tests must not run on every push.
+  workflow_dispatch:
 
 permissions:
   contents: read
