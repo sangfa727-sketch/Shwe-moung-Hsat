@@ -13,11 +13,12 @@ queries or realtime database channels.
 
 Use `getNeonAuthAccessToken()` to obtain the current short-lived JWT and send it
 as `Authorization: Bearer <token>` to the Neon Function API. The implementation
-uses the SDK internal factory (`createInternalNeonAuth`) because it exposes
-`getJWTToken()` alongside the Supabase-compatible adapter. Do not use
-`getSession().data.session.access_token` as an API JWT: that adapter field maps
-the opaque Better Auth session token, not the signed JWT. Do not persist the JWT
-separately. The API remains responsible for JWT verification and role
+uses `createInternalNeonAuth()`, whose returned client exposes
+`getJWTToken()` alongside the configured adapter. The Supabase-compatible
+adapter's `getSession().data.session.access_token` is also a JWT; it must not be
+described as an opaque Better Auth session token. This implementation uses the
+explicit SDK `getJWTToken()` method as its single token boundary. Do not persist
+the JWT separately. The API remains responsible for JWT verification and role
 resolution; `/v1/me` is the profile/role source of truth. Never trust a role
 stored in browser state or user metadata.
 
