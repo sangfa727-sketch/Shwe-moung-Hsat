@@ -38,10 +38,13 @@ function onlineLabel(r: Rider): string {
 
 type RiderTab = "queue" | "earnings" | "profile";
 
-export function RiderView({ state, setState, showToast, lockedRiderId }: {
+export function RiderView({ state, setState, showToast, lockedRiderId, neonMode = false, onNeonOnline, onNeonDelivery }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   /** Connected mode: အကောင့်နဲ့ ချိတ်ထားတဲ့ rider — ပြောင်းလို့မရ။ */
   lockedRiderId?: string | null;
+  neonMode?: boolean;
+  onNeonOnline?: (isOnline: boolean) => Promise<void>;
+  onNeonDelivery?: (orderId: string, action: "pickup" | "delivered" | "failed", options?: { codCollectedMmk?: number; codNote?: string; reason?: string }) => Promise<void>;
 }) {
   const now = useNow();
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -51,6 +54,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
   const detail = detailId ? state.orders.find((o) => o.id === detailId) ?? null : null;
 
   if (!rider) {
+    if (neonMode) return <EmptyState title="Rider အချက်အလက် မရရှိပါ" body="ဤအကောင့်အတွက် Admin က Rider resource ကို provision လုပ်ထားခြင်း ရှိမရှိ ပြန်စစ်ပေးပါ။" />;
     return (
       <div className="rise space-y-3">
         <SectionTitle>Rider အပိုင်း</SectionTitle>
@@ -98,6 +102,7 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
       <RiderOrderDetail
         key={detail.id} state={state} setState={setState} showToast={showToast}
         order={detail} rider={rider} now={now} onBack={() => setDetailId(null)}
+        neonMode={neonMode} onNeonDelivery={onNeonDelivery}
       />
     );
   }
@@ -109,6 +114,12 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
 
   const riderId = rider.id;
   function setOnline(v: boolean) {
+    if (neonMode) {
+      if (!onNeonOnline) { showToast("Rider API မရရှိပါ"); return; }
+      void onNeonOnline(v).then(() => showToast(v ? "Server မှ Online အတည်ပြုပြီးပါပြီ" : "Server မှ Offline အတည်ပြုပြီးပါပြီ"))
+        .catch((error) => showToast(error instanceof Error ? error.message : "Online အခြေအနေ ပြောင်းလဲမရပါ"));
+      return;
+    }
     setState((st) => (st ? {
       ...st,
       riders: st.riders.map((r) => (r.id === riderId ? { ...r, isOnline: v } : r)),
@@ -186,12 +197,12 @@ export function RiderView({ state, setState, showToast, lockedRiderId }: {
         <RiderQueueList queue={queue} now={now} onOpen={setDetailId} />
       )}
       {tab === "earnings" && (
-        <RiderEarnings state={state} rider={rider} now={now} showToast={showToast} onOpen={setDetailId} />
+        <RiderEarnings state={state} rider={rider} now={now} showToast={showToast} onOpen={setDetailId} serverManaged={neonMode} />
       )}
       {tab === "profile" && (
         <RiderProfile
           state={state} setState={setState} rider={rider} showToast={showToast}
-          locked={Boolean(lockedRiderId)} online={online}
+          locked={Boolean(lockedRiderId)} online={online} serverManaged={neonMode}
           onToggleOnline={() => (online && queue.pickup.length + queue.delivering.length > 0 ? setOfflineConfirm(true) : setOnline(!online))}
         />
       )}
@@ -335,9 +346,11 @@ function ChangeCalculator({ total, given, setGiven }: {
   );
 }
 
-function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBack }: {
+function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBack, neonMode = false, onNeonDelivery }: {
   state: AppState; setState: SetState; showToast: (m: string) => void;
   order: Order; rider: Rider; now: number; onBack: () => void;
+  neonMode?: boolean;
+  onNeonDelivery?: (orderId: string, action: "pickup" | "delivered" | "failed", options?: { codCollectedMmk?: number; codNote?: string; reason?: string }) => Promise<void>;
 }) {
   const [sheet, setSheet] = useState<"deliver" | "fail" | "pickup-warn" | null>(null);
   const [codInput, setCodInput] = useState(String(order.total));
@@ -353,7 +366,18 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
   const checked = pickedCount(order);
   const step = order.status === "delivered" ? 3 : order.status === "picked_up" ? 2 : 1;
 
-  function doPickup() {
+  async function doPickup() {
+    if (neonMode) {
+      if (!onNeonDelivery) { setError("Rider API မရရှိပါ"); return; }
+      try {
+        await onNeonDelivery(order.id, "pickup");
+        setSheet(null);
+        showToast(`Order ${order.code} ကို Server မှ ယူပြီးကြောင်း အတည်ပြုပြီးပါပြီ`);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Pickup မအောင်မြင်ပါ — Order အခြေအနေကို ပြန်စစ်ပါ");
+      }
+      return;
+    }
     const r = pickupOrder(order);
     if (!r.ok) { showToast("အခု ယူလို့မရသေးပါ — ဆိုင် အသင့်ဖြစ်မှ ယူပါ"); return; }
     applyOrder(setState, r.order);
@@ -361,7 +385,27 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
     showToast(`Order ${order.code} ကို ယူပြီးပါပြီ — ပို့ဆောင်နေပါတယ်`);
   }
 
-  function doDeliver() {
+  async function doDeliver() {
+    if (neonMode) {
+      if (!onNeonDelivery) { setError("Rider API မရရှိပါ"); return; }
+      const amount = order.paymentMethod === "cod" ? Number(codInput) : 0;
+      if (!Number.isSafeInteger(amount) || amount < 0) { setError("ကောက်ခဲ့သည့် ငွေပမာဏ မှန်ကန်စွာ ထည့်ပါ"); return; }
+      try {
+        await onNeonDelivery(order.id, "delivered", {
+          codCollectedMmk: amount,
+          ...(codNote.trim() ? { codNote: codNote.trim() } : {}),
+        });
+        setSheet(null);
+        showToast(`Order ${order.code} ကို Server မှ ပို့ဆောင်ပြီးကြောင်း အတည်ပြုပြီးပါပြီ`);
+        onBack();
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "";
+        setError(message.includes("COD note required")
+          ? "ကောက်တဲ့ငွေက စုစုပေါင်းနဲ့ မတူရင် အကြောင်းရင်း မှတ်ချက်ထည့်ပေးပါ"
+          : message || "ပို့ဆောင်ပြီး အတည်ပြုမရပါ — Order အခြေအနေကို ပြန်စစ်ပါ");
+      }
+      return;
+    }
     const r = deliverOrder(order, {
       codCollected: order.paymentMethod === "cod" ? Number(codInput) : 0,
       codNote,
@@ -382,7 +426,20 @@ function RiderOrderDetail({ state, setState, showToast, order, rider, now, onBac
     onBack();
   }
 
-  function doFail() {
+  async function doFail() {
+    if (neonMode) {
+      if (!onNeonDelivery) { setError("Rider API မရရှိပါ"); return; }
+      if (!failReason.trim()) { setError("အကြောင်းရင်း ရွေးပေးပါ သို့မဟုတ် ရေးပေးပါ"); return; }
+      try {
+        await onNeonDelivery(order.id, "failed", { reason: failReason.trim() });
+        setSheet(null);
+        showToast("ပို့လို့မရကြောင်း Server မှ မှတ်တမ်းတင်ပြီးပါပြီ");
+        onBack();
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "ပို့မရကြောင်း မှတ်တမ်းတင်မရပါ");
+      }
+      return;
+    }
     const r = failDelivery(order, failReason);
     if (!r.ok) { setError("အကြောင်းရင်း ရွေးပေးပါ သို့မဟုတ် ရေးပေးပါ"); return; }
     applyOrder(setState, r.order);
