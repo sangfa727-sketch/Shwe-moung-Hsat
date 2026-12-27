@@ -10,9 +10,9 @@ import {
   listNeonAdminCategories, listNeonAdminRiders, listNeonAdminShops,
   listNeonAdminWards, markNeonAdminSettlement, reviewNeonAdminShop,
   updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider,
-  listNeonOwnerAdmins, appointNeonAdmin, revokeNeonAdmin,
+  listNeonOwnerAdmins, listNeonOwnerAudit, appointNeonAdmin, revokeNeonAdmin,
   type NeonAdminCategory, type NeonAdminRider, type NeonAdminShop,
-  type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin,
+  type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin, type NeonOwnerAuditEvent,
 } from "@/lib/neon-admin";
 import { listNeonAdminOrders } from "@/lib/neon-orders";
 import { EmptyState } from "./ui";
@@ -76,6 +76,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
   const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
   const [ownerAdmins, setOwnerAdmins] = useState<NeonOwnerAdmin[]>([]);
+  const [ownerAudit, setOwnerAudit] = useState<NeonOwnerAuditEvent[]>([]);
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [revokeAdminId, setRevokeAdminId] = useState<string | null>(null);
 
@@ -114,6 +115,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   async function refreshCategories() { setCategories(await listNeonAdminCategories()); }
   async function refreshSettlement(date = settlementDate) { setSettlement(await getNeonAdminSettlement(date)); }
   async function refreshOwnerAdmins() { setOwnerAdmins(await listNeonOwnerAdmins()); }
+  async function refreshOwnerAudit() { setOwnerAudit(await listNeonOwnerAudit()); }
 
   useEffect(() => {
     let alive = true;
@@ -121,7 +123,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       listNeonAdminRiders(), listNeonAdminShops("pending"),
       listNeonAdminWards(), listNeonAdminCategories(),
     ];
-    if (isAppOwner) tasks.push(listNeonOwnerAdmins());
+    if (isAppOwner) tasks.push(listNeonOwnerAdmins(), listNeonOwnerAudit());
     void Promise.allSettled(tasks).then((results) => {
       if (!alive) return;
       const [riderResult, shopResult, wardResult, categoryResult] = results;
@@ -131,6 +133,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       if (categoryResult.status === "fulfilled") setCategories(categoryResult.value as NeonAdminCategory[]);
       const ownerResult = results[4];
       if (isAppOwner && ownerResult?.status === "fulfilled") setOwnerAdmins(ownerResult.value as NeonOwnerAdmin[]);
+      const auditResult = results[5];
+      if (isAppOwner && auditResult?.status === "fulfilled") setOwnerAudit(auditResult.value as NeonOwnerAuditEvent[]);
       const failed = results.find((result) => result.status === "rejected");
       if (failed?.status === "rejected") setError(errorText(failed.reason));
     });
@@ -414,6 +418,22 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               </div>
             ))}
             {ownerAdmins.length === 0 && <p className="text-sm text-ink/55">Admin စာရင်း မရှိသေးပါ။</p>}
+          </Card>
+
+          <Card>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-extrabold">Admin အာဏာပြောင်းလဲမှု မှတ်တမ်း</h3>
+              <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("owner-audit-refresh", refreshOwnerAudit, "Audit မှတ်တမ်း ပြန်ဖတ်ပြီးပါပြီ")}>ပြန်ဖတ်ရန်</ActionButton>
+            </div>
+            {ownerAudit.map((event) => (
+              <div key={event.id} className="space-y-1 border-t border-primary/10 py-3">
+                <b className="text-sm">{event.action === "admin_appointed" ? "Admin ခန့်အပ်" : "Admin ခွင့်ရုပ်သိမ်း"}</b>
+                <p className="text-sm">{event.targetName || event.targetEmail} · {event.targetEmail}</p>
+                <p className="text-xs text-ink/55">လုပ်ဆောင်သူ: {event.actorName || event.actorEmail} · {event.actorEmail}</p>
+                <p className="text-xs text-ink/55">{new Date(event.occurredAt).toLocaleString("my-MM", { timeZone: "Asia/Yangon" })}</p>
+              </div>
+            ))}
+            {ownerAudit.length === 0 && <p className="text-sm text-ink/55">မှတ်တမ်း မရှိသေးပါ။</p>}
           </Card>
         </div>
       )}
