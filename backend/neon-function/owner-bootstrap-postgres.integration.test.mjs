@@ -8,6 +8,7 @@ const enabled = Boolean(sourceDatabaseUrl) && process.env.CI === "true";
 const TEST_DATABASE = "smh_owner_bootstrap_test";
 const OWNER_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_ID = "22222222-2222-4222-8222-222222222222";
+const NULL_EMAIL_ID = "33333333-3333-4333-8333-333333333333";
 
 describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", () => {
   let adminPool;
@@ -69,7 +70,7 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
       CREATE TABLE neon_auth."user" (
         id uuid PRIMARY KEY,
         name text,
-        email text NOT NULL UNIQUE,
+        email text UNIQUE,
         "emailVerified" boolean NOT NULL DEFAULT false
       );
 
@@ -168,6 +169,12 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
 
     await expect(callBootstrap(OWNER_ID, OTHER_ID)).rejects.toMatchObject({ code: "42501" });
     await expect(callBootstrap(OTHER_ID)).resolves.toBe("wrong_identity");
+    await testPool.query(
+      `INSERT INTO neon_auth."user"(id, name, email, "emailVerified")
+       VALUES ($1::uuid, 'Missing Email', NULL, true)`,
+      [NULL_EMAIL_ID],
+    );
+    await expect(callBootstrap(NULL_EMAIL_ID)).resolves.toBe("wrong_identity");
     await expect(callBootstrap(OWNER_ID)).resolves.toBe("email_not_verified");
 
     await testPool.query(
