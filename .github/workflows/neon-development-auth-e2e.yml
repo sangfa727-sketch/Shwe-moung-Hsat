@@ -28,10 +28,10 @@ jobs:
         env:
           NEON_AUTH_URL: https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth
           NEON_API_URL: https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech
-          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
-          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+          E2E_CUSTOMER_TEST_EMAIL: ${{ secrets.E2E_CUSTOMER_TEST_EMAIL }}
+          E2E_CUSTOMER_TEST_PASSWORD: ${{ secrets.E2E_CUSTOMER_TEST_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$E2E_TEST_EMAIL" || { echo "::error::Missing E2E_TEST_EMAIL repository secret"; exit 1; }
-          test -n "$E2E_TEST_PASSWORD" || { echo "::error::Missing E2E_TEST_PASSWORD repository secret"; exit 1; }
+          test -n "$E2E_CUSTOMER_TEST_EMAIL" || { echo "::error::Missing E2E_CUSTOMER_TEST_EMAIL repository secret"; exit 1; }
+          test -n "$E2E_CUSTOMER_TEST_PASSWORD" || { echo "::error::Missing E2E_CUSTOMER_TEST_PASSWORD repository secret"; exit 1; }
           node scripts/e2e/neon-auth-api.mjs
