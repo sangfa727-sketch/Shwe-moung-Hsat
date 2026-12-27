@@ -10,17 +10,18 @@ import {
   listNeonAdminCategories, listNeonAdminRiders, listNeonAdminShops,
   listNeonAdminWards, markNeonAdminSettlement, reviewNeonAdminShop,
   updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider,
+  listNeonOwnerAdmins, appointNeonAdmin, revokeNeonAdmin,
   type NeonAdminCategory, type NeonAdminRider, type NeonAdminShop,
-  type NeonAdminWard, type NeonSettlementReport,
+  type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin,
 } from "@/lib/neon-admin";
 import { listNeonAdminOrders } from "@/lib/neon-orders";
 import { EmptyState } from "./ui";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
-type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement";
+type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner";
 const TABS: [Tab, string][] = [
   ["dashboard", "ပင်မ"], ["orders", "Order"], ["shops", "ဆိုင်"], ["riders", "Rider"],
-  ["wards", "ရပ်ကွက်"], ["categories", "အမျိုးအစား"], ["settlement", "ငွေရှင်း"],
+  ["wards", "ရပ်ကွက်"], ["categories", "အမျိုးအစား"], ["settlement", "ငွေရှင်း"], ["owner", "Owner / Admin"],
 ];
 const STATUS_FILTERS = ["all", "pending", "accepted", "preparing", "ready", "assigned", "picked_up", "delivery_failed", "delivered", "rejected", "cancelled"];
 
@@ -48,8 +49,8 @@ function TextField({ value, onChange, placeholder, type = "text" }: {
     placeholder={placeholder} className="min-h-[46px] w-full rounded-xl bg-white px-3 text-sm text-ink ring-1 ring-primary/20 outline-none focus:ring-2 focus:ring-primary/50" />;
 }
 
-export function NeonAdmin({ state, setState, showToast }: {
-  state: AppState; setState: SetState; showToast: (message: string) => void;
+export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
+  state: AppState; setState: SetState; showToast: (message: string) => void; isAppOwner?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [busy, setBusy] = useState("");
@@ -74,6 +75,9 @@ export function NeonAdmin({ state, setState, showToast }: {
   const [settlement, setSettlement] = useState<NeonSettlementReport | null>(null);
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
   const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
+  const [ownerAdmins, setOwnerAdmins] = useState<NeonOwnerAdmin[]>([]);
+  const [newAdminEmail, setNewAdminEmail] = useState("");
+  const [revokeAdminId, setRevokeAdminId] = useState<string | null>(null);
 
   const activeRiders = useMemo(() => riders.filter((rider) => rider.isActive && rider.isOnline), [riders]);
   useEffect(() => {
@@ -109,24 +113,29 @@ export function NeonAdmin({ state, setState, showToast }: {
   async function refreshWards() { setWards(await listNeonAdminWards()); }
   async function refreshCategories() { setCategories(await listNeonAdminCategories()); }
   async function refreshSettlement(date = settlementDate) { setSettlement(await getNeonAdminSettlement(date)); }
+  async function refreshOwnerAdmins() { setOwnerAdmins(await listNeonOwnerAdmins()); }
 
   useEffect(() => {
     let alive = true;
-    void Promise.allSettled([
+    const tasks = [
       listNeonAdminRiders(), listNeonAdminShops("pending"),
       listNeonAdminWards(), listNeonAdminCategories(),
-    ]).then((results) => {
+    ];
+    if (isAppOwner) tasks.push(listNeonOwnerAdmins());
+    void Promise.allSettled(tasks).then((results) => {
       if (!alive) return;
       const [riderResult, shopResult, wardResult, categoryResult] = results;
       if (riderResult.status === "fulfilled") setRiders(riderResult.value);
       if (shopResult.status === "fulfilled") { setShops(shopResult.value); setPendingShopCount(shopResult.value.length); }
       if (wardResult.status === "fulfilled") setWards(wardResult.value);
       if (categoryResult.status === "fulfilled") setCategories(categoryResult.value);
+      const ownerResult = results[4];
+      if (isAppOwner && ownerResult?.status === "fulfilled") setOwnerAdmins(ownerResult.value as NeonOwnerAdmin[]);
       const failed = results.find((result) => result.status === "rejected");
       if (failed?.status === "rejected") setError(errorText(failed.reason));
     });
     return () => { alive = false; };
-  }, []);
+  }, [isAppOwner]);
 
   async function runAction(key: string, action: () => Promise<void>, successMessage: string) {
     setBusy(key);
@@ -168,12 +177,13 @@ export function NeonAdmin({ state, setState, showToast }: {
   }
 
   const orderList = ordersStatus === "all" ? state.orders : state.orders.filter((order) => order.status === ordersStatus);
-  const tabLabel = TABS.find(([value]) => value === tab)?.[1] ?? "စီမံခန့်ခွဲမှု";
+  const visibleTabs = isAppOwner ? TABS : TABS.filter(([value]) => value !== "owner");
+  const tabLabel = visibleTabs.find(([value]) => value === tab)?.[1] ?? "စီမံခန့်ခွဲမှု";
 
   return (
     <div className="rise space-y-3" data-testid="neon-admin">
       <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-full bg-teal p-1 shadow-lg" role="tablist" aria-label="Admin အပိုင်းများ">
-        {TABS.map(([value, label]) => (
+        {visibleTabs.map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value}
             data-testid={`neon-admin-tab-${value}`} onClick={() => setTab(value)}
             className={`min-h-[44px] shrink-0 rounded-full px-3 text-sm font-extrabold ${tab === value ? "primary-grad text-primary-ink" : "text-white/65"}`}>
@@ -366,6 +376,45 @@ export function NeonAdmin({ state, setState, showToast }: {
               </div>
             </Card>
           ))}
+        </div>
+      )}
+
+
+      {tab === "owner" && isAppOwner && (
+        <div className="space-y-3">
+          <Card>
+            <h3 className="font-extrabold">App Owner Authority</h3>
+            <p className="text-sm text-ink/60">Admin Role တစ်ခုတည်းကိုသာ အသုံးပြုထားပြီး Owner Authority ကို သီးခြား Server မှ စစ်ဆေးထားသည်။ Admin အသစ်ခန့်ရန် Neon Auth Identity ရှိပြီးသား Email ကိုသာ အသုံးပြုပါ။</p>
+            <TextField value={newAdminEmail} onChange={setNewAdminEmail} placeholder="admin@example.com" type="email" />
+            <ActionButton disabled={!newAdminEmail.trim() || Boolean(busy)} onClick={() => void runAction("owner-admin-appoint", async () => {
+              await appointNeonAdmin(newAdminEmail.trim());
+              setNewAdminEmail("");
+              await refreshOwnerAdmins();
+            }, "Admin အသစ် ခန့်အပ်ပြီးပါပြီ")}>Admin ခန့်အပ်မည်</ActionButton>
+          </Card>
+          <Card>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-extrabold">Admin စာရင်း</h3>
+              <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("owner-admin-refresh", refreshOwnerAdmins, "Admin စာရင်း ပြန်ဖတ်ပြီးပါပြီ")}>ပြန်ဖတ်ရန်</ActionButton>
+            </div>
+            {ownerAdmins.map((admin) => (
+              <div key={admin.id} className="space-y-2 border-t border-primary/10 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <b>{admin.name || admin.email}</b>
+                  <span className="text-xs font-bold text-ink/55">{admin.isOwner ? "App Owner" : "Admin"}</span>
+                </div>
+                <p className="text-sm text-ink/60">{admin.email}</p>
+                {admin.isOwner ? <p className="text-xs font-semibold text-success">အမြင့်ဆုံး Owner Authority — ရုပ်သိမ်း၍မရပါ</p>
+                  : revokeAdminId === admin.id ? <div className="flex flex-wrap gap-2">
+                    <ActionButton danger disabled={Boolean(busy)} onClick={() => void runAction(`owner-admin-revoke-${admin.id}`, async () => {
+                      await revokeNeonAdmin(admin.id); setRevokeAdminId(null); await refreshOwnerAdmins();
+                    }, "Admin ခွင့်ပြုချက် ရုပ်သိမ်းပြီးပါပြီ")}>ရုပ်သိမ်းရန် အတည်ပြု</ActionButton>
+                    <ActionButton onClick={() => setRevokeAdminId(null)}>မလုပ်တော့</ActionButton>
+                  </div> : <ActionButton danger disabled={Boolean(busy)} onClick={() => setRevokeAdminId(admin.id)}>Admin ခွင့် ရုပ်သိမ်းရန်</ActionButton>}
+              </div>
+            ))}
+            {ownerAdmins.length === 0 && <p className="text-sm text-ink/55">Admin စာရင်း မရှိသေးပါ။</p>}
+          </Card>
         </div>
       )}
 
