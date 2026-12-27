@@ -149,7 +149,7 @@ export default {
       const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.profileRead, id);
       if (limited) return limited;
       const appContext = url.searchParams.get("context") || "customer";
-      if (!["customer", "shop_owner", "rider"].includes(appContext)) {
+      if (!["customer", "shop_owner", "rider", "admin"].includes(appContext)) {
         return json(request, { error: "Invalid app context", requestId: id }, 400, id);
       }
       let signCustomerBootstrap;
@@ -219,17 +219,38 @@ export default {
             bootstrapStatus,
           };
         });
-        const expectedRole = appContext === "customer" ? "customer" : appContext;
-        if (appContext === "customer"
-          && profileData.bootstrapStatus === "role_conflict") {
+        const expectedRole = appContext;
+        if (appContext === "customer" && profileData.bootstrapStatus === "role_conflict") {
           return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
         }
         if (!profileData.profile || profileData.roles.length !== 1 || profileData.roles[0] !== expectedRole) {
           return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
         }
+        // Resolve app resources from the verified JWT subject. Never accept
+        // caller-supplied shop/rider IDs as identity or authorization inputs.
+        let resources = {};
+        if (appContext === "shop_owner") {
+          const shops = await inAuthenticatedTransaction(pool, user, (client) => client.query(
+            `SELECT id, name, approval_status, is_suspended
+             FROM public.shops WHERE owner_user_id = $1::uuid ORDER BY name`,
+            [user.id],
+          ));
+          resources.shops = shops.rows;
+        } else if (appContext === "rider") {
+          const rider = await inAuthenticatedTransaction(pool, user, (client) => client.query(
+            `SELECT id, name, phone, is_active, is_online
+             FROM public.riders WHERE user_id = $1::uuid`,
+            [user.id],
+          ));
+          if (!rider.rowCount) {
+            return json(request, { error: "Account is not provisioned for this app", requestId: id }, 403, id);
+          }
+          resources.rider = rider.rows[0];
+        }
         return json(request, {
           user: profileData.profile,
           roles: profileData.roles,
+          resources,
           requestId: id,
         });
       } catch (error) {
