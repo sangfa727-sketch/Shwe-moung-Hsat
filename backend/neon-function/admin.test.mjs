@@ -7,6 +7,8 @@ const SHOP = "44444444-4444-4444-8444-444444444444";
 const WARD = "55555555-5555-4555-8555-555555555555";
 const CAT = "66666666-6666-4666-8666-666666666666";
 const RIDER = "33333333-3333-4333-8333-333333333333";
+const ORDER = "77777777-7777-4777-8777-777777777777";
+const ITEM = "88888888-8888-4888-8888-888888888888";
 const user = (id) => ({ id, jwtClaims: { sub: id, iss: "https://auth.example.test", aud: "https://auth.example.test", exp: Math.floor(Date.now() / 1000) + 3600 } });
 const url = (p) => new URL(`https://api.example.test${p}`);
 const shopRow = (over = {}) => ({
@@ -18,12 +20,31 @@ const shopRow = (over = {}) => ({
 const wardRow = (over = {}) => ({ id: WARD, name: "ရပ်ကွက် ၁", delivery_fee_mmk: "1000", delivery_minutes: 20, sort_order: 0, is_active: true, ...over });
 const catRow = (over = {}) => ({ id: CAT, name: "အစားအစာ", icon: "", color: "", photo_url: null, sort_order: 0, is_active: true, is_visible: true, ...over });
 
-function makePool({ role = "admin", updateRows = null, wardShops = 0, commission = null } = {}) {
+function makePool({ role = "admin", updateRows = null, wardShops = 0, commission = null, adminOrders = null, adminItems = null } = {}) {
   const seen = [];
   const client = { query: vi.fn(async (sql, args) => {
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || sql.includes("set_config")) return { rows: [], rowCount: 0 };
     seen.push([sql, args]);
     if (sql.includes("FROM public.user_roles")) return role === "admin" ? { rows: [{ role }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    if (sql.includes("FROM public.orders o") && sql.includes("JOIN public.shops s")) return { rows: adminOrders ?? [{
+      id: ORDER, code: "BB-ORDER-1", shop_id: SHOP, shop_name_snapshot: "ဆိုင်",
+      customer_name: "Customer", customer_phone: "09123456789", ward_id: WARD,
+      ward_name_snapshot: "ရပ်ကွက် ၁", delivery_address: "လမ်းမ", landmark: "",
+      customer_note: "", payment_method: "cod", subtotal_mmk: "9000",
+      delivery_fee_mmk: "1000", total_mmk: "10000", eta_minutes: 30,
+      placed_at: "2026-12-27T10:00:00.000Z", eta_deadline: "2026-12-27T10:30:00.000Z",
+      accept_deadline: "2026-12-27T10:10:00.000Z", status: "assigned",
+      end_reason: null, prep_extra_minutes: 0, ready_at: "2026-12-27T10:05:00.000Z",
+      rider_id: RIDER, rider_name_snapshot: "Rider", rider_phone_snapshot: "09222222222",
+      assigned_at: "2026-12-27T10:06:00.000Z", picked_up_at: null, delivered_at: null,
+      cod_collected_mmk: null, cod_note: null, delivery_fail_reason: null, failed_at: null,
+      shop_phone: "09333333333", shop_address: "Shop street", shop_landmark: "Market",
+    }], rowCount: 1 };
+    if (sql.includes("FROM public.order_items WHERE order_id = ANY")) return { rows: adminItems ?? [{
+      order_id: ORDER, id: ITEM, menu_item_id: CAT, item_name_snapshot: "ထမင်း",
+      option_snapshot: "အကြီး", unit_price_mmk: "4500", quantity: 2,
+      line_note: "", line_total_mmk: "9000",
+    }], rowCount: 1 };
     if (sql.startsWith("UPDATE public.shops")) return updateRows ?? { rows: [shopRow()], rowCount: 1 };
     if (sql.includes("FROM public.shops") && sql.includes("approval_status = $1")) return { rows: [shopRow()], rowCount: 1 };
     if (sql.includes("count(*)::int AS n FROM public.shops")) return { rows: [{ n: wardShops }], rowCount: 1 };
@@ -42,6 +63,39 @@ function makePool({ role = "admin", updateRows = null, wardShops = 0, commission
   return { pool: { connect: vi.fn(async () => client) }, seen };
 }
 const call = (pool, method, path, body, id = ADMIN) => handleAdmin({ pool, user: user(id), method, url: url(path), body });
+
+describe("admin order listing", () => {
+  it("returns server-owned order and item snapshots with bounded pagination", async () => {
+    const { pool, seen } = makePool();
+    const res = await call(pool, "GET", "/v1/admin/orders?status=assigned&limit=25&offset=5");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      limit: 25, offset: 5,
+      orders: [{
+        id: ORDER, status: "assigned", riderId: RIDER,
+        shopPhone: "09333333333",
+        items: [{ id: ITEM, name: "ထမင်း", quantity: 2, unitPriceMmk: 4500 }],
+      }],
+    });
+    expect(seen.find(([sql]) => sql.includes("FROM public.orders o") && sql.includes("JOIN public.shops s"))[1])
+      .toEqual(["assigned", 25, 5]);
+    expect(seen.some(([sql]) => sql.includes("FROM public.order_items WHERE order_id = ANY"))).toBe(true);
+  });
+
+  it("validates status/pagination and enforces the Admin role", async () => {
+    expect((await call(makePool().pool, "GET", "/v1/admin/orders?status=unknown")).status).toBe(400);
+    expect((await call(makePool().pool, "GET", "/v1/admin/orders?limit=101")).status).toBe(400);
+    expect((await call(makePool({ role: "customer" }).pool, "GET", "/v1/admin/orders", undefined, OTHER)).status).toBe(403);
+    expect((await handleAdmin({ pool: makePool().pool, user: null, method: "GET", url: url("/v1/admin/orders") })).status).toBe(401);
+  });
+
+  it("does not issue an item query for an empty order page", async () => {
+    const { pool, seen } = makePool({ adminOrders: [] });
+    const res = await call(pool, "GET", "/v1/admin/orders");
+    expect(res).toMatchObject({ status: 200, body: { orders: [], limit: 100, offset: 0 } });
+    expect(seen.some(([sql]) => sql.includes("FROM public.order_items WHERE order_id = ANY"))).toBe(false);
+  });
+});
 
 describe("admin shop approval", () => {
   it("queue defaults pending; approve/reject/suspend/reactivate guards", async () => {
