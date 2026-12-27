@@ -17,6 +17,9 @@ interface NeonOrderRecord {
   code: string;
   shopId: string;
   shopName: string;
+  shopPhone?: string | null;
+  shopAddress?: string | null;
+  shopLandmark?: string | null;
   customerName: string;
   customerPhone: string;
   wardId: string;
@@ -63,6 +66,9 @@ export function mapNeonOrder(row: NeonOrderRecord): Order {
     code: row.code,
     shopId: row.shopId,
     shopName: row.shopName,
+    shopPhone: row.shopPhone ?? undefined,
+    shopAddress: row.shopAddress ?? undefined,
+    shopLandmark: row.shopLandmark ?? undefined,
     customerName: row.customerName,
     phone: row.customerPhone,
     wardId: row.wardId,
