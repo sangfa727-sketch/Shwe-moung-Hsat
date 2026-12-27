@@ -89,6 +89,15 @@ export async function fetchNeonProfile(): Promise<Profile> {
         phone: result.user.phone || (context === "rider" ? result.resources?.rider?.phone ?? "" : ""),
         shopId: context === "shop_owner" ? shopRows[0].id : null,
         riderId: context === "rider" ? result.resources!.rider!.id : null,
+        rider: context === "rider" ? {
+          id: result.resources!.rider!.id,
+          name: result.resources!.rider!.name,
+          phone: result.resources!.rider!.phone,
+          vehicleNote: "",
+          isActive: result.resources!.rider!.is_active,
+          isOnline: result.resources!.rider!.is_online,
+          isDemo: false,
+        } : undefined,
       };
     } catch (error) {
       if (error instanceof NeonApiError && error.status === 403) {
