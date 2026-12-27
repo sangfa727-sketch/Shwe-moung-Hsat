@@ -66,7 +66,7 @@ ON CONFLICT (user_id) DO NOTHING;
 -- and append/read its own authority audit records. It cannot alter owner rows.
 GRANT SELECT (id, name, email) ON TABLE neon_auth."user" TO smh_api_runtime;
 GRANT INSERT (user_id, display_name) ON TABLE public.profiles TO smh_api_runtime;
-GRANT SELECT (user_id, role) ON TABLE public.user_roles TO smh_api_runtime;
+GRANT SELECT (user_id, role, granted_at) ON TABLE public.user_roles TO smh_api_runtime;
 GRANT INSERT (user_id, role, granted_by) ON TABLE public.user_roles TO smh_api_runtime;
 GRANT DELETE ON TABLE public.user_roles TO smh_api_runtime;
 GRANT SELECT (user_id, granted_at, authority_key) ON TABLE public.app_owner_authorities TO smh_api_runtime;
@@ -74,6 +74,7 @@ GRANT SELECT (id, actor_user_id, target_user_id, action, occurred_at, details)
   ON TABLE public.admin_authority_audit TO smh_api_runtime;
 GRANT INSERT (actor_user_id, target_user_id, action, details)
   ON TABLE public.admin_authority_audit TO smh_api_runtime;
+GRANT USAGE, SELECT ON SEQUENCE public.admin_authority_audit_id_seq TO smh_api_runtime;
 
 -- The application runtime must never be able to grant, revoke, or rewrite owner authority.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
