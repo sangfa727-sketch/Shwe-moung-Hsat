@@ -337,7 +337,7 @@ describe("Neon Function fetch integration", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ roles: ["admin"], authorities: { appOwner: true } });
     expect(state.clientQuery).toHaveBeenCalledWith(
-      "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid FOR SHARE",
+      "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid",
       ["11111111-1111-4111-8111-111111111111"],
     );
   });
