@@ -97,7 +97,7 @@ export async function handleAdmin({ pool, user, method, url, body }) {
   try {
     return await inAuthenticatedTransaction(pool, user, async (client) => {
       const role = await client.query(
-        "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = 'admin'", [user.id]);
+        "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = 'admin' FOR SHARE", [user.id]);
       if (!role.rowCount) return err(403, "Admin account required");
 
       if (isOrders) {
