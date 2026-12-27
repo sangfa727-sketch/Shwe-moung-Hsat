@@ -58,3 +58,5 @@ jobs:
           git add package-lock.json
           git commit -m "chore: regenerate Neon Auth dependency lockfile"
           git push origin HEAD:feat/neon-auth-client
+
+# Trigger revision: include backend dependency installation before tests.
