@@ -483,7 +483,7 @@ export default function App() {
             onBrowseOrders={() => setView("orders")} />
         )}
         {view === "owner" && (
-          {neonMode ? (
+          neonMode ? (
             profile?.role === "shop_owner" && state.shops.some((shop) => shop.id === profile.shopId)
               ? <OwnerOrders state={state} shop={state.shops.find((shop) => shop.id === profile.shopId)!}
                   onAction={handleOrderAction} showToast={showToast} />
@@ -493,7 +493,7 @@ export default function App() {
               ownShopId={authRequired && profile?.role === "shop_owner" ? profile.shopId : undefined}
               ownerId={authRequired && profile?.role === "shop_owner" ? profile.id : undefined}
               ownerName={authRequired && profile?.role === "shop_owner" ? profile.name : undefined} />
-          )}
+          )
         )}
         {view === "admin" && (
           <Admin state={state} setState={setState} showToast={showToast}
