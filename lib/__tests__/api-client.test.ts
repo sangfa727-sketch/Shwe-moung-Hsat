@@ -71,9 +71,7 @@ describe("Neon API client", () => {
       resources: { shops: [{ id: "shop-1", name: "Shop", approval_status: "approved", is_suspended: false }] },
       requestId: "owner-ok",
     }), { status: 200, headers: { "Content-Type": "application/json" } });
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(forbidden())
-      .mockResolvedValueOnce(customer);
+    const fetchMock = vi.fn().mockResolvedValueOnce(customer);
     vi.stubGlobal("fetch", fetchMock);
 
     const api = await import("../api-client");
@@ -81,8 +79,8 @@ describe("Neon API client", () => {
       id: "u-owner", role: "shop_owner", name: "Owner", phone: "09123456789",
       shopId: "shop-1", riderId: null,
     });
-    expect(fetchMock).toHaveBeenNthCalledWith(1, "https://api.example.test/v1/me?context=customer", expect.any(Object));
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "https://api.example.test/v1/me?context=shop_owner", expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/v1/me?context=shop_owner", expect.any(Object));
   });
 
   it("fails closed for ambiguous Shop Owner resources and accounts with no matching role", async () => {
@@ -97,9 +95,7 @@ describe("Neon API client", () => {
       ] },
       requestId: "owner-multi",
     }), { status: 200, headers: { "Content-Type": "application/json" } });
-    vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 403 }))
-      .mockResolvedValueOnce(twoShops));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(twoShops));
     const api = await import("../api-client");
     await expect(api.fetchNeonProfile()).rejects.toThrow("exactly one provisioned shop");
 
