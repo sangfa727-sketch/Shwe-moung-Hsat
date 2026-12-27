@@ -12,25 +12,15 @@ const CUSTOMER = "33333333-3333-4333-8333-333333333333";
 const user = { id: OWNER };
 const url = (path) => new URL(`https://api.example.test${path}`);
 
-function makePool({ owner = true, target = null, roles = [], ownerTarget = false, removed = true } = {}) {
+function makePool({ owner = true, appointResult = { status: "created", id: ADMIN, name: "Admin", email: "admin@example.test", isOwner: false }, revokeResult = "revoked" } = {}) {
   const calls = [];
   const client = { query: vi.fn(async (sql, args) => {
     calls.push([sql, args]);
     if (sql.includes("FROM public.app_owner_authorities") && args?.[0] === OWNER) {
       return { rows: owner ? [{ user_id: OWNER }] : [], rowCount: owner ? 1 : 0 };
     }
-    if (sql.includes("FROM public.app_owner_authorities") && args?.[0] !== OWNER) {
-      return { rows: ownerTarget ? [{ user_id: args[0] }] : [], rowCount: ownerTarget ? 1 : 0 };
-    }
-    if (sql.includes('FROM neon_auth."user"') && sql.includes("WHERE lower(email)")) {
-      return { rows: target ? [target] : [], rowCount: target ? 1 : 0 };
-    }
-    if (sql.includes("SELECT role FROM public.user_roles")) {
-      return { rows: roles.map((role) => ({ role })), rowCount: roles.length };
-    }
-    if (sql.startsWith("DELETE FROM public.user_roles")) {
-      return { rows: removed ? [{ user_id: ADMIN }] : [], rowCount: removed ? 1 : 0 };
-    }
+    if (sql.includes("private.appoint_admin")) return { rows: [{ result: appointResult }], rowCount: 1 };
+    if (sql.includes("private.revoke_admin")) return { rows: [{ result: revokeResult }], rowCount: 1 };
     if (sql.startsWith("SELECT p.user_id")) {
       return { rows: [{ id: OWNER, name: "Owner", email: "owner@example.test", appointed_at: "2026-12-27T00:00:00Z" }] };
     }
@@ -57,20 +47,19 @@ describe("App Owner authority", () => {
     const result = await call(pool, "POST", "/v1/owner/admins", { email: " ADMIN@example.test " });
     expect(result.status).toBe(201);
     expect(result.body.admin).toMatchObject({ id: ADMIN, email: "admin@example.test", isOwner: false });
-    expect(pool.calls.some(([sql]) => sql.includes("INSERT INTO public.user_roles"))).toBe(true);
-    expect(pool.calls.some(([sql]) => sql.includes("'admin_appointed'"))).toBe(true);
+    expect(pool.calls.some(([sql]) => sql.includes("private.appoint_admin"))).toBe(true);
   });
 
   it("rejects unknown, malformed, owner-self, and already-role-assigned accounts", async () => {
     expect((await call(makePool(), "POST", "/v1/owner/admins", { email: "bad" })).status).toBe(400);
-    expect((await call(makePool(), "POST", "/v1/owner/admins", { email: "missing@example.test" })).status).toBe(404);
-    expect((await call(makePool({ target: { id: OWNER, name: "Owner", email: "owner@example.test" } }), "POST", "/v1/owner/admins", { email: "owner@example.test" })).status).toBe(409);
-    expect((await call(makePool({ target: { id: CUSTOMER, name: "Customer", email: "customer@example.test" }, roles: ["customer"] }), "POST", "/v1/owner/admins", { email: "customer@example.test" })).status).toBe(409);
+    expect((await call(makePool({ appointResult: { status: "identity_not_found" } }), "POST", "/v1/owner/admins", { email: "missing@example.test" })).status).toBe(404);
+    expect((await call(makePool({ appointResult: { status: "owner_already_admin" } }), "POST", "/v1/owner/admins", { email: "owner@example.test" })).status).toBe(409);
+    expect((await call(makePool({ appointResult: { status: "role_conflict" } }), "POST", "/v1/owner/admins", { email: "customer@example.test" })).status).toBe(409);
   });
 
   it("prevents self-revocation and protects the Owner authority", async () => {
     expect((await call(makePool(), "DELETE", `/v1/owner/admins/${OWNER}`)).status).toBe(409);
-    expect((await call(makePool({ ownerTarget: true }), "DELETE", `/v1/owner/admins/${ADMIN}`)).status).toBe(403);
+    expect((await call(makePool({ revokeResult: "owner_protected" }), "DELETE", `/v1/owner/admins/${ADMIN}`)).status).toBe(403);
   });
 
   it("revokes an ordinary admin and records an audit event", async () => {
@@ -78,6 +67,6 @@ describe("App Owner authority", () => {
     const result = await call(pool, "DELETE", `/v1/owner/admins/${ADMIN}`);
     expect(result.status).toBe(200);
     expect(result.body).toEqual({ revoked: true, adminId: ADMIN });
-    expect(pool.calls.some(([sql]) => sql.includes("'admin_revoked'"))).toBe(true);
+    expect(pool.calls.some(([sql]) => sql.includes("private.revoke_admin"))).toBe(true);
   });
 });
