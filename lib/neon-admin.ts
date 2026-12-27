@@ -165,3 +165,27 @@ export async function markNeonAdminSettlement(input: {
 }): Promise<void> {
   await neonApiRequest("/v1/admin/settlement/marks", { method: "POST", body: input });
 }
+
+export interface NeonOwnerAdmin {
+  id: string;
+  name: string;
+  email: string;
+  appointedAt?: string;
+  isOwner: boolean;
+}
+
+export async function listNeonOwnerAdmins(): Promise<NeonOwnerAdmin[]> {
+  const result = await neonApiRequest<{ admins: NeonOwnerAdmin[] }>("/v1/owner/admins");
+  return result.admins;
+}
+
+export async function appointNeonAdmin(email: string): Promise<NeonOwnerAdmin> {
+  const result = await neonApiRequest<{ admin: NeonOwnerAdmin }>("/v1/owner/admins", {
+    method: "POST", body: { email },
+  });
+  return result.admin;
+}
+
+export async function revokeNeonAdmin(adminId: string): Promise<void> {
+  await neonApiRequest(`/v1/owner/admins/${encodeURIComponent(adminId)}`, { method: "DELETE" });
+}
