@@ -1,0 +1,71 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const request = vi.hoisted(() => vi.fn());
+vi.mock("../api-client", () => ({ neonApiRequest: request }));
+
+afterEach(() => vi.resetAllMocks());
+
+const base = {
+  id: "order-1", code: "BB-12345678", shopId: "shop-1", shopName: "Shop",
+  customerName: "Customer", customerPhone: "09123456789", wardId: "ward-1",
+  wardName: "Ward", deliveryAddress: "No. 1", landmark: "", customerNote: "",
+  paymentMethod: "cod" as const, subtotalMmk: 1000, deliveryFeeMmk: 500,
+  totalMmk: 1500, etaMinutes: 30, placedAt: "2026-12-27T10:00:00.000Z",
+  etaDeadline: "2026-12-27T10:30:00.000Z", acceptDeadline: "2026-12-27T10:10:00.000Z",
+  status: "pending" as const, endReason: null, prepExtraMinutes: 0,
+  readyAt: null,
+  items: [{ id: "line-1", menuItemId: "item-1", name: "Rice", option: null,
+    unitPriceMmk: 1000, quantity: 1, note: "", lineTotalMmk: 1000 }],
+};
+
+describe("Neon customer orders", () => {
+  it("maps server snapshots and timestamps into the app Order model", async () => {
+    const { mapNeonOrder } = await import("../neon-orders");
+    const order = mapNeonOrder(base);
+    expect(order).toMatchObject({
+      id: "order-1", phone: "09123456789", subtotal: 1000, deliveryFee: 500,
+      total: 1500, status: "pending", isDemo: false,
+      items: [{ itemId: "item-1", qty: 1, unitPrice: 1000 }],
+    });
+    expect(order.placedAt).toBe(Date.parse(base.placedAt));
+    expect(order.history).toEqual([]);
+  });
+
+  it("sends only item identifiers, quantities and customer input; server owns prices", async () => {
+    request.mockResolvedValueOnce({ order: base });
+    const { createNeonOrder } = await import("../neon-orders");
+    const result = await createNeonOrder({
+      cart: { shopId: "shop-1", lines: [{ itemId: "item-1", qty: 2, option: "Large", note: "Less spicy" }] },
+      customerName: "Customer", customerPhone: "09123456789", wardId: "ward-1",
+      deliveryAddress: "No. 1", landmark: "", customerNote: "", paymentMethod: "cod",
+      idempotencyKey: "c8a9f20b-7d0b-4d7c-8a4b-2b56f52f7c61",
+    });
+    expect(result.order.id).toBe("order-1");
+    expect(request).toHaveBeenCalledWith("/v1/orders", expect.objectContaining({
+      method: "POST",
+      body: expect.objectContaining({
+        shopId: "shop-1",
+        items: [{ menuItemId: "item-1", quantity: 2, option: "Large", note: "Less spicy" }],
+      }),
+    }));
+    const body = request.mock.calls[0][1].body;
+    expect(body).not.toHaveProperty("total");
+    expect(body).not.toHaveProperty("unitPrice");
+  });
+
+  it("hydrates list results and returns server-confirmed cancellations", async () => {
+    request.mockResolvedValueOnce({ orders: [base], limit: 50, offset: 0 })
+      .mockResolvedValueOnce({ order: base })
+      .mockResolvedValueOnce({ order: { ...base, status: "cancelled" } });
+    const { listNeonOrders, cancelNeonOrder } = await import("../neon-orders");
+    await expect(listNeonOrders()).resolves.toMatchObject([{ id: "order-1", items: [{ itemId: "item-1" }] }]);
+    await expect(cancelNeonOrder("order-1")).resolves.toMatchObject({ status: "cancelled" });
+    expect(request).toHaveBeenNthCalledWith(2, "/v1/orders/order-1");
+    expect(request).toHaveBeenNthCalledWith(3, "/v1/orders/order-1/cancel", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("rejects invalid server timestamps rather than silently corrupting ETA", async () => {
+    const { mapNeonOrder } = await import("../neon-orders");
+    expect(() => mapNeonOrder({ ...base, etaDeadline: "not-a-date" })).toThrow("invalid timestamp");
+  });
+});
