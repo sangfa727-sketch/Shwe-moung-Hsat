@@ -130,7 +130,7 @@ describe("rider self-service", () => {
       body: { orders: [{ id: ORDER, items: [{ name: "ထမင်း", quantity: 2, unitPriceMmk: 6000 }] }] },
     });
     const itemQuery = seen.find(([sql]) => sql.includes("FROM public.order_items WHERE order_id = ANY"));
-    expect(itemQuery?.[1]).toEqual([ORDER]);
+    expect(itemQuery?.[1]).toEqual([[ORDER]]);
   });
 
   it("prevents inactive riders from going online but lets them force offline", async () => {
