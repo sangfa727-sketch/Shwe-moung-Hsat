@@ -85,9 +85,15 @@ export function NeonAdmin({ state, setState, showToast }: {
     && new Date(order.deliveredAt).toLocaleDateString("en-CA", { timeZone: "Asia/Yangon" }) === todayYangon()).length;
 
   async function refreshOrders() {
-    const orders = await listNeonAdminOrders("all", 0);
+    const targetCount = Math.max(100, state.orders.length);
+    const orders: Order[] = [];
+    for (let offset = 0; offset < targetCount; offset += 100) {
+      const page = await listNeonAdminOrders("all", offset);
+      orders.push(...page);
+      if (page.length < 100) break;
+    }
     setState((current) => current ? { ...current, orders } : current);
-    setHasMoreOrders(orders.length === 100);
+    setHasMoreOrders(orders.length >= targetCount && orders.length > 0 && orders.length % 100 === 0);
   }
   async function loadMoreOrders() {
     const page = await listNeonAdminOrders("all", state.orders.length);
@@ -181,7 +187,7 @@ export function NeonAdmin({ state, setState, showToast }: {
         <div className="space-y-3">
           <Card>
             <h3 className="font-extrabold">လက်ရှိလုပ်ငန်းအခြေအနေ</h3>
-            <p className="text-xs text-ink/50">Dashboard Order အရေအတွက်သည် လက်ရှိဖတ်ထားသော နောက်ဆုံး 100 ခုအပေါ် အခြေခံသည်။ ငွေရှင်းစာရင်းသည် Server aggregate ဖြစ်သည်။</p>
+            <p className="text-xs text-ink/50">Dashboard Order အရေအတွက်သည် လက်ရှိဖတ်ထားသော Order များအပေါ် အခြေခံသည်။ ငွေရှင်းစာရင်းသည် Server aggregate ဖြစ်သည်။</p>
             <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
               {[["ဖတ်ထားသော Order", state.orders.length], ["စောင့်နေ", pendingOrders], ["Rider မပေးရသေး", unassignedReady], ["ပို့မရခဲ့", failedOrders], ["ဒီနေ့ ပို့ပြီး", deliveredToday], ["Online Rider", activeRiders.length], ["ဆိုင်လျှောက်ထား", shops.filter((shop) => shop.approvalStatus === "pending").length]].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl bg-white/70 px-2 py-3 ring-1 ring-primary/15">
