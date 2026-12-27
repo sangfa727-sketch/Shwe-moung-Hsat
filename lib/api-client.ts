@@ -58,6 +58,7 @@ interface NeonMeResponse {
     shops?: Array<{ id: string; name: string; approval_status: string; is_suspended: boolean }>;
     rider?: { id: string; name: string; phone: string; is_active: boolean; is_online: boolean };
   };
+  authorities?: { appOwner?: boolean };
   requestId: string;
 }
 
@@ -85,6 +86,7 @@ export async function fetchNeonProfile(): Promise<Profile> {
       return {
         id: result.user.user_id,
         role: context,
+        appOwner: context === "admin" && result.authorities?.appOwner === true,
         name: result.user.display_name || (context === "rider" ? result.resources?.rider?.name ?? "" : ""),
         phone: result.user.phone || (context === "rider" ? result.resources?.rider?.phone ?? "" : ""),
         shopId: context === "shop_owner" ? shopRows[0].id : null,
