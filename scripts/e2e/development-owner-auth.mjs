@@ -62,7 +62,7 @@ try {
   await page.locator('input[type="password"]').fill(password);
   await page.getByTestId("neon-auth-submit").click();
 
-  const authError = page.locator('[data-testid="neon-auth-card"] [role="alert"]').filter({ hasText: /\\S/ });
+  const authError = page.locator('[data-testid="neon-auth-card"] [role="alert"]').filter({ hasText: /\S/ });
   const outcome = await Promise.race([
     page.waitForResponse((response) => response.url().includes("/v1/me?context=admin"), { timeout: 45000 })
       .then((response) => ({ type: "api", status: response.status(), response })),
