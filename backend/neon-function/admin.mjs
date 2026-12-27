@@ -33,6 +33,31 @@ const mapCategory = (r) => ({
   id: r.id, name: r.name, icon: r.icon, color: r.color, photoUrl: r.photo_url,
   sortOrder: r.sort_order, isActive: r.is_active, isVisible: r.is_visible,
 });
+const ADMIN_ORDER_COLS = `o.id, o.code, o.shop_id, o.shop_name_snapshot,
+  o.customer_name, o.customer_phone, o.ward_id, o.ward_name_snapshot,
+  o.delivery_address, o.landmark, o.customer_note, o.payment_method,
+  o.subtotal_mmk, o.delivery_fee_mmk, o.total_mmk, o.eta_minutes,
+  o.placed_at, o.eta_deadline, o.accept_deadline, o.status, o.end_reason,
+  o.prep_extra_minutes, o.ready_at, o.rider_id, o.rider_name_snapshot,
+  o.rider_phone_snapshot, o.assigned_at, o.picked_up_at, o.delivered_at,
+  o.cod_collected_mmk, o.cod_note, o.delivery_fail_reason, o.failed_at,
+  s.phone AS shop_phone, s.address AS shop_address, s.landmark AS shop_landmark`;
+const mapAdminOrder = (r) => ({
+  id: r.id, code: r.code, shopId: r.shop_id, shopName: r.shop_name_snapshot,
+  shopPhone: r.shop_phone, shopAddress: r.shop_address, shopLandmark: r.shop_landmark,
+  customerName: r.customer_name, customerPhone: r.customer_phone,
+  wardId: r.ward_id, wardName: r.ward_name_snapshot,
+  deliveryAddress: r.delivery_address, landmark: r.landmark, customerNote: r.customer_note,
+  paymentMethod: r.payment_method, subtotalMmk: money(r.subtotal_mmk),
+  deliveryFeeMmk: money(r.delivery_fee_mmk), totalMmk: money(r.total_mmk),
+  etaMinutes: r.eta_minutes, placedAt: r.placed_at, etaDeadline: r.eta_deadline,
+  acceptDeadline: r.accept_deadline, status: r.status, endReason: r.end_reason,
+  prepExtraMinutes: r.prep_extra_minutes, readyAt: r.ready_at,
+  riderId: r.rider_id, riderName: r.rider_name_snapshot, riderPhone: r.rider_phone_snapshot,
+  assignedAt: r.assigned_at, pickedUpAt: r.picked_up_at, deliveredAt: r.delivered_at,
+  codCollectedMmk: money(r.cod_collected_mmk), codNote: r.cod_note,
+  deliveryFailReason: r.delivery_fail_reason, failedAt: r.failed_at,
+});
 
 function wardInput(body, partial = false) {
   const out = {};
@@ -60,12 +85,13 @@ export async function handleAdmin({ pool, user, method, url, body }) {
   const shopAction = path.match(/^\/v1\/admin\/shops\/([^/]+)\/(approve|reject|suspend|reactivate)$/);
   const wardItem = path.match(/^\/v1\/admin\/wards\/([^/]+)$/);
   const catItem = path.match(/^\/v1\/admin\/categories\/([^/]+)$/);
+  const isOrders = path === "/v1/admin/orders";
   const isShops = path === "/v1/admin/shops";
   const isWards = path === "/v1/admin/wards";
   const isCats = path === "/v1/admin/categories";
   const isSettlement = path === "/v1/admin/settlement";
   const isMarks = path === "/v1/admin/settlement/marks";
-  if (!shopAction && !wardItem && !catItem && !isShops && !isWards && !isCats && !isSettlement && !isMarks) return null;
+  if (!shopAction && !wardItem && !catItem && !isOrders && !isShops && !isWards && !isCats && !isSettlement && !isMarks) return null;
   if (!user) return err(401, "Unauthorized");
 
   try {
@@ -73,6 +99,47 @@ export async function handleAdmin({ pool, user, method, url, body }) {
       const role = await client.query(
         "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = 'admin'", [user.id]);
       if (!role.rowCount) return err(403, "Admin account required");
+
+      if (isOrders) {
+        if (method !== "GET") return err(405, "Method not allowed");
+        const status = url.searchParams.get("status") || "all";
+        const allowed = ["all", "pending", "accepted", "preparing", "ready", "assigned",
+          "picked_up", "delivered", "delivery_failed", "rejected", "cancelled"];
+        if (!allowed.includes(status)) return err(400, "Invalid status");
+        const limit = url.searchParams.get("limit") === null ? 100 : Number(url.searchParams.get("limit"));
+        const offset = url.searchParams.get("offset") === null ? 0 : Number(url.searchParams.get("offset"));
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100
+          || !Number.isInteger(offset) || offset < 0 || offset > 10000) return err(400, "Invalid pagination");
+        const rows = await client.query(
+          `SELECT ${ADMIN_ORDER_COLS} FROM public.orders o
+           JOIN public.shops s ON s.id = o.shop_id
+           WHERE ($1 = 'all' OR o.status = $1)
+           ORDER BY o.placed_at DESC, o.id DESC LIMIT $2 OFFSET $3`,
+          [status, limit, offset]);
+        const ids = rows.rows.map((row) => row.id);
+        const itemRows = ids.length ? await client.query(
+          `SELECT order_id, id, menu_item_id, item_name_snapshot, option_snapshot,
+                  unit_price_mmk, quantity, line_note, line_total_mmk
+           FROM public.order_items WHERE order_id = ANY($1::uuid[])
+           ORDER BY order_id, id`,
+          [ids]) : { rows: [] };
+        const itemsByOrder = new Map();
+        for (const item of itemRows.rows) {
+          const list = itemsByOrder.get(item.order_id) ?? [];
+          list.push({
+            id: item.id, menuItemId: item.menu_item_id, name: item.item_name_snapshot,
+            option: item.option_snapshot, unitPriceMmk: money(item.unit_price_mmk),
+            quantity: item.quantity, note: item.line_note, lineTotalMmk: money(item.line_total_mmk),
+          });
+          itemsByOrder.set(item.order_id, list);
+        }
+        return { status: 200, body: {
+          orders: rows.rows.map((row) => ({
+            ...mapAdminOrder(row), items: itemsByOrder.get(row.id) ?? [],
+          })),
+          limit, offset,
+        } };
+      }
 
       if (isShops) {
         if (method !== "GET") return err(405, "Method not allowed");
