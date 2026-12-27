@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authErrorMessage, type Profile } from "@/lib/supabase";
+import { isValidEmailAddress } from "@/lib/email-validation";
 import { Field, LogoMark, PrimaryBtn, inputCls } from "./ui";
 
 /**
@@ -147,7 +148,7 @@ export function NeonAuthScreen({ onDone, onGuest, showToast }: {
   async function submit() {
     setError("");
     const normalizedEmail = email.trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+    if (!isValidEmailAddress.test(normalizedEmail)) {
       setError("Email ပုံစံ မှန်အောင် ထည့်ပေးပါ"); return;
     }
     if (password.length < 8) { setError("Password အနည်းဆုံး ၈ လုံး ထည့်ပေးပါ"); return; }
