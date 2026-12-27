@@ -64,9 +64,12 @@ ON CONFLICT (user_id) DO NOTHING;
 
 -- Restricted runtime can verify owner status, appoint/revoke ordinary admins,
 -- and append/read its own authority audit records. It cannot alter owner rows.
+GRANT USAGE ON SCHEMA neon_auth TO smh_api_runtime;
 GRANT SELECT (id, name, email) ON TABLE neon_auth."user" TO smh_api_runtime;
 GRANT INSERT (user_id, display_name) ON TABLE public.profiles TO smh_api_runtime;
 GRANT SELECT (user_id, role, granted_at) ON TABLE public.user_roles TO smh_api_runtime;
+GRANT INSERT (user_id, role, granted_by) ON TABLE public.user_roles TO smh_api_runtime;
+GRANT DELETE ON TABLE public.user_roles TO smh_api_runtime;
 GRANT INSERT (user_id, role, granted_by) ON TABLE public.user_roles TO smh_api_runtime;
 GRANT DELETE ON TABLE public.user_roles TO smh_api_runtime;
 GRANT SELECT (user_id, granted_at, authority_key) ON TABLE public.app_owner_authorities TO smh_api_runtime;
