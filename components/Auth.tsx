@@ -240,16 +240,16 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
     }
     setBusy(true);
     try {
-      const { neonAuth, neonAuthEmailOtp } = await import("@/lib/neon-auth");
-      if (!neonAuth) throw new Error("Neon Auth မသတ်မှတ်ရသေးပါ");
+      const { neonAuth: authClient, neonAuthEmailOtp } = await import("@/lib/neon-auth");
+      if (!authClient) throw new Error("Neon Auth မသတ်မှတ်ရသေးပါ");
       const emailOtp = neonAuthEmailOtp?.adapter.emailOtp;
       if (!emailOtp) throw new Error("Email Verification service မရရှိပါ");
       const verified = await emailOtp.verifyEmail({ email: verificationEmail, otp: code });
       if (verified.error) throw verified.error;
-      const current = await neonAuth.adapter.getSession();
+      const current = await authClient.adapter.getSession();
       if (current.error) throw current.error;
       if (!current.data.session) {
-        const login = await neonAuth.adapter.signInWithPassword({ email: verificationEmail, password });
+        const login = await authClient.adapter.signInWithPassword({ email: verificationEmail, password });
         if (login.error) throw login.error;
         if (!login.data.session) throw new Error("Email အတည်ပြုပြီးပါပြီ။ အကောင့်ဝင်ရန် ပြန်ကြိုးစားပါ။");
       }
