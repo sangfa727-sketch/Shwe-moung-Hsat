@@ -393,7 +393,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
             <ActionButton disabled={!newAdminEmail.trim() || Boolean(busy)} onClick={() => void runAction("owner-admin-appoint", async () => {
               await appointNeonAdmin(newAdminEmail.trim());
               setNewAdminEmail("");
-              await refreshOwnerAdmins();
+              await Promise.all([refreshOwnerAdmins(), refreshOwnerAudit()]);
             }, "Admin အသစ် ခန့်အပ်ပြီးပါပြီ")}>Admin ခန့်အပ်မည်</ActionButton>
           </Card>
           <Card>
@@ -411,7 +411,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 {admin.isOwner ? <p className="text-xs font-semibold text-success">အမြင့်ဆုံး Owner Authority — ရုပ်သိမ်း၍မရပါ</p>
                   : revokeAdminId === admin.id ? <div className="flex flex-wrap gap-2">
                     <ActionButton danger disabled={Boolean(busy)} onClick={() => void runAction(`owner-admin-revoke-${admin.id}`, async () => {
-                      await revokeNeonAdmin(admin.id); setRevokeAdminId(null); await refreshOwnerAdmins();
+                      await revokeNeonAdmin(admin.id); setRevokeAdminId(null);
+                      await Promise.all([refreshOwnerAdmins(), refreshOwnerAudit()]);
                     }, "Admin ခွင့်ပြုချက် ရုပ်သိမ်းပြီးပါပြီ")}>ရုပ်သိမ်းရန် အတည်ပြု</ActionButton>
                     <ActionButton onClick={() => setRevokeAdminId(null)}>မလုပ်တော့</ActionButton>
                   </div> : <ActionButton danger disabled={Boolean(busy)} onClick={() => setRevokeAdminId(admin.id)}>Admin ခွင့် ရုပ်သိမ်းရန်</ActionButton>}
