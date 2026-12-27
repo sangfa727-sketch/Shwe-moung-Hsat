@@ -219,7 +219,7 @@ export default {
           const expectedRole = appContext;
           const ownerAuthority = appContext === "admin" && profile
             ? await client.query(
-                "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid FOR SHARE",
+                "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid",
                 [user.id],
               )
             : { rowCount: 0 };
