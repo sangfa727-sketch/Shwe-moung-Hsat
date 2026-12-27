@@ -107,6 +107,9 @@ $membership$;
 GRANT USAGE ON SCHEMA neon_auth TO smh_api_runtime, smh_admin_authority_owner;
 GRANT SELECT (id, name, email) ON TABLE neon_auth."user" TO smh_api_runtime, smh_admin_authority_owner;
 GRANT SELECT (user_id, role, granted_at) ON TABLE public.user_roles TO smh_api_runtime;
+-- PostgreSQL requires UPDATE privilege on at least one column for SELECT ... FOR SHARE.
+-- This grants only the non-authoritative grant timestamp; the API never updates it.
+GRANT UPDATE (granted_at) ON TABLE public.user_roles TO smh_api_runtime;
 GRANT SELECT (user_id, role) ON TABLE public.user_roles TO smh_admin_authority_owner;
 GRANT SELECT (user_id, display_name) ON TABLE public.profiles TO smh_api_runtime;
 GRANT SELECT (user_id, granted_at, authority_key)
