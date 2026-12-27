@@ -384,9 +384,16 @@ export default function App() {
     action: "pickup" | "delivered" | "failed",
     options: { codCollectedMmk?: number; codNote?: string; reason?: string } = {},
   ) {
-    await updateNeonRiderDelivery(orderId, action, options);
-    const orders = await listNeonRiderOrders();
-    setState((st) => st ? { ...st, orders } : st);
+    const updated = await updateNeonRiderDelivery(orderId, action, options);
+    // Preserve the server-confirmed transition even if the follow-up list refresh fails.
+    setState((st) => st ? { ...st, orders: replaceOrder(st.orders, updated) } : st);
+    try {
+      const orders = await listNeonRiderOrders();
+      setState((st) => st ? { ...st, orders } : st);
+      setRemoteError("");
+    } catch {
+      setRemoteError("လုပ်ဆောင်ချက်ကို Server မှ အတည်ပြုပြီးပါပြီ၊ သို့သော် Rider Order စာရင်းကို ပြန်လည်ဖတ်မရပါ။ Refresh လုပ်ပြီး စစ်ဆေးပါ။");
+    }
   }
 
   function handleReorder(order: Order) {
