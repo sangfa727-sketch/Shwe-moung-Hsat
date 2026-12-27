@@ -303,7 +303,8 @@ export default function App() {
     return (
       <div>
         {neonMode
-          ? <NeonAuthScreen showToast={showToast} onDone={() => setGuest(false)} onGuest={() => setGuest(true)} />
+          ? <NeonAuthScreen showToast={showToast} onDone={() => setGuest(false)}
+              onOwnerDone={() => window.location.reload()} onGuest={() => setGuest(true)} />
           : sb ? <AuthScreen sb={sb} showToast={showToast} onDone={() => setGuest(false)} onGuest={() => setGuest(true)} /> : null}
         {remoteError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger">{remoteError}</p>}
       </div>

@@ -149,3 +149,16 @@ test("runtime provisioning fails closed when migration history cannot be read", 
   assert.ok(!guard.includes("EXCEPTION WHEN"));
   assert.ok(guard.includes("to_regclass('public.schema_migrations') IS NULL"));
 });
+
+
+test("migration 0013 gates App Owner bootstrap on verified designated identity and a singleton transaction", async () => {
+  const sql = await readFile(new URL("../db/migrations/0013_primary_owner_self_registration.sql", import.meta.url), "utf8");
+  assert.match(sql, /v_verified IS DISTINCT FROM TRUE/);
+  assert.match(sql, /sangfa727@gmail\.com/);
+  assert.match(sql, /pg_advisory_xact_lock/);
+  assert.match(sql, /app_owner_singleton_idx/);
+  assert.match(sql, /role_conflict/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION private\.bootstrap_primary_owner/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION private\.bootstrap_primary_owner\(uuid, text, text\) TO smh_api_runtime/);
+  assert.doesNotMatch(sql, /GRANT INSERT .* TO smh_api_runtime/);
+});

@@ -111,3 +111,12 @@ export async function fetchNeonProfile(): Promise<Profile> {
   }
   throw lastForbidden ?? new NeonApiError("Account is not provisioned for this app", 403);
 }
+
+
+/** Bootstrap the one designated App Owner after server-side email verification. */
+export async function bootstrapNeonOwner(profile: { name: string; phone?: string }): Promise<{ owner: true }> {
+  return neonApiRequest<{ owner: true }>("/v1/owner/bootstrap", {
+    method: "POST",
+    body: { name: profile.name, phone: profile.phone ?? "" },
+  });
+}

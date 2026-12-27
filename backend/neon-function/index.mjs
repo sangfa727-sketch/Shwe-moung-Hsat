@@ -117,6 +117,47 @@ export default {
         return json(request, { error: "Service unavailable", requestId: id }, 503, id);
       }
     }
+    if (url.pathname === "/v1/owner/bootstrap" && request.method === "POST") {
+      const user = await authenticate(request);
+      if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.ownerBootstrap, id);
+      if (limited) return limited;
+      const parsed = await readJsonLimited(request, 4000);
+      if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
+      const name = typeof parsed.value?.name === "string" ? parsed.value.name.trim() : "";
+      const phone = typeof parsed.value?.phone === "string" ? normalizePhone(parsed.value.phone) : "";
+      if (!name || name.length > 120 || (phone && !isValidMyanmarPhone(phone))) {
+        return json(request, { error: "Invalid App Owner profile details", requestId: id }, 400, id);
+      }
+      try {
+        const result = await inAuthenticatedTransaction(pool, user, async (client) => {
+          const outcome = await client.query(
+            "SELECT private.bootstrap_primary_owner($1::uuid, $2::text, $3::text) AS result",
+            [user.id, name, phone || null],
+          );
+          return outcome.rows?.[0]?.result;
+        });
+        if (result?.status === "created" || result?.status === "already_owner") {
+          return json(request, { owner: true, created: result.status === "created", requestId: id },
+            result.status === "created" ? 201 : 200, id);
+        }
+        if (result?.status === "email_not_verified") {
+          return json(request, { error: "Email verification is required before App Owner activation", requestId: id }, 403, id);
+        }
+        if (result?.status === "wrong_identity") {
+          return json(request, { error: "This identity is not eligible for App Owner registration", requestId: id }, 403, id);
+        }
+        if (result?.status === "owner_already_claimed") {
+          return json(request, { error: "The primary App Owner has already been registered", requestId: id }, 409, id);
+        }
+        if (result?.status === "role_conflict") {
+          return json(request, { error: "This account already has an application role", requestId: id }, 409, id);
+        }
+        return json(request, { error: "App Owner registration could not be completed", requestId: id }, 409, id);
+      } catch {
+        return json(request, { error: "App Owner registration failed", requestId: id }, 500, id);
+      }
+    }
     if (url.pathname === "/v1/me" && request.method === "PATCH") {
       const user = await authenticate(request);
       if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
@@ -169,6 +210,16 @@ export default {
           let profile;
           let bootstrapStatus = null;
           if (appContext === "customer") {
+            // The designated Owner identity must use the explicit, verified Owner
+            // bootstrap path; it must never be silently assigned the Customer role.
+            const ownerIdentity = await client.query(
+              `SELECT lower(email) = lower('sangfa727@gmail.com') AS designated_owner
+               FROM neon_auth."user" WHERE id = $1::uuid`,
+              [user.id],
+            );
+            if (ownerIdentity.rows?.[0]?.designated_owner === true) {
+              return { authorized: false, profile: null, roles: [], bootstrapStatus: "owner_registration_required", resources: {} };
+            }
             // Public self-registration is restricted to Customer. Never run this
             // bootstrap from Shop/Rider/Admin shells, where OAuth may create an Auth identity.
             const profileResult = await client.query(

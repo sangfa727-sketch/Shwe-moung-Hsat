@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   profileExists: true,
   activeRole: "customer",
   appOwner: false,
+  designatedOwner: false,
+  ownerBootstrapResult: { status: "created" },
   shops: [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }],
   rider: { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true },
   bootstrapStatus: "created",
@@ -49,6 +51,7 @@ vi.mock("./rate-limit.mjs", () => ({
   RATE_LIMIT_POLICIES: {
     profileRead: { scope: "profile-read", limit: 60, windowMs: 60000 },
     profileWrite: { scope: "profile-write", limit: 10, windowMs: 60000 },
+    ownerBootstrap: { scope: "owner-bootstrap", limit: 3, windowMs: 60000 },
   },
   createRateLimiter: vi.fn(() => async () => state.rateResult),
 }));
@@ -72,6 +75,8 @@ describe("Neon Function fetch integration", () => {
     state.profileExists = true;
     state.activeRole = "customer";
     state.appOwner = false;
+    state.designatedOwner = false;
+    state.ownerBootstrapResult = { status: "created" };
     state.shops = [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }];
     state.rider = { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true };
     state.bootstrapStatus = "created";
@@ -84,6 +89,8 @@ describe("Neon Function fetch integration", () => {
     state.clientQuery.mockImplementation(async (sql, args) => {
       if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
       if (sql.includes("set_config('request.jwt.claims'")) return { rows: [] };
+      if (sql.includes("private.bootstrap_primary_owner")) return { rows: [{ result: state.ownerBootstrapResult }] };
+      if (sql.includes('FROM neon_auth."user" WHERE id')) return { rows: [{ designated_owner: state.designatedOwner }] };
       if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
       if (sql.includes("INSERT INTO public.profiles")) return { rows: [{ user_id: "11111111-1111-4111-8111-111111111111", display_name: "Test", phone: null }], rowCount: 1 };
       if (sql.includes("FROM public.profiles WHERE user_id")) return {
@@ -220,6 +227,61 @@ describe("Neon Function fetch integration", () => {
     const response = await fetchHandler(new Request("https://api.example.test/v1/me"));
     expect(response.status).toBe(503);
     expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
+  it("requires authentication before App Owner bootstrap", async () => {
+    const response = await fetchHandler(new Request("https://api.example.test/v1/owner/bootstrap", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Owner" }),
+    }));
+    expect(response.status).toBe(401);
+  });
+
+  it("bootstraps the designated Owner through one authenticated transaction", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111", name: "Owner",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/owner/bootstrap", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Owner", phone: "09123456789" }),
+    }));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ owner: true, created: true });
+    const call = state.clientQuery.mock.calls.find(([sql]) => sql.includes("private.bootstrap_primary_owner"));
+    expect(call[1]).toEqual(["11111111-1111-4111-8111-111111111111", "Owner", "09123456789"]);
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("rejects unverified, ineligible, duplicate, and role-conflict Owner bootstrap results", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111", name: "Owner",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    for (const [result, status] of [
+      [{ status: "email_not_verified" }, 403],
+      [{ status: "wrong_identity" }, 403],
+      [{ status: "owner_already_claimed" }, 409],
+      [{ status: "role_conflict" }, 409],
+    ]) {
+      state.ownerBootstrapResult = result;
+      const response = await fetchHandler(new Request("https://api.example.test/v1/owner/bootstrap", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Owner" }),
+      }));
+      expect(response.status).toBe(status);
+    }
+  });
+
+  it("never silently creates a Customer role for the designated Owner email", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111", name: "Owner",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    state.designatedOwner = true;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=customer"));
+    expect(response.status).toBe(403);
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("INSERT INTO public.profiles"))).toBe(false);
+    expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("private.bootstrap_customer_from_signed_token"))).toBe(false);
   });
 
   it("returns profile data through a committed transaction for an authenticated user", async () => {
