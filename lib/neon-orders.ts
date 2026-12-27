@@ -169,8 +169,11 @@ export async function listNeonRiderOrders(): Promise<Order[]> {
   return page.orders.map(mapNeonOrder);
 }
 
-export async function setNeonRiderOnline(isOnline: boolean): Promise<void> {
-  await neonApiRequest("/v1/rider/online", { method: "PATCH", body: { isOnline } });
+export async function setNeonRiderOnline(isOnline: boolean): Promise<{ isOnline: boolean }> {
+  const result = await neonApiRequest<{ rider: { isOnline: boolean } }>("/v1/rider/online", {
+    method: "PATCH", body: { isOnline },
+  });
+  return { isOnline: result.rider.isOnline };
 }
 
 export async function updateNeonRiderDelivery(
