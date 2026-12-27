@@ -1,7 +1,7 @@
 -- App Owner authority and owner-only Admin appointment (Development-first).
 -- Owner is NOT an application role: the account keeps exactly one role ('admin').
--- The exact email is the bootstrap identity; this migration is safe when the
--- identity is absent on another branch (that branch requires separate provisioning).
+-- The exact Neon Auth identity must exist on each branch before this migration
+-- is applied; preflight fails closed when it is missing.
 
 DO $preflight$
 BEGIN
