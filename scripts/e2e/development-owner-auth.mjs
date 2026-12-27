@@ -1,4 +1,9 @@
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
+
+const moduleRoot = process.env.PLAYWRIGHT_MODULE_ROOT;
+if (!moduleRoot) throw new Error("PLAYWRIGHT_MODULE_ROOT is required");
+const require = createRequire(`${moduleRoot}/__e2e__.cjs`);
+const { chromium } = require("playwright");
 
 const email = process.env.E2E_TEST_EMAIL?.trim().toLowerCase();
 const password = process.env.E2E_TEST_PASSWORD;
