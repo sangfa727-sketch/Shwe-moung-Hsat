@@ -96,3 +96,81 @@ describe("Neon Managed Auth client", () => {
     await expect(auth.getNeonAuthAccessToken()).rejects.toThrow("token unavailable");
   });
 });
+
+describe("Neon password reset helpers", () => {
+  it("requests a reset link through the configured Better Auth endpoint", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_AUTH_URL", "https://example.neonauth.aws.neon.tech/app/auth");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    const auth = await import("../neon-auth");
+
+    await expect(auth.requestNeonPasswordReset(
+      "person@example.com",
+      "https://example.com/app/reset-password/",
+    )).resolves.toBeUndefined();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://example.neonauth.aws.neon.tech/app/auth/request-password-reset",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "person@example.com",
+          redirectTo: "https://example.com/app/reset-password/",
+        }),
+      }),
+    );
+  });
+
+  it("does not expose provider response details when a reset request fails", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_AUTH_URL", "https://example.neonauth.aws.neon.tech/app/auth");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500 }));
+    const auth = await import("../neon-auth");
+
+    await expect(auth.requestNeonPasswordReset(
+      "person@example.com",
+      "https://example.com/reset-password/",
+    )).rejects.toThrow("Password reset request could not be processed");
+  });
+
+  it("completes a reset using the one-time token and new password", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_AUTH_URL", "https://example.neonauth.aws.neon.tech/app/auth");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    const auth = await import("../neon-auth");
+
+    await expect(auth.completeNeonPasswordReset("one-time-token", "new-password-123")).resolves.toBeUndefined();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://example.neonauth.aws.neon.tech/app/auth/reset-password",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: "one-time-token", newPassword: "new-password-123" }),
+      }),
+    );
+  });
+
+  it("returns a generic error for an invalid or expired reset token", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_AUTH_URL", "https://example.neonauth.aws.neon.tech/app/auth");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 400 }));
+    const auth = await import("../neon-auth");
+
+    await expect(auth.completeNeonPasswordReset("expired-token", "new-password-123"))
+      .rejects.toThrow("Reset link is invalid, expired, or could not be used");
+  });
+
+  it("fails closed when reset helpers are called without Neon Auth configuration", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_AUTH_URL", "");
+    const auth = await import("../neon-auth");
+
+    await expect(auth.requestNeonPasswordReset("person@example.com", "https://example.com/reset/"))
+      .rejects.toThrow("Neon Auth is not configured");
+    await expect(auth.completeNeonPasswordReset("token", "new-password-123"))
+      .rejects.toThrow("Neon Auth is not configured");
+  });
+});
