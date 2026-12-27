@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createInternalNeonAuth: vi.fn(),
   adapter: vi.fn(() => ({})),
+  betterAuthAdapter: vi.fn(() => ({})),
   getSession: vi.fn(),
 }));
 
@@ -11,6 +12,7 @@ vi.mock("@neon/auth", () => ({
 }));
 vi.mock("@neon/auth/vanilla", () => ({
   SupabaseAuthAdapter: mocks.adapter,
+  BetterAuthVanillaAdapter: mocks.betterAuthAdapter,
 }));
 
 afterEach(() => {
@@ -50,6 +52,28 @@ describe("Neon Managed Auth client", () => {
     );
     expect(await auth.getNeonAuthAccessToken()).toBe("test-jwt");
     expect(getJWTToken).toHaveBeenCalledOnce();
+  });
+
+  it("exposes email OTP verification through a separate Better Auth adapter", async () => {
+    const otp = {
+      verifyEmail: vi.fn().mockResolvedValue({ data: {}, error: null }),
+      sendVerificationOtp: vi.fn().mockResolvedValue({ data: {}, error: null }),
+    };
+    mocks.createInternalNeonAuth
+      .mockReturnValueOnce({ adapter: { getSession: mocks.getSession }, getJWTToken: vi.fn() })
+      .mockReturnValueOnce({ adapter: { emailOtp: otp }, getJWTToken: vi.fn() });
+    vi.stubEnv("NEXT_PUBLIC_NEON_AUTH_URL", "https://example.neonauth.aws.neon.tech/app/auth");
+
+    const auth = await import("../neon-auth");
+    expect(auth.neonAuthEmailOtp).not.toBeNull();
+    await auth.neonAuthEmailOtp!.adapter.emailOtp.verifyEmail({ email: "person@example.com", otp: "123456" });
+    await auth.neonAuthEmailOtp!.adapter.emailOtp.sendVerificationOtp({
+      email: "person@example.com", type: "email-verification",
+    });
+    expect(otp.verifyEmail).toHaveBeenCalledWith({ email: "person@example.com", otp: "123456" });
+    expect(otp.sendVerificationOtp).toHaveBeenCalledWith({
+      email: "person@example.com", type: "email-verification",
+    });
   });
 
   it("exposes Supabase-compatible sign-up, sign-in, session, sign-out, and auth-state methods", async () => {
