@@ -148,7 +148,7 @@ export function NeonAuthScreen({ onDone, onGuest, showToast }: {
   async function submit() {
     setError("");
     const normalizedEmail = email.trim().toLowerCase();
-    if (!isValidEmailAddress.test(normalizedEmail)) {
+    if (!isValidEmailAddress(normalizedEmail)) {
       setError("Email ပုံစံ မှန်အောင် ထည့်ပေးပါ"); return;
     }
     if (password.length < 8) { setError("Password အနည်းဆုံး ၈ လုံး ထည့်ပေးပါ"); return; }
