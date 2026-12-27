@@ -534,7 +534,7 @@ export default function App() {
         )}
         {view === "admin" && (
           neonMode ? profile?.role === "admin"
-            ? <NeonAdmin state={state} setState={setState} showToast={showToast} />
+            ? <NeonAdmin state={state} setState={setState} showToast={showToast} isAppOwner={profile.appOwner === true} />
             : <EmptyState title="Admin ခွင့်ပြုချက် မရှိပါ" body="Server မှ အတည်ပြုထားသော Admin role လိုအပ်ပါသည်။" />
           : <Admin state={state} setState={setState} showToast={showToast}
               connected={connected} profile={profile}
