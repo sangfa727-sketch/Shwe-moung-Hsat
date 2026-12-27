@@ -84,11 +84,48 @@ describe("Neon customer orders", () => {
       .mockResolvedValueOnce({ order: { ...base, status: "picked_up" } });
     const { listNeonRiderOrders, setNeonRiderOnline, updateNeonRiderDelivery } = await import("../neon-orders");
     await expect(listNeonRiderOrders()).resolves.toMatchObject([{ id: "order-1", items: [{ itemId: "item-1" }] }]);
-    await setNeonRiderOnline(false);
+    await expect(setNeonRiderOnline(false)).resolves.toEqual({ isOnline: false });
     await expect(updateNeonRiderDelivery("order-1", "pickup")).resolves.toMatchObject({ status: "picked_up" });
     expect(request).toHaveBeenNthCalledWith(1, "/v1/rider/orders?limit=100&offset=0");
     expect(request).toHaveBeenNthCalledWith(2, "/v1/rider/online", { method: "PATCH", body: { isOnline: false } });
     expect(request).toHaveBeenNthCalledWith(3, "/v1/rider/orders/order-1/pickup", { method: "POST", body: {} });
+  });
+
+  it("maps rider assignment, delivery, COD and shop contact snapshots from the server", async () => {
+    const { mapNeonOrder } = await import("../neon-orders");
+    const assignedAt = "2026-12-27T10:05:00.000Z";
+    const pickedUpAt = "2026-12-27T10:12:00.000Z";
+    const deliveredAt = "2026-12-27T10:25:00.000Z";
+    const order = mapNeonOrder({
+      ...base,
+      status: "delivered",
+      riderId: "rider-1",
+      riderName: "Rider",
+      riderPhone: "09111111111",
+      assignedAt,
+      pickedUpAt,
+      deliveredAt,
+      codCollectedMmk: "1500",
+      codNote: null,
+      deliveryFailReason: null,
+      failedAt: null,
+      shopPhone: "09222222222",
+      shopAddress: "Shop street",
+      shopLandmark: "Near market",
+    });
+    expect(order).toMatchObject({
+      riderId: "rider-1",
+      riderName: "Rider",
+      riderPhone: "09111111111",
+      codCollected: 1500,
+      shopPhone: "09222222222",
+      shopAddress: "Shop street",
+      shopLandmark: "Near market",
+      status: "delivered",
+    });
+    expect(order.assignedAt).toBe(Date.parse(assignedAt));
+    expect(order.pickedUpAt).toBe(Date.parse(pickedUpAt));
+    expect(order.deliveredAt).toBe(Date.parse(deliveredAt));
   });
 
   it("rejects invalid server timestamps rather than silently corrupting ETA", async () => {
