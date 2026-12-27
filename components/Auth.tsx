@@ -240,9 +240,10 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
     }
     setBusy(true);
     try {
-      const { neonAuth } = await import("@/lib/neon-auth");
-      if (!neonAuth?.emailOtp) throw new Error("Email Verification service မရရှိပါ");
-      const verified = await neonAuth.emailOtp.verifyEmail({ email: verificationEmail, otp: code });
+      const { neonAuthEmailOtp } = await import("@/lib/neon-auth");
+      const emailOtp = neonAuthEmailOtp?.adapter.emailOtp;
+      if (!emailOtp) throw new Error("Email Verification service မရရှိပါ");
+      const verified = await emailOtp.verifyEmail({ email: verificationEmail, otp: code });
       if (verified.error) throw verified.error;
       const current = await neonAuth.adapter.getSession();
       if (current.error) throw current.error;
@@ -271,9 +272,10 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
     setError("");
     setBusy(true);
     try {
-      const { neonAuth } = await import("@/lib/neon-auth");
-      if (!neonAuth?.emailOtp) throw new Error("Email Verification service မရရှိပါ");
-      const result = await neonAuth.emailOtp.sendVerificationOtp({
+      const { neonAuthEmailOtp } = await import("@/lib/neon-auth");
+      const emailOtp = neonAuthEmailOtp?.adapter.emailOtp;
+      if (!emailOtp) throw new Error("Email Verification service မရရှိပါ");
+      const result = await emailOtp.sendVerificationOtp({
         email: verificationEmail,
         type: "email-verification",
       });
@@ -353,7 +355,7 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
             </PrimaryBtn>
             <button type="button" disabled={busy} onClick={() => void resendSignupOtp()}
               className="min-h-[44px] w-full text-sm font-bold text-teal">ကုဒ်ပြန်ပို့ရန်</button>
-            <button type="button" onClick={() => { setVerificationPending(false); setPendingOwner(false); setError(""); }}
+            <button type="button" onClick={() => { setVerificationPending(false); setPendingOwner(false); setOwnerRegistration(false); setMode("login"); setError(""); }}
               className="min-h-[44px] w-full text-sm font-bold text-teal">အကောင့်ဝင်ရန် ပြန်သွားမည်</button>
           </>
         ) : ownerRegistration ? (

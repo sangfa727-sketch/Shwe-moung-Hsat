@@ -5,7 +5,7 @@
  * remains behind the Neon Function API; it must not use a browser DB client.
  */
 import { createInternalNeonAuth } from "@neon/auth";
-import { SupabaseAuthAdapter } from "@neon/auth/vanilla";
+import { BetterAuthVanillaAdapter, SupabaseAuthAdapter } from "@neon/auth/vanilla";
 
 export const NEON_AUTH_URL =
   typeof process !== "undefined"
@@ -38,9 +38,14 @@ export type NeonAuthAdapter = {
 type NeonAuthClient = {
   getJWTToken: () => Promise<string | null>;
   adapter: NeonAuthAdapter;
-  emailOtp: {
-    verifyEmail: (input: { email: string; otp: string }) => Promise<{ data: unknown; error: AuthError }>;
-    sendVerificationOtp: (input: { email: string; type: "email-verification" }) => Promise<{ data: unknown; error: AuthError }>;
+};
+
+type NeonAuthEmailOtpClient = {
+  adapter: {
+    emailOtp: {
+      verifyEmail: (input: { email: string; otp: string }) => Promise<{ data: unknown; error: AuthError }>;
+      sendVerificationOtp: (input: { email: string; type: "email-verification" }) => Promise<{ data: unknown; error: AuthError }>;
+    };
   };
 };
 
@@ -54,6 +59,19 @@ const createNeonAuthClient = createInternalNeonAuth as unknown as (
 export const neonAuth: NeonAuthClient | null = isNeonAuthConfigured
   ? createNeonAuthClient(NEON_AUTH_URL, {
       adapter: SupabaseAuthAdapter() as unknown as (url: string) => unknown,
+    })
+  : null;
+
+// Keep the existing Supabase-compatible adapter for the app's auth/session flow.
+// A separate Better Auth client exposes Managed Email OTP verification APIs.
+const createNeonAuthEmailOtpClient = createInternalNeonAuth as unknown as (
+  url: string,
+  config: { adapter: (url: string) => unknown },
+) => NeonAuthEmailOtpClient;
+
+export const neonAuthEmailOtp: NeonAuthEmailOtpClient | null = isNeonAuthConfigured
+  ? createNeonAuthEmailOtpClient(NEON_AUTH_URL, {
+      adapter: BetterAuthVanillaAdapter() as unknown as (url: string) => unknown,
     })
   : null;
 
