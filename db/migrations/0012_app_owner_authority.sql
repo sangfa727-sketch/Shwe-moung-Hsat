@@ -8,7 +8,8 @@ BEGIN
   IF to_regclass('public.profiles') IS NULL
      OR to_regclass('public.user_roles') IS NULL
      OR to_regclass('public.schema_migrations') IS NULL
-     OR to_regclass('neon_auth."user"') IS NULL THEN
+     OR to_regclass('neon_auth."user"') IS NULL
+     OR to_regnamespace('private') IS NULL THEN
     RAISE EXCEPTION 'App Owner migration prerequisites are missing';
   END IF;
   IF EXISTS (SELECT 1 FROM public.schema_migrations
@@ -62,24 +63,117 @@ SELECT u.id FROM neon_auth."user" u
 WHERE lower(u.email) = lower('sangfa727@gmail.com')
 ON CONFLICT (user_id) DO NOTHING;
 
--- Restricted runtime can verify owner status, appoint/revoke ordinary admins,
--- and append/read its own authority audit records. It cannot alter owner rows.
+-- Read-only owner checks and admin roster access for the API runtime.
 GRANT USAGE ON SCHEMA neon_auth TO smh_api_runtime;
 GRANT SELECT (id, name, email) ON TABLE neon_auth."user" TO smh_api_runtime;
-GRANT INSERT (user_id, display_name) ON TABLE public.profiles TO smh_api_runtime;
 GRANT SELECT (user_id, role, granted_at) ON TABLE public.user_roles TO smh_api_runtime;
-GRANT INSERT (user_id, role, granted_by) ON TABLE public.user_roles TO smh_api_runtime;
-GRANT DELETE ON TABLE public.user_roles TO smh_api_runtime;
+GRANT SELECT (user_id, display_name) ON TABLE public.profiles TO smh_api_runtime;
 GRANT SELECT (user_id, granted_at, authority_key) ON TABLE public.app_owner_authorities TO smh_api_runtime;
 GRANT SELECT (id, actor_user_id, target_user_id, action, occurred_at, details)
   ON TABLE public.admin_authority_audit TO smh_api_runtime;
-GRANT INSERT (actor_user_id, target_user_id, action, details)
-  ON TABLE public.admin_authority_audit TO smh_api_runtime;
-GRANT USAGE, SELECT ON SEQUENCE public.admin_authority_audit_id_seq TO smh_api_runtime;
 
--- The application runtime must never be able to grant, revoke, or rewrite owner authority.
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
-  ON TABLE public.app_owner_authorities FROM smh_api_runtime;
+-- Mutations run through narrowly scoped SECURITY DEFINER functions. The
+-- runtime role receives EXECUTE only, never direct INSERT/DELETE on roles.
+CREATE OR REPLACE FUNCTION private.appoint_admin(p_actor uuid, p_email text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, neon_auth, private
+AS $function$
+DECLARE
+  v_target_id uuid;
+  v_target_name text;
+  v_target_email text;
+  v_existing_role text;
+  v_count integer;
+BEGIN
+  IF session_user <> 'smh_api_runtime' THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'not authorized';
+  END IF;
+  IF p_actor IS NULL OR p_email IS NULL
+     OR length(p_email) > 254
+     OR p_email !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' THEN
+    RETURN jsonb_build_object('status', 'invalid_email');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.app_owner_authorities WHERE user_id = p_actor) THEN
+    RETURN jsonb_build_object('status', 'forbidden');
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended('smh:admin-appoint-email:v1:' || lower(p_email), 0));
+  SELECT count(*)::integer INTO v_count
+    FROM neon_auth."user" WHERE lower(email) = lower(p_email);
+  IF v_count = 0 THEN RETURN jsonb_build_object('status', 'identity_not_found'); END IF;
+  IF v_count <> 1 THEN RETURN jsonb_build_object('status', 'identity_ambiguous'); END IF;
+
+  SELECT id, name, email INTO v_target_id, v_target_name, v_target_email
+    FROM neon_auth."user" WHERE lower(email) = lower(p_email);
+  IF v_target_id = p_actor THEN RETURN jsonb_build_object('status', 'owner_already_admin'); END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended('smh:user-role:v1:' || v_target_id::text, 0));
+  SELECT role INTO v_existing_role FROM public.user_roles WHERE user_id = v_target_id;
+  IF FOUND THEN
+    IF v_existing_role = 'admin' THEN RETURN jsonb_build_object('status', 'already_admin'); END IF;
+    RETURN jsonb_build_object('status', 'role_conflict');
+  END IF;
+
+  INSERT INTO public.profiles(user_id, display_name)
+  VALUES (v_target_id, coalesce(nullif(btrim(v_target_name), ''), lower(p_email)))
+  ON CONFLICT (user_id) DO NOTHING;
+  INSERT INTO public.user_roles(user_id, role, granted_by)
+  VALUES (v_target_id, 'admin', p_actor);
+  INSERT INTO public.admin_authority_audit(actor_user_id, target_user_id, action, details)
+  VALUES (p_actor, v_target_id, 'admin_appointed', jsonb_build_object('email', lower(p_email)));
+
+  RETURN jsonb_build_object(
+    'status', 'created', 'id', v_target_id, 'name', coalesce(v_target_name, ''),
+    'email', v_target_email, 'isOwner', false
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.revoke_admin(p_actor uuid, p_target uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private
+AS $function$
+DECLARE
+  v_removed uuid;
+BEGIN
+  IF session_user <> 'smh_api_runtime' THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'not authorized';
+  END IF;
+  IF p_actor IS NULL OR p_target IS NULL
+     OR NOT EXISTS (SELECT 1 FROM public.app_owner_authorities WHERE user_id = p_actor) THEN
+    RETURN 'forbidden';
+  END IF;
+  IF p_actor = p_target THEN RETURN 'self_revoke'; END IF;
+  IF EXISTS (SELECT 1 FROM public.app_owner_authorities WHERE user_id = p_target) THEN
+    RETURN 'owner_protected';
+  END IF;
+
+  DELETE FROM public.user_roles
+   WHERE user_id = p_target AND role = 'admin'
+   RETURNING user_id INTO v_removed;
+  IF v_removed IS NULL THEN RETURN 'admin_not_found'; END IF;
+
+  INSERT INTO public.admin_authority_audit(actor_user_id, target_user_id, action)
+  VALUES (p_actor, p_target, 'admin_revoked');
+  RETURN 'revoked';
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.appoint_admin(uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.revoke_admin(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION private.appoint_admin(uuid, text) TO smh_api_runtime;
+GRANT EXECUTE ON FUNCTION private.revoke_admin(uuid, uuid) TO smh_api_runtime;
+
+-- Explicitly deny direct owner/audit mutation to the runtime role.
+REVOKE ALL PRIVILEGES ON TABLE public.app_owner_authorities FROM PUBLIC, smh_api_runtime;
+GRANT SELECT (user_id, granted_at, authority_key) ON TABLE public.app_owner_authorities TO smh_api_runtime;
+REVOKE ALL PRIVILEGES ON TABLE public.admin_authority_audit FROM PUBLIC, smh_api_runtime;
+GRANT SELECT (id, actor_user_id, target_user_id, action, occurred_at, details)
+  ON TABLE public.admin_authority_audit TO smh_api_runtime;
 
 INSERT INTO public.schema_migrations(version, name)
 VALUES (12, 'app_owner_authority')
