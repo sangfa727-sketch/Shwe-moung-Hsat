@@ -14,20 +14,34 @@ export const NEON_AUTH_URL =
 
 export const isNeonAuthConfigured = NEON_AUTH_URL.length > 0;
 
-/** Supabase-compatible auth method shapes ease the staged Supabase Auth cutover. */
-type NeonAuthClient = {
-  getJWTToken: () => Promise<string | null>;
-  adapter: {
-    getSession: () => Promise<{
-      data: { session: { access_token: string } | null };
-      error: Error | null;
-    }>;
+type AuthError = Error | null;
+type AuthResult = { data: { session: unknown | null }; error: AuthError };
+type AuthCredentials = {
+  email: string;
+  password: string;
+  options?: { data?: Record<string, string> };
+};
+
+export type NeonAuthAdapter = {
+  signUp: (credentials: AuthCredentials) => Promise<AuthResult>;
+  signInWithPassword: (credentials: { email: string; password: string }) => Promise<AuthResult>;
+  getSession: () => Promise<{
+    data: { session: { access_token: string } | null };
+    error: AuthError;
+  }>;
+  signOut: () => Promise<{ error: AuthError }>;
+  onAuthStateChange: (callback: (...args: unknown[]) => void) => {
+    data: { subscription: { unsubscribe: () => void } };
   };
 };
 
+type NeonAuthClient = {
+  getJWTToken: () => Promise<string | null>;
+  adapter: NeonAuthAdapter;
+};
+
 // Keep the SDK's large Better Auth/Supabase compatibility declaration behind
-// a narrow boundary. This avoids TypeScript 5.9 recursive declaration overflow
-// while exposing only the method this app needs at the API boundary.
+// a narrow boundary. This avoids TypeScript 5.9 recursive declaration overflow.
 const createNeonAuthClient = createInternalNeonAuth as unknown as (
   url: string,
   config: { adapter: (url: string) => unknown },
@@ -39,11 +53,7 @@ export const neonAuth: NeonAuthClient | null = isNeonAuthConfigured
     })
   : null;
 
-/**
- * Return the short-lived Managed Auth JWT for Neon Function Bearer requests.
- * The Supabase-compatible session.access_token is also a JWT. This module
- * uses getJWTToken() as its single token boundary. Callers must not persist JWTs.
- */
+/** Return the SDK-managed short-lived JWT for Neon Function Bearer requests. */
 export async function getNeonAuthAccessToken(): Promise<string | null> {
   if (!neonAuth) return null;
   return neonAuth.getJWTToken();
