@@ -127,6 +127,93 @@ export function AuthScreen({ sb, onDone, onGuest, showToast }: {
   );
 }
 
+/**
+ * Neon Auth login/register UI. Kept separate from the legacy Supabase screen
+ * until App.tsx completes the verified Neon profile/data-flow cutover.
+ */
+export function NeonAuthScreen({ onDone, onGuest, showToast }: {
+  onDone: () => void;
+  onGuest: () => void;
+  showToast: (message: string) => void;
+}) {
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    setError("");
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+      setError("Email ပုံစံ မှန်အောင် ထည့်ပေးပါ"); return;
+    }
+    if (password.length < 8) { setError("Password အနည်းဆုံး ၈ လုံး ထည့်ပေးပါ"); return; }
+    if (mode === "signup" && !name.trim()) { setError("နာမည် ထည့်ပေးပါ"); return; }
+
+    setBusy(true);
+    try {
+      const { neonAuth } = await import("@/lib/neon-auth");
+      if (!neonAuth) throw new Error("Neon Auth မသတ်မှတ်ရသေးပါ");
+      const result = mode === "signup"
+        ? await neonAuth.adapter.signUp({
+            email: normalizedEmail,
+            password,
+            options: { data: { name: name.trim(), phone: phone.trim() } },
+          })
+        : await neonAuth.adapter.signInWithPassword({ email: normalizedEmail, password });
+
+      if (result.error) throw result.error;
+      if (mode === "signup" && !result.data.session) {
+        showToast("အကောင့်ဖွင့်ပြီးပါပြီ — email အတည်ပြုရန် လိုအပ်နိုင်ပါတယ်");
+        setMode("login");
+        return;
+      }
+      showToast(mode === "signup" ? "အကောင့်ဖွင့်ပြီး ဝင်ပြီးပါပြီ" : "ဝင်ပြီးပါပြီ");
+      onDone();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "အကောင့်ဝင်ရာတွင် အမှားဖြစ်နေပါတယ်");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="app-column mx-auto flex min-h-dvh w-full max-w-[440px] flex-col px-4 pb-10 pt-[max(1.25rem,env(safe-area-inset-top))]">
+      <div className="mb-5 text-center">
+        <div className="mb-2 flex justify-center"><LogoMark size={52} /></div>
+        <h1 className="text-[26px] font-black leading-tight tracking-[0.14em]"><span className="text-ink">BIG</span> <span className="text-primary">BIG</span></h1>
+        <p className="mt-1.5 text-sm text-ink/60">မိုင်းဆတ် · အစားအစာ ပို့ဆောင်မှု</p>
+      </div>
+      <div className="card-premium space-y-3.5 rounded-[18px] p-4" data-testid="neon-auth-card">
+        <div className="grid grid-cols-2 gap-1 rounded-full bg-teal p-1" role="tablist" aria-label="ဝင်ရန် ရွေးချယ်မှု">
+          {([[ "login", "အကောင့်ဝင်ရန်" ], [ "signup", "အကောင့်ဖွင့်ရန်" ]] as const).map(([value, label]) => (
+            <button key={value} type="button" role="tab" aria-selected={mode === value}
+              onClick={() => { setMode(value); setError(""); }}
+              className={`min-h-[46px] rounded-full px-3 text-sm font-extrabold ${mode === value ? "primary-grad text-primary-ink" : "text-white/60"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {mode === "signup" && <>
+          <Field label="နာမည်"><input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} autoComplete="name" /></Field>
+          <Field label="ဖုန်းနံပါတ်"><input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} inputMode="tel" autoComplete="tel" /></Field>
+        </>}
+        <Field label="Email"><input value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} type="email" autoComplete="email" /></Field>
+        <Field label="Password"><input value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} /></Field>
+        {error && <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-bold text-danger">{error}</p>}
+        <PrimaryBtn testId="neon-auth-submit" disabled={busy} onClick={() => void submit()}>
+          {busy ? "ခဏစောင့်ပါ…" : mode === "signup" ? "အကောင့်ဖွင့်ရန်" : "ဝင်ရန်"}
+        </PrimaryBtn>
+        <p className="text-center text-[13px] leading-relaxed text-ink/55">အကောင့်အသစ်တိုင်း Customer အဖြစ် စတင်ပါမယ်။ ဆိုင်ရှင် / Rider အကောင့်များကို Admin ကသာ provision လုပ်ပေးရပါမယ်။</p>
+      </div>
+      <button type="button" onClick={onGuest} className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-teal ring-1 ring-primary/40">ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်</button>
+    </div>
+  );
+}
+
 const ROLE_LABEL: Record<Profile["role"], string> = {
   customer: "Customer",
   shop_owner: "ဆိုင်ရှင်",
