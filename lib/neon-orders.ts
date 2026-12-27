@@ -133,9 +133,10 @@ export async function listNeonOrders(): Promise<Order[]> {
 }
 
 export async function cancelNeonOrder(orderId: string, reason = "Customer cancelled"): Promise<Order> {
-  const result = await neonApiRequest<OrderResponse>(`/v1/orders/${encodeURIComponent(orderId)}/cancel`, {
+  await neonApiRequest<OrderResponse>(`/v1/orders/${encodeURIComponent(orderId)}/cancel`, {
     method: "POST",
     body: { reason },
   });
-  return mapNeonOrder(result.order);
+  const detail = await neonApiRequest<OrderResponse>(`/v1/orders/${encodeURIComponent(orderId)}`);
+  return mapNeonOrder(detail.order);
 }
