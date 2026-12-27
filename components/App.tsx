@@ -195,7 +195,7 @@ export default function App() {
           }
         } catch (cause) {
           if (!alive || current !== revision) return;
-          setRawState((cur) => cur ? { ...cur, orders: [] } : cur);
+          setRawState((cur) => cur ? { ...cur, orders: [], riders: [], currentRiderId: null } : cur);
           setProfile(null);
           setRemoteError(cause instanceof Error ? cause.message : "Neon account verification မအောင်မြင်ပါ");
           setAuthChecked(true);
