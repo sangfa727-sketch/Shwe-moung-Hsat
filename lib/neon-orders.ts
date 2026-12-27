@@ -124,12 +124,7 @@ export async function createNeonOrder(input: {
 
 export async function listNeonOrders(): Promise<Order[]> {
   const page = await neonApiRequest<OrdersResponse>("/v1/orders?limit=50&offset=0");
-  // List endpoint intentionally omits line items; hydrate each order through
-  // the ownership-scoped detail endpoint before exposing it to the UI.
-  return Promise.all(page.orders.map(async (row) => {
-    const detail = await neonApiRequest<OrderResponse>(`/v1/orders/${encodeURIComponent(row.id)}`);
-    return mapNeonOrder(detail.order);
-  }));
+  return page.orders.map(mapNeonOrder);
 }
 
 export async function cancelNeonOrder(orderId: string, reason = "Customer cancelled"): Promise<Order> {
