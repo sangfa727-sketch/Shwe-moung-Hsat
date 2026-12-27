@@ -131,12 +131,13 @@ export default function App() {
         setAuthChecked(true);
         return;
       }
+      const authClient = auth;
       let alive = true;
       let revision = 0;
       async function loadNeonSession() {
         const current = ++revision;
         try {
-          const { data, error } = await auth.adapter.getSession();
+          const { data, error } = await authClient.adapter.getSession();
           if (error) throw error;
           if (!data.session) {
             if (!alive || current !== revision) return;
@@ -164,7 +165,7 @@ export default function App() {
         }
       }
       void loadNeonSession();
-      const { data: authSub } = auth.adapter.onAuthStateChange(() => {
+      const { data: authSub } = authClient.adapter.onAuthStateChange(() => {
         void loadNeonSession();
       });
       return () => {
@@ -244,9 +245,10 @@ export default function App() {
   }
 
   async function handleNeonSignOut() {
-    if (!neonAuth) return;
+    const authClient = neonAuth;
+    if (!authClient) return;
     try {
-      const { error } = await neonAuth.adapter.signOut();
+      const { error } = await authClient.adapter.signOut();
       if (error) throw error;
       setProfile(null);
       setGuest(false);
