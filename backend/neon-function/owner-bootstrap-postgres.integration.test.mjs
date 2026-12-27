@@ -139,17 +139,11 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
   }, 20_000);
 
   afterAll(async () => {
+    // GitHub Actions destroys this isolated PostgreSQL service container after the job.
+    // Close pools cleanly; do not FORCE-drop a database while pg clients are shutting down.
     await runtimePool?.end();
     await testPool?.end();
-    if (adminPool) {
-      await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`);
-      await adminPool.query(`
-        DROP ROLE IF EXISTS shwe_mong_hsat_app;
-        DROP ROLE IF EXISTS smh_admin_authority_owner;
-        DROP ROLE IF EXISTS smh_api_runtime;
-      `);
-      await adminPool.end();
-    }
+    await adminPool?.end();
   }, 20_000);
 
   it("applies the migration, rejects unverified/wrong actors, and atomically claims one Owner under concurrency", async () => {
