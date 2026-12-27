@@ -67,7 +67,9 @@ interface NeonMeResponse {
  */
 export async function fetchNeonProfile(): Promise<Profile> {
   let lastForbidden: NeonApiError | null = null;
-  for (const context of ["customer", "shop_owner", "rider", "admin"] as const) {
+  // Customer context can bootstrap a Customer profile; probe read-only privileged
+  // contexts first so a privileged account is never accidentally bootstrapped.
+  for (const context of ["shop_owner", "rider", "admin", "customer"] as const) {
     try {
       const result = await neonApiRequest<NeonMeResponse>(`/v1/me?context=${context}`);
       if (result.roles.length !== 1 || result.roles[0] !== context) {
