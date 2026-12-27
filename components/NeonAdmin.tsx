@@ -55,6 +55,7 @@ export function NeonAdmin({ state, setState, showToast }: {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [ordersStatus, setOrdersStatus] = useState("all");
+  const [hasMoreOrders, setHasMoreOrders] = useState(false);
   const [riders, setRiders] = useState<NeonAdminRider[]>([]);
   const [shops, setShops] = useState<NeonAdminShop[]>([]);
   const [shopStatus, setShopStatus] = useState<"pending" | "approved" | "rejected" | "all">("pending");
@@ -74,15 +75,24 @@ export function NeonAdmin({ state, setState, showToast }: {
   const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
 
   const activeRiders = useMemo(() => riders.filter((rider) => rider.isActive && rider.isOnline), [riders]);
+  useEffect(() => {
+    if (state.orders.length > 0 && state.orders.length % 100 === 0) setHasMoreOrders(true);
+  }, [state.orders.length]);
   const pendingOrders = state.orders.filter((order) => order.status === "pending").length;
   const unassignedReady = state.orders.filter((order) => order.status === "ready" && !order.riderId).length;
   const failedOrders = state.orders.filter((order) => order.status === "delivery_failed").length;
   const deliveredToday = state.orders.filter((order) => order.status === "delivered" && order.deliveredAt
     && new Date(order.deliveredAt).toLocaleDateString("en-CA", { timeZone: "Asia/Yangon" }) === todayYangon()).length;
 
-  async function refreshOrders(status = "all") {
-    const orders = await listNeonAdminOrders(status);
+  async function refreshOrders() {
+    const orders = await listNeonAdminOrders("all", 0);
     setState((current) => current ? { ...current, orders } : current);
+    setHasMoreOrders(orders.length === 100);
+  }
+  async function loadMoreOrders() {
+    const page = await listNeonAdminOrders("all", state.orders.length);
+    setState((current) => current ? { ...current, orders: [...current.orders, ...page] } : current);
+    setHasMoreOrders(page.length === 100);
   }
   async function refreshRiders() { setRiders(await listNeonAdminRiders()); }
   async function refreshShops(status = shopStatus) { setShops(await listNeonAdminShops(status)); }
@@ -127,13 +137,13 @@ export function NeonAdmin({ state, setState, showToast }: {
     if (!riderId) { showToast("Online ဖြစ်နေသော Rider ကို ရွေးပေးပါ"); return; }
     await runAction(`assign-${order.id}`, async () => {
       await assignNeonAdminRider(order.id, riderId);
-      await Promise.all([refreshOrders(ordersStatus), refreshRiders()]);
+      await Promise.all([refreshOrders(), refreshRiders()]);
     }, `Order ${order.code} ကို Rider ထံ Server မှ ပေးပြီးပါပြီ`);
   }
   async function unassign(order: Order) {
     await runAction(`unassign-${order.id}`, async () => {
       await unassignNeonAdminRider(order.id);
-      await refreshOrders(ordersStatus);
+      await refreshOrders();
     }, `Order ${order.code} ကို Rider မှ ပြန်ဖြုတ်ပြီးပါပြီ`);
   }
   async function moderateShop(shop: NeonAdminShop, action: "approve" | "reject" | "suspend" | "reactivate") {
@@ -171,8 +181,9 @@ export function NeonAdmin({ state, setState, showToast }: {
         <div className="space-y-3">
           <Card>
             <h3 className="font-extrabold">လက်ရှိလုပ်ငန်းအခြေအနေ</h3>
+            <p className="text-xs text-ink/50">Dashboard Order အရေအတွက်သည် လက်ရှိဖတ်ထားသော နောက်ဆုံး 100 ခုအပေါ် အခြေခံသည်။ ငွေရှင်းစာရင်းသည် Server aggregate ဖြစ်သည်။</p>
             <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-              {[["Order စုစုပေါင်း", state.orders.length], ["စောင့်နေ", pendingOrders], ["Rider မပေးရသေး", unassignedReady], ["ပို့မရခဲ့", failedOrders], ["ဒီနေ့ ပို့ပြီး", deliveredToday], ["Online Rider", activeRiders.length], ["ဆိုင်လျှောက်ထား", shops.filter((shop) => shop.approvalStatus === "pending").length]].map(([label, value]) => (
+              {[["ဖတ်ထားသော Order", state.orders.length], ["စောင့်နေ", pendingOrders], ["Rider မပေးရသေး", unassignedReady], ["ပို့မရခဲ့", failedOrders], ["ဒီနေ့ ပို့ပြီး", deliveredToday], ["Online Rider", activeRiders.length], ["ဆိုင်လျှောက်ထား", shops.filter((shop) => shop.approvalStatus === "pending").length]].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl bg-white/70 px-2 py-3 ring-1 ring-primary/15">
                   <p className="text-xl font-extrabold">{value}</p><p className="text-xs font-semibold text-ink/55">{label}</p>
                 </div>
@@ -192,15 +203,13 @@ export function NeonAdmin({ state, setState, showToast }: {
       {tab === "orders" && (
         <div className="space-y-3">
           <div className="flex gap-2">
-            <select value={ordersStatus} onChange={(event) => {
-              const value = event.target.value; setOrdersStatus(value);
-              void runAction("orders-refresh", () => refreshOrders(value), "Order စာရင်း ပြန်ဖတ်ပြီးပါပြီ");
-            }} className="min-h-[46px] flex-1 rounded-xl bg-white px-3 text-sm ring-1 ring-primary/20">
+            <select value={ordersStatus} onChange={(event) => setOrdersStatus(event.target.value)} className="min-h-[46px] flex-1 rounded-xl bg-white px-3 text-sm ring-1 ring-primary/20">
               {STATUS_FILTERS.map((value) => <option key={value} value={value}>{value === "all" ? "Order အားလုံး" : STATUS_LABELS[value as keyof typeof STATUS_LABELS] ?? value}</option>)}
             </select>
-            <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("orders-refresh", () => refreshOrders(ordersStatus), "Order စာရင်း ပြန်ဖတ်ပြီးပါပြီ")}>ပြန်ဖတ်</ActionButton>
+            <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("orders-refresh", refreshOrders, "Order စာရင်း ပြန်ဖတ်ပြီးပါပြီ")}>ပြန်ဖတ်</ActionButton>
           </div>
           {orderList.length === 0 && <EmptyState title="Order မတွေ့ပါ" body="ရွေးထားသော အခြေအနေတွင် Order မရှိသေးပါ။" />}
+          <p className="text-xs text-ink/50">နောက်ဆုံးဖတ်ထားသော Order များကို အရင်ပြထားသည်။ စာရင်းအပြည့်အတွက် အောက်တွင် ထပ်ဖတ်နိုင်သည်။</p>
           {orderList.map((order) => {
             const assignable = ["ready", "assigned", "delivery_failed"].includes(order.status);
             const selected = selectedRiders[order.id] ?? "";
@@ -230,6 +239,7 @@ export function NeonAdmin({ state, setState, showToast }: {
               </Card>
             );
           })}
+          {ordersStatus === "all" && hasMoreOrders && <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("orders-more", loadMoreOrders, "Order နောက်ထပ် 100 ခု ဖတ်ပြီးပါပြီ")}>နောက်ထပ် Order 100 ခု ဖတ်ရန်</ActionButton>}
         </div>
       )}
 
