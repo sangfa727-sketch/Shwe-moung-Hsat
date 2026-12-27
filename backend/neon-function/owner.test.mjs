@@ -41,6 +41,15 @@ describe("App Owner authority", () => {
     expect(result.body.admins[0]).toMatchObject({ id: OWNER, email: "owner@example.test", isOwner: true });
   });
 
+  it("returns paginated authority audit history only to the App Owner", async () => {
+    const pool = makePool();
+    const result = await call(pool, "GET", "/v1/owner/audit?limit=25&offset=5");
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ events: [], limit: 25, offset: 5 });
+    expect(pool.calls.some(([sql]) => sql.includes("FROM public.admin_authority_audit"))).toBe(true);
+    expect((await call(makePool(), "GET", "/v1/owner/audit?limit=101")).status).toBe(400);
+  });
+
   it("appoints only an existing unassigned Neon Auth identity", async () => {
     const pool = makePool({ target: { id: ADMIN, name: "Admin", email: "admin@example.test" } });
     const result = await call(pool, "POST", "/v1/owner/admins", { email: " ADMIN@example.test " });
