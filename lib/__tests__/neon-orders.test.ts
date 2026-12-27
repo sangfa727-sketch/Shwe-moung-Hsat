@@ -78,6 +78,19 @@ describe("Neon customer orders", () => {
     });
   });
 
+  it("uses rider-scoped endpoints for assigned orders, online state and delivery transitions", async () => {
+    request.mockResolvedValueOnce({ orders: [base], limit: 100, offset: 0 })
+      .mockResolvedValueOnce({ rider: { isOnline: false } })
+      .mockResolvedValueOnce({ order: { ...base, status: "picked_up" } });
+    const { listNeonRiderOrders, setNeonRiderOnline, updateNeonRiderDelivery } = await import("../neon-orders");
+    await expect(listNeonRiderOrders()).resolves.toMatchObject([{ id: "order-1", items: [{ itemId: "item-1" }] }]);
+    await setNeonRiderOnline(false);
+    await expect(updateNeonRiderDelivery("order-1", "pickup")).resolves.toMatchObject({ status: "picked_up" });
+    expect(request).toHaveBeenNthCalledWith(1, "/v1/rider/orders?limit=100&offset=0");
+    expect(request).toHaveBeenNthCalledWith(2, "/v1/rider/online", { method: "PATCH", body: { isOnline: false } });
+    expect(request).toHaveBeenNthCalledWith(3, "/v1/rider/orders/order-1/pickup", { method: "POST", body: {} });
+  });
+
   it("rejects invalid server timestamps rather than silently corrupting ETA", async () => {
     const { mapNeonOrder } = await import("../neon-orders");
     expect(() => mapNeonOrder({ ...base, etaDeadline: "not-a-date" })).toThrow("invalid timestamp");
