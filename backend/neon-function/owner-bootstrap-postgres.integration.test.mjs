@@ -43,8 +43,8 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
       DROP ROLE IF EXISTS shwe_mong_hsat_app;
       DROP ROLE IF EXISTS smh_admin_authority_owner;
       DROP ROLE IF EXISTS smh_api_runtime;
-      CREATE DATABASE ${TEST_DATABASE};
     `);
+    await adminPool.query(`CREATE DATABASE ${TEST_DATABASE}`);
 
     const testUrl = new URL(sourceDatabaseUrl);
     testUrl.pathname = `/${TEST_DATABASE}`;
