@@ -49,6 +49,7 @@ ALTER TABLE public.admin_authority_audit
 GRANT SELECT ("emailVerified") ON TABLE neon_auth."user" TO smh_admin_authority_owner;
 GRANT INSERT (user_id, authority_key) ON TABLE public.app_owner_authorities TO smh_admin_authority_owner;
 GRANT INSERT (phone) ON TABLE public.profiles TO smh_admin_authority_owner;
+GRANT SELECT (user_id) ON TABLE public.profiles TO smh_admin_authority_owner;
 GRANT CREATE ON SCHEMA private TO smh_admin_authority_owner;
 
 SET ROLE smh_admin_authority_owner;

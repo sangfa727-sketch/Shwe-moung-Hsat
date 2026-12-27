@@ -113,6 +113,7 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
       GRANT SELECT (id, name, email) ON neon_auth."user" TO smh_api_runtime, smh_admin_authority_owner;
       GRANT SELECT (user_id, role) ON public.user_roles TO smh_admin_authority_owner;
       GRANT SELECT (user_id, display_name) ON public.profiles TO smh_api_runtime;
+      GRANT SELECT (user_id) ON public.profiles TO smh_admin_authority_owner;
       GRANT SELECT (user_id, granted_at, authority_key)
         ON public.app_owner_authorities TO smh_api_runtime, smh_admin_authority_owner;
       GRANT SELECT (id, actor_user_id, target_user_id, action, occurred_at, details)
