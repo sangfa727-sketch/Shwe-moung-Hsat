@@ -8,8 +8,9 @@ const err = (status, error) => ({ status, body: { error } });
 export async function handleOwner({ pool, user, method, url, body }) {
   const path = url.pathname;
   const isAdmins = path === "/v1/owner/admins";
+  const isAudit = path === "/v1/owner/audit";
   const adminItem = path.match(/^\/v1\/owner\/admins\/([^/]+)$/);
-  if (!isAdmins && !adminItem) return null;
+  if (!isAdmins && !isAudit && !adminItem) return null;
   if (!user) return err(401, "Unauthorized");
 
   try {
