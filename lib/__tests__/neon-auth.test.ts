@@ -51,6 +51,39 @@ describe("Neon Managed Auth client", () => {
     expect(getJWTToken).toHaveBeenCalledOnce();
   });
 
+  it("exposes Supabase-compatible sign-up, sign-in, session, sign-out, and auth-state methods", async () => {
+    const callback = vi.fn();
+    const unsubscribe = vi.fn();
+    const signUp = vi.fn().mockResolvedValue({ data: { session: { access_token: "signup-token" } }, error: null });
+    const signInWithPassword = vi.fn().mockResolvedValue({ data: { session: { access_token: "signin-token" } }, error: null });
+    const getSession = vi.fn().mockResolvedValue({ data: { session: { access_token: "restored-token" } }, error: null });
+    const signOut = vi.fn().mockResolvedValue({ error: null });
+    const onAuthStateChange = vi.fn().mockReturnValue({ data: { subscription: { unsubscribe } } });
+    mocks.createInternalNeonAuth.mockReturnValue({
+      adapter: { signUp, signInWithPassword, getSession, signOut, onAuthStateChange },
+      getJWTToken: vi.fn().mockResolvedValue("test-jwt"),
+    });
+    vi.stubEnv("NEXT_PUBLIC_NEON_AUTH_URL", "https://example.neonauth.aws.neon.tech/app/auth");
+
+    const auth = await import("../neon-auth");
+    expect(auth.neonAuth).not.toBeNull();
+    if (!auth.neonAuth) throw new Error("Expected configured Neon Auth client");
+
+    const credentials = { email: "person@example.com", password: "secure-pass", options: { data: { name: "Person", phone: "09123456789" } } };
+    await expect(auth.neonAuth.adapter.signUp(credentials)).resolves.toMatchObject({ data: { session: { access_token: "signup-token" } }, error: null });
+    await expect(auth.neonAuth.adapter.signInWithPassword({ email: credentials.email, password: credentials.password })).resolves.toMatchObject({ data: { session: { access_token: "signin-token" } }, error: null });
+    await expect(auth.neonAuth.adapter.getSession()).resolves.toMatchObject({ data: { session: { access_token: "restored-token" } }, error: null });
+    await expect(auth.neonAuth.adapter.signOut()).resolves.toEqual({ error: null });
+    const listener = auth.neonAuth.adapter.onAuthStateChange(callback);
+    listener.data.subscription.unsubscribe();
+
+    expect(signUp).toHaveBeenCalledWith(credentials);
+    expect(signInWithPassword).toHaveBeenCalledWith({ email: credentials.email, password: credentials.password });
+    expect(getSession).toHaveBeenCalledOnce();
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(onAuthStateChange).toHaveBeenCalledWith(callback);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
   it("surfaces JWT retrieval errors instead of silently issuing an unauthenticated request", async () => {
     const tokenError = new Error("token unavailable");
     mocks.createInternalNeonAuth.mockReturnValue({
