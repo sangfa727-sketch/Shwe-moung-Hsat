@@ -61,10 +61,6 @@ describe("Neon API client", () => {
   it("resolves the exact server-provisioned role and maps its resource IDs", async () => {
     vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "https://api.example.test");
     getToken.mockResolvedValue("jwt-value");
-    const forbidden = () => new Response(
-      JSON.stringify({ error: "Account is not provisioned for this app", requestId: "no-role" }),
-      { status: 403, headers: { "Content-Type": "application/json" } },
-    );
     const customer = new Response(JSON.stringify({
       user: { user_id: "u-owner", display_name: "Owner", phone: "09123456789" },
       roles: ["shop_owner"],
