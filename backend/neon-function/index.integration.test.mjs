@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
   release: vi.fn(),
   failProfileUpdate: false,
   profileExists: true,
-  activeRole: "customer",
+  activeRole: "customer",\n  shops: [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }],\n  rider: { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true },
   bootstrapStatus: "created",
   signedClaims: null,
 }));
@@ -67,7 +67,7 @@ describe("Neon Function fetch integration", () => {
     state.rateResult = { status: "ok", allowed: true, limit: 60, remaining: 59, retryAfterSeconds: 1 };
     state.failProfileUpdate = false;
     state.profileExists = true;
-    state.activeRole = "customer";
+    state.activeRole = "customer";\n    state.shops = [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop", approval_status: "approved", is_suspended: false }];\n    state.rider = { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true };
     state.bootstrapStatus = "created";
     state.signedClaims = null;
     state.query.mockImplementation(async (sql) => {
@@ -92,7 +92,9 @@ describe("Neon Function fetch integration", () => {
         if (args?.[0] !== "signed-bootstrap-token") throw new Error("Unsigned bootstrap call");
         return { rows: [{ status: state.bootstrapStatus }] };
       }
-      if (sql.includes("SELECT role FROM public.user_roles")) return { rows: state.activeRole ? [{ role: state.activeRole }] : [] };
+      if (sql.includes("FROM public.shops WHERE owner_user_id")) return { rows: state.shops };
+      if (sql.includes("FROM public.riders WHERE user_id")) return { rows: state.rider ? [state.rider] : [], rowCount: state.rider ? 1 : 0 };
+      if (sql.includes("SELECT role FROM public.user_roles")) return { rows: (Array.isArray(state.activeRole) ? state.activeRole : state.activeRole ? [state.activeRole] : []).map((role) => ({ role })) };
       throw new Error("Unexpected client query: " + sql);
     });
     fetchHandler = (await import("./index.mjs")).default.fetch;
@@ -310,6 +312,50 @@ describe("Neon Function fetch integration", () => {
     expect(await response.json()).toMatchObject({ roles: ["rider"], user: { display_name: "Provisioned" } });
     expect(state.clientQuery.mock.calls.some(([sql]) => sql.includes("ensure_customer_role"))).toBe(false);
     expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("returns Admin identity only for an exact provisioned Admin role", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Admin", jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 } };
+    state.activeRole = "admin";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=admin"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ roles: ["admin"], resources: {} });
+  });
+
+  it("returns only shops owned by the verified Shop Owner subject", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Owner", jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 } };
+    state.activeRole = "shop_owner";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=shop_owner&owner_user_id=22222222-2222-4222-8222-222222222222"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ roles: ["shop_owner"], resources: { shops: [{ id: "33333333-3333-4333-8333-333333333333", name: "Test Shop" }] } });
+    const query = state.clientQuery.mock.calls.find(([sql]) => sql.includes("FROM public.shops WHERE owner_user_id"));
+    expect(query[1]).toEqual(["11111111-1111-4111-8111-111111111111"]);
+  });
+
+  it("returns Rider resource bound to the verified Rider subject", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Rider", jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 } };
+    state.activeRole = "rider";
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=rider&rider_id=22222222-2222-4222-8222-222222222222"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ roles: ["rider"], resources: { rider: { id: "44444444-4444-4444-8444-444444444444", is_active: true } } });
+    const query = state.clientQuery.mock.calls.find(([sql]) => sql.includes("FROM public.riders WHERE user_id"));
+    expect(query[1]).toEqual(["11111111-1111-4111-8111-111111111111"]);
+  });
+
+  it("fails closed when a Rider role has no provisioned rider resource", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Rider", jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 } };
+    state.activeRole = "rider";
+    state.rider = null;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=rider"));
+    expect(response.status).toBe(403);
+  });
+
+  it("rejects multiple active roles for every privileged context", async () => {
+    state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Mixed", jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 } };
+    state.activeRole = ["admin", "customer"];
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me?context=admin"));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "Account is not provisioned for this app" });
   });
 
   it("rejects unknown profile app contexts", async () => {
