@@ -15,7 +15,7 @@ export async function handleOwner({ pool, user, method, url, body }) {
   try {
     return await inAuthenticatedTransaction(pool, user, async (client) => {
       const owner = await client.query(
-        "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid FOR SHARE",
+        "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid",
         [user.id],
       );
       if (!owner.rowCount) return err(403, "App Owner authority required");
@@ -38,15 +38,23 @@ export async function handleOwner({ pool, user, method, url, body }) {
       if (isAdmins && method === "POST") {
         const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
         if (!EMAIL_RE.test(email) || email.length > 254) return err(400, "Valid email required");
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          [`smh:admin-appoint-email:v1:${email}`],
+        );
         const target = await client.query(
           `SELECT id, name, email FROM neon_auth."user"
-           WHERE lower(email) = $1 FOR UPDATE`, [email],
+           WHERE lower(email) = $1`, [email],
         );
         if (!target.rowCount) return err(404, "Neon Auth identity not found");
         const account = target.rows[0];
         if (account.id === user.id) return err(409, "App Owner is already an administrator");
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          [`smh:user-role:v1:${account.id}`],
+        );
         const existing = await client.query(
-          "SELECT role FROM public.user_roles WHERE user_id = $1::uuid FOR UPDATE",
+          "SELECT role FROM public.user_roles WHERE user_id = $1::uuid",
           [account.id],
         );
         if (existing.rowCount) {
@@ -79,7 +87,7 @@ export async function handleOwner({ pool, user, method, url, body }) {
         }
         if (targetId === user.id) return err(409, "App Owner cannot revoke their own admin role");
         const targetOwner = await client.query(
-          "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid FOR SHARE",
+          "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid",
           [targetId],
         );
         if (targetOwner.rowCount) return err(403, "Owner authority is protected");
