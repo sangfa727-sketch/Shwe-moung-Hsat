@@ -65,6 +65,19 @@ describe("Neon customer orders", () => {
     expect(request).toHaveBeenNthCalledWith(3, "/v1/orders/order-1");
   });
 
+  it("uses the shop-owner list endpoint and server transition actions", async () => {
+    request.mockResolvedValueOnce({ orders: [base], limit: 100, offset: 0 })
+      .mockResolvedValueOnce({ order: { ...base, status: "accepted" } });
+    const { listNeonShopOrders, updateNeonShopOrder } = await import("../neon-orders");
+    await expect(listNeonShopOrders()).resolves.toMatchObject([{ id: "order-1", items: [{ itemId: "item-1" }] }]);
+    await expect(updateNeonShopOrder("order-1", "accept", { prepExtraMinutes: 10 }))
+      .resolves.toMatchObject({ status: "accepted" });
+    expect(request).toHaveBeenNthCalledWith(1, "/v1/shop/orders?limit=100&offset=0");
+    expect(request).toHaveBeenNthCalledWith(2, "/v1/shop/orders/order-1/accept", {
+      method: "POST", body: { prepExtraMinutes: 10 },
+    });
+  });
+
   it("rejects invalid server timestamps rather than silently corrupting ETA", async () => {
     const { mapNeonOrder } = await import("../neon-orders");
     expect(() => mapNeonOrder({ ...base, etaDeadline: "not-a-date" })).toThrow("invalid timestamp");
