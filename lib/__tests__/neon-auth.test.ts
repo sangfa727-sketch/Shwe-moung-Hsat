@@ -15,6 +15,7 @@ vi.mock("@neon/auth/vanilla", () => ({
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.resetModules();
   vi.clearAllMocks();
 });
