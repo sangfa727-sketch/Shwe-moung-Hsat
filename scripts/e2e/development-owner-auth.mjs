@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 
 const email = process.env.E2E_TEST_EMAIL?.trim().toLowerCase();
 const password = process.env.E2E_TEST_PASSWORD;
-const baseURL = process.env.E2E_BASE_URL || "http://127.0.0.1:3000";
+const baseURL = process.env.E2E_BASE_URL || "http://localhost:3000";
 
 if (!email || !password) throw new Error("E2E_TEST_EMAIL and E2E_TEST_PASSWORD are required");
 if (email !== "sangfa727@gmail.com") throw new Error("This read-only Owner E2E requires the designated Development App Owner account");
