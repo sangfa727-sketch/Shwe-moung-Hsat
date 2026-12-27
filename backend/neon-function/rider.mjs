@@ -55,7 +55,7 @@ function parsePage(url) {
 }
 async function requireRole(client, userId, role) {
   const r = await client.query(
-    "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = $2",
+    "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = $2 FOR SHARE",
     [userId, role],
   );
   return r.rowCount > 0;
