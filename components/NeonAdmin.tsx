@@ -364,7 +364,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                   <button key={option.key} type="button" aria-pressed={newCategoryIcon === option.key}
                     onClick={() => setNewCategoryIcon(option.key)}
                     className={`flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-xs font-semibold ring-2 transition ${newCategoryIcon === option.key ? "bg-primary-soft ring-teal text-teal" : "bg-white ring-primary/10 text-ink"}`}>
-                    <span aria-hidden="true" className="text-2xl">{CATEGORY_ICON_SYMBOLS[option.key]}</span>
+                    <span aria-hidden="true" className="text-2xl">{categoryIconSymbol(option.key)}</span>
                     <span>{option.label}</span>
                   </button>
                 ))}
