@@ -6,7 +6,7 @@ on:
     branches: [main, development]
     types: [opened, synchronize, reopened]
   push:
-    branches: [main, development]
+    branches: [main, development, feat/app-owner-android-apk]
 
 permissions:
   contents: read
