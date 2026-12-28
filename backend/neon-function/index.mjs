@@ -2,7 +2,7 @@ import { createRemoteJWKSet } from "jose";
 import { createAuthenticator } from "./auth-utils.mjs";
 import { createCustomerBootstrapSignerFromEnv } from "./customer-bootstrap-signer.mjs";
 import pg from "pg";
-import { readJsonLimited } from "./http-utils.mjs";
+import { readBytesLimited, readJsonLimited } from "./http-utils.mjs";
 import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
@@ -369,10 +369,9 @@ export default {
       let imageBytes;
       let imageContentType;
       if (url.pathname === "/v1/admin/categories/images" && request.method === "PUT") {
-        const declaredLength = Number(request.headers.get("content-length") || 0);
-        if (declaredLength > CATEGORY_IMAGE_MAX_BYTES) return json(request, { error: "Image is too large", requestId: id }, 413, id);
-        imageBytes = Buffer.from(await request.arrayBuffer());
-        if (imageBytes.length > CATEGORY_IMAGE_MAX_BYTES) return json(request, { error: "Image is too large", requestId: id }, 413, id);
+        const parsed = await readBytesLimited(request, CATEGORY_IMAGE_MAX_BYTES);
+        if (parsed.error) return json(request, { error: parsed.error === "Request too large" ? "Image is too large" : "Invalid image body", requestId: id }, parsed.status, id);
+        imageBytes = parsed.value;
         imageContentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       } else if (request.method === "POST" || request.method === "PATCH") {
         const parsed = await readJsonLimited(request, 4000);
