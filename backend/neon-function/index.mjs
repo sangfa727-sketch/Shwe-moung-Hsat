@@ -22,6 +22,9 @@ const allowedOrigins = new Set([
 // Local browser origins are opt-in for Development only. An unset or unknown
 // APP_ENV therefore keeps localhost blocked, including Production deployments.
 if (process.env.APP_ENV === "development") {
+  // Capacitor Android serves the local app from this secure WebView origin.
+  // Keep it opt-in to Development; never allow it in Production by default.
+  allowedOrigins.add("https://localhost");
   allowedOrigins.add("http://localhost:3000");
   allowedOrigins.add("http://localhost:5173");
 }
