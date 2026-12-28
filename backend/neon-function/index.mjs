@@ -10,6 +10,7 @@ import { createRateLimiter, RATE_LIMIT_POLICIES } from "./rate-limit.mjs";
 import { handleCatalogue } from "./catalogue.mjs";
 import { handleCustomerAccount } from "./customer-account.mjs";
 import { handleOrders } from "./orders.mjs";
+import { handleShopManagement } from "./shop-management.mjs";
 import { handleRider } from "./rider.mjs";
 import { handleAdmin } from "./admin.mjs";
 import { handleOwner } from "./owner.mjs";
@@ -363,6 +364,14 @@ export default {
       }
       const account = await handleCustomerAccount({ pool, user, method: request.method, url, body });
       if (account) return json(request, { ...account.body, requestId: id }, account.status, id);
+    }
+    if (url.pathname.startsWith("/v1/shop/management/")) {
+      const user = await authenticate(request);
+      if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      const limited = await rateLimitResponse(request, user, RATE_LIMIT_POLICIES.profileRead, id);
+      if (limited) return limited;
+      const management = await handleShopManagement({ pool, user, method: request.method, url });
+      if (management) return json(request, { ...management.body, requestId: id }, management.status, id);
     }
     if (url.pathname.startsWith("/v1/orders") || url.pathname.startsWith("/v1/shop/orders")) {
       const user = await authenticate(request);
