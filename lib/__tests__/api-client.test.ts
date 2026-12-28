@@ -74,7 +74,7 @@ describe("Neon API client", () => {
     const api = await import("../api-client");
     await expect(api.fetchNeonProfile()).resolves.toEqual({
       id: "u-owner", role: "shop_owner", name: "Owner", phone: "09123456789",
-      shopId: "shop-1", riderId: null,
+      shopId: "shop-1", shopIds: ["shop-1"], riderId: null,
     });
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/v1/me?context=shop_owner", expect.any(Object));
@@ -98,7 +98,7 @@ describe("Neon API client", () => {
     expect(fetchMock).toHaveBeenLastCalledWith("https://api.example.test/v1/me?context=admin", expect.any(Object));
   });
 
-  it("fails closed for ambiguous Shop Owner resources and accounts with no matching role", async () => {
+  it("maps multiple owned shops without weakening the exact single-role check", async () => {
     vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "https://api.example.test");
     getToken.mockResolvedValue("jwt-value");
     const twoShops = new Response(JSON.stringify({
@@ -106,13 +106,36 @@ describe("Neon API client", () => {
       roles: ["shop_owner"],
       resources: { shops: [
         { id: "shop-1", name: "One", approval_status: "approved", is_suspended: false },
-        { id: "shop-2", name: "Two", approval_status: "approved", is_suspended: false },
+        { id: "shop-2", name: "Two", approval_status: "pending", is_suspended: false },
       ] },
       requestId: "owner-multi",
     }), { status: 200, headers: { "Content-Type": "application/json" } });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(twoShops));
     const api = await import("../api-client");
-    await expect(api.fetchNeonProfile()).rejects.toThrow("exactly one provisioned shop");
+    await expect(api.fetchNeonProfile()).resolves.toMatchObject({
+      id: "u-owner", role: "shop_owner", shopId: "shop-1", shopIds: ["shop-1", "shop-2"],
+    });
+
+    vi.resetModules();
+    const noShops = new Response(JSON.stringify({
+      user: { user_id: "u-owner", display_name: "Owner", phone: null },
+      roles: ["shop_owner"], resources: { shops: [] }, requestId: "owner-no-shops",
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(noShops));
+    const apiWithoutShops = await import("../api-client");
+    await expect(apiWithoutShops.fetchNeonProfile()).resolves.toMatchObject({
+      role: "shop_owner", shopId: null, shopIds: [],
+    });
+
+    vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({
+        user: { user_id: "u-owner", display_name: "Owner", phone: null },
+        roles: ["shop_owner", "customer"], resources: { shops: [] },
+      }), { status: 200, headers: { "Content-Type": "application/json" } }),
+    ));
+    const apiInvalidRole = await import("../api-client");
+    await expect(apiInvalidRole.fetchNeonProfile()).rejects.toThrow("invalid account role");
 
     vi.resetModules();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
