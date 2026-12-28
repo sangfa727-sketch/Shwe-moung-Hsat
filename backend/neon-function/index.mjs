@@ -105,12 +105,32 @@ export default {
   async fetch(request) {
     const id = requestId();
     const url = new URL(request.url);
+    const origin = request.headers.get("origin");
+    const isCategoryImageUpload = url.pathname === "/v1/admin/categories/images";
+    // Sanitized diagnostics: never log query strings, authorization, request bodies,
+    // filenames, or object keys. This lets us distinguish WebView CORS preflight
+    // failures from authenticated PUT failures without exposing user data.
+    console.info("[http-request]", JSON.stringify({
+      requestId: id,
+      method: request.method,
+      path: url.pathname,
+      origin: origin || null,
+      phase: request.method === "OPTIONS" ? "cors-preflight" : "request",
+    }));
     if (request.method === "OPTIONS") {
       const headers = corsHeaders(request);
-      if (!headers.has("Access-Control-Allow-Origin")) return new Response(null, { status: 403, headers });
+      const allowed = headers.has("Access-Control-Allow-Origin");
+      console.info("[cors-preflight]", JSON.stringify({
+        requestId: id,
+        origin: origin || null,
+        requestedMethod: request.headers.get("access-control-request-method"),
+        requestedHeaders: request.headers.get("access-control-request-headers"),
+        allowed,
+        status: allowed ? 204 : 403,
+      }));
+      if (!allowed) return new Response(null, { status: 403, headers });
       return new Response(null, { status: 204, headers });
     }
-    const origin = request.headers.get("origin");
     if (origin && !allowedOrigins.has(origin)) return json(request, { error: "Origin not allowed", requestId: id }, 403, id);
     // Fail closed if the Function is ever configured with an elevated DB identity.
     try {
@@ -383,7 +403,16 @@ export default {
       const rider = await handleRider({ pool, user, method: request.method, url, body });
       if (rider) return json(request, { ...rider.body, requestId: id }, rider.status, id);
       const admin = await handleAdmin({ pool, user, method: request.method, url, body, imageBytes, imageContentType });
-      if (admin) return json(request, { ...admin.body, requestId: id }, admin.status, id);
+      if (admin) {
+        if (isCategoryImageUpload && request.method === "PUT") {
+          console.info("[media-upload]", JSON.stringify({
+            requestId: id,
+            status: admin.status,
+            outcome: admin.status >= 200 && admin.status < 300 ? "accepted" : "rejected",
+          }));
+        }
+        return json(request, { ...admin.body, requestId: id }, admin.status, id);
+      }
     }
     if (request.method === "GET" && url.pathname.startsWith("/v1/catalogue/")) {
       const catalogue = await handleCatalogue({ pool, url });
