@@ -70,7 +70,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [newWardFee, setNewWardFee] = useState("1000");
   const [newWardMinutes, setNewWardMinutes] = useState("20");
   const [newCategoryName, setNewCategoryName] = useState("");
-  const [newCategoryIcon, setNewCategoryIcon] = useState("bowl");
+  const [newCategoryIcon, setNewCategoryIcon] = useState("");
   const [newCategoryColor, setNewCategoryColor] = useState("sand");
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [settlementDate, setSettlementDate] = useState(todayYangon);
@@ -358,7 +358,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
             </label>
             <fieldset className="space-y-2">
               <legend className="text-sm font-bold">ပုံသင်္ကေတ ရွေးပါ</legend>
-              <p className="text-xs text-ink/55">ပုံလေးကို နှိပ်ရွေးရုံပါပဲ။ စာလုံးနည်းပညာကုဒ် ရိုက်စရာမလိုပါ။</p>
+              <p className="text-xs text-ink/55">ပုံလေးကို နှိပ်ရွေးရုံပါပဲ။ မရွေးထားပါက အမျိုးအစားအမည်အလိုက် စနစ်က အလိုအလျောက် ရွေးပေးပါမယ်။</p>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {CATEGORY_ICON_OPTIONS.map((option) => (
                   <button key={option.key} type="button" aria-pressed={newCategoryIcon === option.key}
@@ -393,11 +393,11 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 } else {
                   await createNeonAdminCategory({ name, icon, color });
                 }
-                setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("sand"); setEditingCategoryId(null);
+                setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setEditingCategoryId(null);
                 await refreshCategories();
               }, editingCategoryId ? "အမျိုးအစား ပြင်ဆင်ပြီးပါပြီ" : "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>{editingCategoryId ? "ပြင်ဆင်မှု သိမ်းမည်" : "ထည့်မည်"}</ActionButton>
               {editingCategoryId && <ActionButton onClick={() => {
-                setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("sand");
+                setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand");
               }}>မလုပ်တော့</ActionButton>}
             </div>
           </Card>
