@@ -38,6 +38,20 @@ describe("category image orphan cleanup planner", () => {
     expect(result[0].key).toBe(key);
   });
 
+  it("rejects unsafe storage endpoint configuration", () => {
+    for (const unsafeEndpoint of [
+      "http://storage.example.test/",
+      "https://user:pass@storage.example.test/",
+      "https://storage.example.test/prefix",
+      "https://storage.example.test/?signed=1",
+    ]) {
+      expect(planOrphanCategoryImages({
+        objects: [{ key, lastModified: old, sizeBytes: 1 }],
+        referencedPhotoUrls: new Set(), endpoint: unsafeEndpoint, now,
+      })).toHaveLength(1);
+    }
+  });
+
   it("rejects grace periods shorter than 24 hours", () => {
     expect(() => planOrphanCategoryImages({
       objects: [], referencedPhotoUrls: new Set(), endpoint, now,
