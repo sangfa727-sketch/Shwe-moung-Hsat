@@ -10,7 +10,7 @@ function storageObjectKey(value, endpoint) {
   try {
     const url = new URL(value);
     const base = new URL(endpoint);
-    if (base.protocol !== "https:" || url.origin !== base.origin || url.search || url.hash) return null;
+    if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash || base.pathname !== "/"\n      || url.origin !== base.origin || url.username || url.password || url.search || url.hash) return null;
     const prefix = `/${BUCKET}/`;
     if (!url.pathname.startsWith(prefix)) return null;
     const key = decodeURIComponent(url.pathname.slice(prefix.length));
