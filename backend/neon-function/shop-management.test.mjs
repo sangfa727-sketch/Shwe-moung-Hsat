@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./authenticated-context.mjs", () => ({
   inAuthenticatedTransaction: vi.fn((_pool, _user, callback) => callback(_pool.client)),
