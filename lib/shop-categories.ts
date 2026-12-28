@@ -312,3 +312,27 @@ export function shopCountForCategory(shops: Pick<Shop, "category">[], name: stri
 export function itemCountForCategory(items: MenuItem[], name: string): number {
   return items.filter((i) => (i.category || "အခြား").trim() === name).length;
 }
+
+
+/** Safe initial form values for editing a stored Admin category. */
+export function categoryEditorInitialValues(category: Pick<ShopCategory, "name" | "icon" | "color">) {
+  return {
+    name: category.name,
+    icon: CATEGORY_ICON_OPTIONS.some((option) => option.key === category.icon)
+      ? category.icon as CategoryIconKey : iconForCategoryName(category.name),
+    color: CATEGORY_COLOR_OPTIONS.some((option) => option.key === category.color)
+      ? category.color : "sand",
+  };
+}
+
+/** Normalize the category editor form before sending a create/update request. */
+export function categoryEditorPayload(name: string, selectedIcon: string, selectedColor: string) {
+  const normalizedName = name.trim();
+  return {
+    name: normalizedName,
+    icon: CATEGORY_ICON_OPTIONS.some((option) => option.key === selectedIcon)
+      ? selectedIcon as CategoryIconKey : iconForCategoryName(normalizedName),
+    color: CATEGORY_COLOR_OPTIONS.some((option) => option.key === selectedColor)
+      ? selectedColor : "sand",
+  };
+}
