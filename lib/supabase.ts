@@ -25,7 +25,10 @@ export interface Profile {
   role: UserRole;
   name: string;
   phone: string;
+  /** First owned shop for legacy single-shop callers; null when none exist. */
   shopId: string | null;
+  /** All server-verified shop IDs owned by this account (multi-branch support). */
+  shopIds?: string[];
   riderId: string | null;
   /** Verified Neon rider resource; present only for the exact rider role. */
   rider?: Rider;
