@@ -9,7 +9,7 @@ import {
   deleteNeonAdminCategory, deleteNeonAdminWard, getNeonAdminSettlement,
   listNeonAdminCategories, listNeonAdminRiders, listNeonAdminShops,
   listNeonAdminWards, markNeonAdminSettlement, reviewNeonAdminShop,
-  updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider,
+  updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider, uploadNeonAdminCategoryImage,
   listNeonOwnerAdmins, listNeonOwnerAudit, appointNeonAdmin, revokeNeonAdmin,
   type NeonAdminCategory, type NeonAdminRider, type NeonAdminShop,
   type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin, type NeonOwnerAuditEvent,
@@ -76,7 +76,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [editingWardId, setEditingWardId] = useState<string | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryIcon, setNewCategoryIcon] = useState("");
-  const [newCategoryColor, setNewCategoryColor] = useState("sand");
+  const [newCategoryColor, setNewCategoryColor] = useState("sand");\n  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);\n  const [categoryPhotoUrl, setCategoryPhotoUrl] = useState<string | null>(null);\n  const [categoryImagePreview, setCategoryImagePreview] = useState<string | null>(null);
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [categoryView, setCategoryView] = useState<"list" | "create" | "edit">("list");
   const [settlementDate, setSettlementDate] = useState(todayYangon);
@@ -479,7 +479,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm text-ink/55">{categories.length} ခု · အမျိုးအစားစာရင်း</p>
                 <ActionButton onClick={() => {
-                  setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setCategoryView("create");
+                  setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setCategoryImageFile(null); setCategoryPhotoUrl(null); setCategoryImagePreview(null); setCategoryView("create");
                 }}>＋ အသစ်ထည့်ရန်</ActionButton>
               </div>
               {categories.length === 0 && <EmptyState title="အမျိုးအစား မရှိသေးပါ" body="အမျိုးအစားအသစ် ထည့်နိုင်ပါသည်။" />}
@@ -494,6 +494,44 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               <span>အမျိုးအစားအမည်</span>
               <TextField value={newCategoryName} onChange={setNewCategoryName} placeholder="ဥပမာ - မြန်မာစာ၊ အကင်၊ ကော်ဖီ" />
             </label>
+            <div className="space-y-2">
+              <label className="block space-y-1 text-sm font-bold" htmlFor="category-image-upload">
+                <span>ကိုယ်ပိုင်ပုံ Upload (JPG / PNG / WebP · 5 MB အောက်)</span>
+                <input id="category-image-upload" type="file" accept="image/jpeg,image/png,image/webp"
+                  className="block min-h-[44px] w-full rounded-xl bg-white p-2 text-sm ring-1 ring-primary/20"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    if (!file) return;
+                    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) {
+                      event.currentTarget.value = "";
+                      setError("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ");
+                      return;
+                    }
+                    setError("");
+                    setCategoryImageFile(file);
+                    const reader = new FileReader();
+                    reader.onload = () => setCategoryImagePreview(typeof reader.result === "string" ? reader.result : null);
+                    reader.onerror = () => setError("ပုံ Preview ဖတ်မရပါ။ ထပ်ရွေးပါ။");
+                    reader.readAsDataURL(file);
+                  }} />
+              </label>
+              {(categoryImagePreview || categoryPhotoUrl) && (
+                <div className="flex items-center gap-3">
+                  <img src={categoryImagePreview || categoryPhotoUrl || ""} alt="အမျိုးအစားပုံ Preview"
+                    className="h-20 w-20 shrink-0 rounded-full border-2 border-primary/20 object-cover" />
+                  <div className="min-w-0 flex-1 text-xs text-ink/60">
+                    <p className="font-semibold">{categoryImageFile ? categoryImageFile.name : "လက်ရှိသိမ်းထားသောပုံ"}</p>
+                    {categoryImageFile && <p>{(categoryImageFile.size / 1024).toFixed(0)} KB · သိမ်းချိန်တွင် Upload လုပ်မည်</p>}
+                  </div>
+                  <ActionButton onClick={() => {
+                    setCategoryImageFile(null); setCategoryPhotoUrl(null); setCategoryImagePreview(null);
+                    const input = document.getElementById("category-image-upload") as HTMLInputElement | null;
+                    if (input) input.value = "";
+                  }}>ပုံဖယ်ရှား</ActionButton>
+                </div>
+              )}
+              <p className="text-xs text-ink/55">ကိုယ်ပိုင်ပုံမရွေးထားပါက အောက်ပါ System Icon ကို အသုံးပြုပါမည်။</p>
+            </div>
             <fieldset className="space-y-2">
               <legend className="text-sm font-bold">ပုံသင်္ကေတ ရွေးပါ</legend>
               <p className="text-xs text-ink/55">ပုံလေးကို နှိပ်ရွေးရုံပါပဲ။ မရွေးထားပါက အမျိုးအစားအမည်အလိုက် စနစ်က အလိုအလျောက် ရွေးပေးပါမယ်။</p>
@@ -523,17 +561,20 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
             </fieldset>
             <div className="flex flex-wrap gap-2">
               <ActionButton disabled={!newCategoryName.trim() || Boolean(busy)} onClick={() => void runAction(editingCategoryId ? `category-update-${editingCategoryId}` : "category-create", async () => {
-                const payload = categoryEditorPayload(newCategoryName, newCategoryIcon, newCategoryColor);
+                const uploaded = categoryImageFile ? await uploadNeonAdminCategoryImage(categoryImageFile) : null;
+                const payload = { ...categoryEditorPayload(newCategoryName, newCategoryIcon, newCategoryColor), photoUrl: uploaded?.photoUrl ?? categoryPhotoUrl };
                 if (editingCategoryId) {
                   await updateNeonAdminCategory(editingCategoryId, payload);
                 } else {
                   await createNeonAdminCategory(payload);
                 }
-                setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setEditingCategoryId(null); setCategoryView("list");
+                setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand");
+                setCategoryImageFile(null); setCategoryPhotoUrl(null); setCategoryImagePreview(null);
+                setEditingCategoryId(null); setCategoryView("list");
                 await refreshCategories();
               }, editingCategoryId ? "အမျိုးအစား ပြင်ဆင်ပြီးပါပြီ" : "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>{editingCategoryId ? "ပြင်ဆင်မှု သိမ်းမည်" : "ထည့်မည်"}</ActionButton>
               {editingCategoryId && <ActionButton onClick={() => {
-                setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setCategoryView("list");
+                setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setCategoryImageFile(null); setCategoryPhotoUrl(null); setCategoryImagePreview(null); setCategoryView("list");
               }}>မလုပ်တော့</ActionButton>}
             </div>
           </Card>
@@ -542,16 +583,21 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
             <Card key={category.id}>
               <div className="flex items-center justify-between gap-2"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
               <div className="flex items-center gap-2 text-xs text-ink/65">
-                <span aria-hidden="true" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-lg" style={{ backgroundColor: CATEGORY_COLOR_OPTIONS.find((option) => option.key === category.color)?.bg ?? "#fbe3a1" }}>
-                  {categoryIconSymbol(category.icon)}
-                </span>
+                {category.photoUrl ? (
+                  <img src={category.photoUrl} alt={`${category.name} ပုံ`} loading="lazy"
+                    className="h-10 w-10 shrink-0 rounded-full border border-primary/15 object-cover" />
+                ) : (
+                  <span aria-hidden="true" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg" style={{ backgroundColor: CATEGORY_COLOR_OPTIONS.find((option) => option.key === category.color)?.bg ?? "#fbe3a1" }}>
+                    {categoryIconSymbol(category.icon)}
+                  </span>
+                )}
                 <span>{CATEGORY_ICON_OPTIONS.find((option) => option.key === category.icon)?.label ?? "ပုံသင်္ကေတ"} · {CATEGORY_COLOR_OPTIONS.find((option) => option.key === category.color)?.label ?? "မူလအရောင်"} · {category.isActive ? "Active" : "Inactive"}</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 <ActionButton disabled={Boolean(busy)} onClick={() => {
                   const initial = categoryEditorInitialValues(category);
                   setEditingCategoryId(category.id); setNewCategoryName(initial.name);
-                  setNewCategoryIcon(initial.icon); setNewCategoryColor(initial.color); setCategoryView("edit");
+                  setNewCategoryIcon(initial.icon); setNewCategoryColor(initial.color); setCategoryImageFile(null); setCategoryPhotoUrl(category.photoUrl); setCategoryImagePreview(null); setCategoryView("edit");
                 }}>ပြင်ဆင်ရန်</ActionButton>
                 <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`category-${category.id}`, async () => {
                   await updateNeonAdminCategory(category.id, { isVisible: !category.isVisible }); await refreshCategories();
