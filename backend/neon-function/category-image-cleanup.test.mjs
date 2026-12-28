@@ -45,10 +45,10 @@ describe("category image orphan cleanup planner", () => {
       "https://storage.example.test/prefix",
       "https://storage.example.test/?signed=1",
     ]) {
-      expect(planOrphanCategoryImages({
+      expect(() => planOrphanCategoryImages({
         objects: [{ key, lastModified: old, sizeBytes: 1 }],
         referencedPhotoUrls: new Set(), endpoint: unsafeEndpoint, now,
-      })).toHaveLength(1);
+      })).toThrow(/Invalid cleanup storage endpoint/);
     }
   });
 
