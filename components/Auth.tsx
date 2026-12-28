@@ -240,6 +240,7 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast, allowG
       setError("Email မှ အတည်ပြုကုဒ် ၆ လုံး ထည့်ပါ"); return;
     }
     setBusy(true);
+    let stage: "otp" | "session" | "login" | "owner" = "otp";
     try {
       const { neonAuth: authClient, neonAuthEmailOtp } = await import("@/lib/neon-auth");
       if (!authClient) throw new Error("Neon Auth မသတ်မှတ်ရသေးပါ");
@@ -247,14 +248,18 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast, allowG
       if (!emailOtp) throw new Error("Email Verification service မရရှိပါ");
       const verified = await emailOtp.verifyEmail({ email: verificationEmail, otp: code });
       if (verified.error) throw verified.error;
+
+      stage = "session";
       const current = await authClient.adapter.getSession();
       if (current.error) throw current.error;
       if (!current.data.session) {
+        stage = "login";
         const login = await authClient.adapter.signInWithPassword({ email: verificationEmail, password });
         if (login.error) throw login.error;
-        if (!login.data.session) throw new Error("Email အတည်ပြုပြီးပါပြီ။ အကောင့်ဝင်ရန် ပြန်ကြိုးစားပါ။");
+        if (!login.data.session) throw new Error("Email အတည်ပြုပြီးပါပြီ။ Login ပြန်ဝင်ပြီး Owner Registration ကို ဆက်လုပ်ပါ။");
       }
       if (pendingOwner) {
+        stage = "owner";
         const { bootstrapNeonOwner } = await import("@/lib/api-client");
         await bootstrapNeonOwner({ name: name.trim(), phone: phone.trim() });
         showToast("App Owner အာဏာကို အတည်ပြုပြီးပါပြီ");
@@ -264,7 +269,18 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast, allowG
         onDone();
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Email အတည်ပြုရာတွင် အမှားဖြစ်နေပါတယ်");
+      const detail = cause instanceof Error ? cause.message : "မသိရှိရသော အမှား";
+      if (detail.toLowerCase().includes("failed to fetch") || detail.toLowerCase().includes("network")) {
+        const stageMessage = {
+          otp: "OTP Verify API ကို မချိတ်ဆက်နိုင်ပါ",
+          session: "Email အတည်ပြုပြီးပါပြီ၊ Session ကို ပြန်မရယူနိုင်ပါ",
+          login: "Email အတည်ပြုပြီးပါပြီ၊ Login API ကို မချိတ်ဆက်နိုင်ပါ",
+          owner: "Email အတည်ပြုပြီးပါပြီ၊ Owner Bootstrap API ကို မချိတ်ဆက်နိုင်ပါ",
+        }[stage];
+        setError(`${stageMessage}။ အင်တာနက်နှင့် App ချိတ်ဆက်မှုကို စစ်ဆေးပါ။`);
+      } else {
+        setError(detail);
+      }
     } finally {
       setBusy(false);
     }
