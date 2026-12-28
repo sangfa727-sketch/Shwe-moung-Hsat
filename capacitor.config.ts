@@ -1,6 +1,4 @@
-import type { CapacitorConfig } from "@capacitor/cli";
-
-const config: CapacitorConfig = {
+const config = {
   appId: "mm.shwemonghsat.owner",
   appName: "Shwe Mong Hsat Owner",
   webDir: "out",
