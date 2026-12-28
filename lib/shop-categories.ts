@@ -16,6 +16,13 @@ export type CategoryIconKey =
   | "seafood" | "chicken" | "soup" | "curry" | "sandwich" | "icecream"
   | "hotpot" | "egg" | "juice";
 
+export const CATEGORY_ICON_SYMBOLS: Record<CategoryIconKey, string> = {
+  plate: "🍽️", rice: "🍚", noodle: "🍜", grill: "🍢", tea: "🫖", dessert: "🍰",
+  drink: "🥤", bowl: "🥣", coffee: "☕", pizza: "🍕", burger: "🍔", sushi: "🍣",
+  salad: "🥗", bakery: "🥐", fruit: "🍉", seafood: "🦐", chicken: "🍗", soup: "🍲",
+  curry: "🍛", sandwich: "🥪", icecream: "🍨", hotpot: "🍲", egg: "🍳", juice: "🧃",
+};
+
 export const CATEGORY_ICON_OPTIONS: { key: CategoryIconKey; label: string }[] = [
   { key: "plate", label: "ပန်းကန်" },
   { key: "rice", label: "ထမင်းပန်းကန်" },
