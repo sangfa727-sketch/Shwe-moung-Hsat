@@ -50,7 +50,7 @@ const SHOP_SELECT = `id, owner_user_id, ward_id, category_id, name, description,
   approval_status, rejection_reason, applied_at, reviewed_at`;
 
 export async function handleShopManagement({ pool, user, method, url }) {
-  const match = url.pathname.match(/^\\/v1\\/shop\\/management\\/shops(?:\\/([^/]+))?$/);
+  const match = url.pathname.match(/^\/v1\/shop\/management\/shops(?:\/([^/]+))?$/);
   if (!match) return null;
   if (!user) return err(401, "Unauthorized");
   if (method !== "GET") return err(405, "Method not allowed");
