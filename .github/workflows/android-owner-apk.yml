@@ -38,6 +38,12 @@ jobs:
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - name: Install web dependencies
         run: npm ci --legacy-peer-deps
+      - name: Root dependency security audit
+        run: npm audit --audit-level=low
+      - name: Install Neon Function dependencies
+        run: npm ci --prefix backend/neon-function
+      - name: Neon Function dependency security audit
+        run: npm audit --prefix backend/neon-function --audit-level=low
       - name: Verify source
         run: |
           npm run typecheck
