@@ -77,8 +77,9 @@ export async function fetchNeonProfile(): Promise<Profile> {
         throw new Error("Server returned an invalid account role");
       }
       const shopRows = result.resources?.shops ?? [];
-      if (context === "shop_owner" && shopRows.length !== 1) {
-        throw new Error("Shop Owner account must have exactly one provisioned shop before this app can use it");
+      if (context === "shop_owner" && (!Array.isArray(shopRows)
+        || shopRows.some((shop) => !shop || typeof shop.id !== "string" || !shop.id.trim()))) {
+        throw new Error("Server returned invalid Shop Owner resources");
       }
       if (context === "rider" && !result.resources?.rider?.id) {
         throw new Error("Rider account has no provisioned Rider resource");
@@ -89,7 +90,8 @@ export async function fetchNeonProfile(): Promise<Profile> {
         ...(context === "admin" ? { appOwner: result.authorities?.appOwner === true } : {}),
         name: result.user.display_name || (context === "rider" ? result.resources?.rider?.name ?? "" : ""),
         phone: result.user.phone || (context === "rider" ? result.resources?.rider?.phone ?? "" : ""),
-        shopId: context === "shop_owner" ? shopRows[0].id : null,
+        shopId: context === "shop_owner" ? shopRows[0]?.id ?? null : null,
+        ...(context === "shop_owner" ? { shopIds: shopRows.map((shop) => shop.id) } : {}),
         riderId: context === "rider" ? result.resources!.rider!.id : null,
         ...(context === "rider" ? { rider: {
           id: result.resources!.rider!.id,
