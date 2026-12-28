@@ -32,6 +32,11 @@ export function planOrphanCategoryImages({ objects, referencedPhotoUrls, endpoin
   if (!Number.isSafeInteger(graceMs) || graceMs < CATEGORY_IMAGE_CLEANUP_MIN_GRACE_MS) {
     throw new RangeError("Cleanup grace period must be at least 24 hours");
   }
+  let base;
+  try { base = new URL(endpoint); } catch { throw new TypeError("Invalid cleanup storage endpoint"); }
+  if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash || base.pathname !== "/") {
+    throw new TypeError("Invalid cleanup storage endpoint");
+  }
   const nowMs = now instanceof Date ? now.getTime() : NaN;
   if (!Number.isFinite(nowMs)) throw new TypeError("Invalid cleanup planning time");
   const referencedKeys = new Set();
