@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CATEGORY_ICON_OPTIONS, CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_SYMBOLS, addShopCategory, categoryDeleteFallback, categoryEditorInitialValues, categoryEditorPayload,
+  CATEGORY_ICON_OPTIONS, CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_SYMBOLS, categoryIconSymbol, addShopCategory, categoryDeleteFallback, categoryEditorInitialValues, categoryEditorPayload,
   categoryNamesForShop, defaultShopCategories, deleteShopCategory,
   ensureSharedCategory, ensureShopCategories, iconForCategoryName,
   shopMatchesCategory, updateShopCategory, validateCategoryName,
@@ -290,5 +290,8 @@ describe("shared category icon symbols", () => {
       CATEGORY_ICON_OPTIONS.map((option) => option.key).sort(),
     );
     expect(Object.values(CATEGORY_ICON_SYMBOLS).every((symbol) => symbol.trim().length > 0)).toBe(true);
+    expect(categoryIconSymbol("rice")).toBe(CATEGORY_ICON_SYMBOLS.rice);
+    expect(categoryIconSymbol("legacy-icon")).toBe("🍽️");
+    expect(categoryIconSymbol(undefined)).toBe("🍽️");
   });
 });
