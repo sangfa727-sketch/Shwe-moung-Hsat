@@ -198,6 +198,7 @@ describe("Neon Admin category editor DOM interactions", () => {
       name: "ပင်လယ်စာ",
       icon: "seafood",
       color: "sky",
+      photoUrl: null,
     });
   });
 
@@ -246,6 +247,7 @@ describe("Neon Admin category editor DOM interactions", () => {
       name: "ကော်ဖီနှင့် မုန့်",
       icon: "coffee",
       color: "mint",
+      photoUrl: null,
     });
   });
 
