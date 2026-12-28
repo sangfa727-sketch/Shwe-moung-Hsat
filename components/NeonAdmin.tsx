@@ -418,7 +418,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 <TextField type="number" value={newWardFee} onChange={setNewWardFee} placeholder="ပို့ခ (ကျပ်)" />
                 <TextField type="number" value={newWardMinutes} onChange={setNewWardMinutes} placeholder="မိနစ်" />
               </div>
-              <ActionButton disabled={!newWardName.trim() || !Number.isFinite(Number(newWardFee)) || Number(newWardFee) < 0 || !Number.isInteger(Number(newWardMinutes)) || Number(newWardMinutes) < 1 || Boolean(busy)}
+              <ActionButton disabled={!newWardName.trim() || !newWardFee.trim() || !Number.isFinite(Number(newWardFee)) || Number(newWardFee) < 0 || !Number.isInteger(Number(newWardMinutes)) || Number(newWardMinutes) < 1 || Boolean(busy)}
                 onClick={() => void runAction(wardView === "edit" ? `ward-update-${editingWardId}` : "ward-create", async () => {
                   const payload = { name: newWardName.trim(), deliveryFeeMmk: Number(newWardFee), deliveryMinutes: Number(newWardMinutes) };
                   if (wardView === "edit" && editingWardId) await updateNeonAdminWard(editingWardId, payload);
@@ -438,7 +438,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm text-ink/55">{categories.length} ခု · အမျိုးအစားစာရင်း</p>
                 <ActionButton onClick={() => {
-                  setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setCategoryView("list"); setCategoryView("create");
+                  setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setCategoryView("create");
                 }}>＋ အသစ်ထည့်ရန်</ActionButton>
               </div>
               {categories.length === 0 && <EmptyState title="အမျိုးအစား မရှိသေးပါ" body="အမျိုးအစားအသစ် ထည့်နိုင်ပါသည်။" />}
@@ -492,7 +492,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 await refreshCategories();
               }, editingCategoryId ? "အမျိုးအစား ပြင်ဆင်ပြီးပါပြီ" : "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>{editingCategoryId ? "ပြင်ဆင်မှု သိမ်းမည်" : "ထည့်မည်"}</ActionButton>
               {editingCategoryId && <ActionButton onClick={() => {
-                setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand");
+                setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setCategoryView("list");
               }}>မလုပ်တော့</ActionButton>}
             </div>
           </Card>
