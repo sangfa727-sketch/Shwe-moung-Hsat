@@ -53,7 +53,7 @@ jobs:
           test -n "$NEON_API_KEY"
           test -n "$UPSTASH_REDIS_REST_URL"
           test -n "$UPSTASH_REDIS_REST_TOKEN"
-          npx --yes neon@9.22.2 functions deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --project-id steep-hill-42532956 --branch br-cool-grass-bid0kcxw --env "UPSTASH_REDIS_REST_URL=$UPSTASH_REDIS_REST_URL" --env "UPSTASH_REDIS_REST_TOKEN=$UPSTASH_REDIS_REST_TOKEN" --wait
+          npx --yes neon@9.22.2 functions deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --project-id steep-hill-42532956 --branch br-cool-grass-bid0kcxw --env "UPSTASH_REDIS_REST_URL=$UPSTASH_REDIS_REST_URL" --env "UPSTASH_REDIS_REST_TOKEN=$UPSTASH_REDIS_REST_TOKEN" --env "APP_ENV=development" --wait
       - name: Verify deployed API
         env:
           NEON_API_URL: https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech
@@ -67,6 +67,9 @@ jobs:
           test "$invalid_status" = "401"
           denied_origin_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X OPTIONS -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: GET' "$NEON_API_URL/v1/me")"
           test "$denied_origin_status" = "403"
+          android_preflight="$(curl --silent --show-error --dump-header /tmp/android-cors-headers --output /dev/null --write-out '%{http_code}' -X OPTIONS -H 'Origin: https://localhost' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type' "$NEON_API_URL/v1/owner/bootstrap")"
+          test "$android_preflight" = "204"
+          grep -qi '^access-control-allow-origin: https://localhost' /tmp/android-cors-headers
           catalogue_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$NEON_API_URL/v1/catalogue/wards")"
           test "$catalogue_status" = "200"
-          echo "unauthenticated: 401; malformed JWT: 401; disallowed CORS origin: 403; catalogue wards: 200"
+          echo "unauthenticated: 401; malformed JWT: 401; disallowed CORS origin: 403; Android localhost preflight: 204; catalogue wards: 200"
