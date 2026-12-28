@@ -38,6 +38,30 @@ describe("category image orphan cleanup planner", () => {
     expect(result[0].key).toBe(key);
   });
 
+  it("deduplicates repeated object-list entries by canonical key", () => {
+    const result = planOrphanCategoryImages({
+      objects: [
+        { key, lastModified: old, sizeBytes: 123 },
+        { key, lastModified: old, sizeBytes: 123 },
+      ],
+      referencedPhotoUrls: new Set(), endpoint, now,
+    });
+    expect(result).toEqual([{ key, lastModified: old, sizeBytes: 123 }]);
+  });
+
+  it("does not match encoded traversal or non-category object references", () => {
+    const result = planOrphanCategoryImages({
+      objects: [{ key, lastModified: old, sizeBytes: 123 }],
+      referencedPhotoUrls: new Set([
+        "https://storage.example.test/smh-category-images/categories%2Faaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png",
+        "https://storage.example.test/smh-category-images/categories/..%2Fprivate",
+      ]),
+      endpoint, now,
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0].key).toBe(key);
+  });
+
   it("rejects unsafe storage endpoint configuration", () => {
     for (const unsafeEndpoint of [
       "http://storage.example.test/",
