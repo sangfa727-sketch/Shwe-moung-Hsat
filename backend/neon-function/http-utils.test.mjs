@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { inTransaction, readJsonLimited } from "./http-utils.mjs";
+import { inTransaction, readBytesLimited, readJsonLimited } from "./http-utils.mjs";
 
 describe("readJsonLimited", () => {
   it("parses valid JSON and measures UTF-8 bytes", async () => {
@@ -115,5 +115,49 @@ describe("inTransaction", () => {
     })).rejects.toBe(failure);
     expect(client.query.mock.calls.map(([sql]) => sql)).toEqual(["BEGIN", "ROLLBACK"]);
     expect(client.release).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe("readBytesLimited", () => {
+  it("reads a bounded binary body without altering bytes", async () => {
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0x00]);
+    const request = new Request("https://example.test", { method: "PUT", body: bytes });
+    const result = await readBytesLimited(request, 4);
+    expect(result.error).toBeUndefined();
+    expect([...result.value]).toEqual([...bytes]);
+  });
+
+  it("rejects an oversized declared body before reading", async () => {
+    const request = new Request("https://example.test", {
+      method: "PUT", headers: { "content-length": "99" }, body: new Uint8Array([1]),
+    });
+    await expect(readBytesLimited(request, 8)).resolves.toEqual({
+      error: "Request too large", status: 413,
+    });
+  });
+
+  it("rejects chunked/unknown-length bodies as soon as the stream exceeds the ceiling", async () => {
+    const request = new Request("https://example.test", {
+      method: "PUT",
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(6));
+          controller.enqueue(new Uint8Array(6));
+          controller.close();
+        },
+      }),
+      duplex: "half",
+    });
+    await expect(readBytesLimited(request, 8)).resolves.toEqual({
+      error: "Request too large", status: 413,
+    });
+  });
+
+  it("rejects empty bodies", async () => {
+    const request = new Request("https://example.test", { method: "PUT", body: new Uint8Array() });
+    await expect(readBytesLimited(request, 8)).resolves.toEqual({
+      error: "Empty request body", status: 400,
+    });
   });
 });
