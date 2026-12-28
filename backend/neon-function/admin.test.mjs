@@ -130,6 +130,25 @@ describe("ward/category CRUD", () => {
     expect((await call(pool, "DELETE", `/v1/admin/wards/${WARD}`)).status).toBe(200);
     expect((await call(makePool({ wardShops: 3 }).pool, "DELETE", `/v1/admin/wards/${WARD}`)).status).toBe(409);
   });
+  it("accepts only visual-picker icon and color keys for category writes", async () => {
+    const { pool } = makePool();
+    const validIcons = [
+      "plate", "rice", "noodle", "grill", "tea", "dessert", "drink", "bowl",
+      "coffee", "pizza", "burger", "sushi", "salad", "bakery", "fruit", "seafood",
+      "chicken", "soup", "curry", "sandwich", "icecream", "hotpot", "egg", "juice",
+    ];
+    const validColors = ["turmeric", "cream", "mint", "peach", "leaf", "rose", "sky", "sand"];
+    for (const icon of validIcons) {
+      expect((await call(pool, "POST", "/v1/admin/categories", { name: `Icon ${icon}`, icon })).status).toBe(201);
+    }
+    for (const color of validColors) {
+      expect((await call(pool, "POST", "/v1/admin/categories", { name: `Color ${color}`, color })).status).toBe(201);
+    }
+    expect((await call(pool, "POST", "/v1/admin/categories", { name: "Invalid icon", icon: "script-tag" })).status).toBe(400);
+    expect((await call(pool, "POST", "/v1/admin/categories", { name: "Invalid color", color: "neon" })).status).toBe(400);
+    expect((await call(pool, "PATCH", `/v1/admin/categories/${CAT}`, { icon: "unknown" })).status).toBe(400);
+    expect((await call(pool, "PATCH", `/v1/admin/categories/${CAT}`, { color: "unknown" })).status).toBe(400);
+  });
   it("category hide/show via isVisible", async () => {
     const { pool, seen } = makePool();
     const created = await call(pool, "POST", "/v1/admin/categories", { name: "Electronic", isVisible: false });
