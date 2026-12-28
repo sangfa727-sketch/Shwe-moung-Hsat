@@ -76,6 +76,10 @@ async function openCategories() {
   await click(container.querySelector('[data-testid="neon-admin-tab-categories"]') as HTMLButtonElement);
 }
 
+async function openCategoryCreate() {
+  await click(buttonByText("＋ အသစ်ထည့်ရန်"));
+}
+
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   container = document.createElement("div");
@@ -121,6 +125,7 @@ describe("Neon Admin category editor DOM interactions", () => {
   it("selects icon and color with accessible pressed states and submits the chosen values", async () => {
     await renderAdmin();
     await openCategories();
+    await openCategoryCreate();
 
     const nameInput = container.querySelector(
       'input[placeholder="ဥပမာ - မြန်မာစာ၊ အကင်၊ ကော်ဖီ"]',
@@ -178,6 +183,11 @@ describe("Neon Admin category editor DOM interactions", () => {
     await click(buttonByText("ပြင်ဆင်ရန်"));
     await click(buttonByText("မလုပ်တော့"));
 
+    expect(container.textContent).toContain("အမျိုးအစားစာရင်း");
+    expect(container.querySelector(
+      'input[placeholder="ဥပမာ - မြန်မာစာ၊ အကင်၊ ကော်ဖီ"]',
+    )).toBeNull();
+    await openCategoryCreate();
     expect(container.textContent).toContain("အမျိုးအစား အသစ်ထည့်ရန်");
     expect((container.querySelector(
       'input[placeholder="ဥပမာ - မြန်မာစာ၊ အကင်၊ ကော်ဖီ"]',
@@ -189,6 +199,7 @@ describe("Neon Admin category editor DOM interactions", () => {
   it("keeps picker controls keyboard-focusable native buttons with explicit selection semantics", async () => {
     await renderAdmin();
     await openCategories();
+    await openCategoryCreate();
 
     const iconButton = container.querySelector("fieldset button") as HTMLButtonElement;
     iconButton.focus();
