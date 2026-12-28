@@ -16,7 +16,7 @@ import {
 } from "@/lib/neon-admin";
 import { listNeonAdminOrders } from "@/lib/neon-orders";
 import { EmptyState } from "./ui";
-import { CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, iconForCategoryName } from "@/lib/shop-categories";
+import { CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, categoryEditorInitialValues, categoryEditorPayload } from "@/lib/shop-categories";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner";
@@ -385,13 +385,11 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
             </fieldset>
             <div className="flex flex-wrap gap-2">
               <ActionButton disabled={!newCategoryName.trim() || Boolean(busy)} onClick={() => void runAction(editingCategoryId ? `category-update-${editingCategoryId}` : "category-create", async () => {
-                const name = newCategoryName.trim();
-                const icon = newCategoryIcon || iconForCategoryName(name);
-                const color = newCategoryColor || "sand";
+                const payload = categoryEditorPayload(newCategoryName, newCategoryIcon, newCategoryColor);
                 if (editingCategoryId) {
-                  await updateNeonAdminCategory(editingCategoryId, { name, icon, color });
+                  await updateNeonAdminCategory(editingCategoryId, payload);
                 } else {
-                  await createNeonAdminCategory({ name, icon, color });
+                  await createNeonAdminCategory(payload);
                 }
                 setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setEditingCategoryId(null);
                 await refreshCategories();
@@ -412,9 +410,9 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               </div>
               <div className="flex flex-wrap gap-2">
                 <ActionButton disabled={Boolean(busy)} onClick={() => {
-                  setEditingCategoryId(category.id); setNewCategoryName(category.name);
-                  setNewCategoryIcon(CATEGORY_ICON_OPTIONS.some((option) => option.key === category.icon) ? category.icon : iconForCategoryName(category.name));
-                  setNewCategoryColor(CATEGORY_COLOR_OPTIONS.some((option) => option.key === category.color) ? category.color : "sand");
+                  const initial = categoryEditorInitialValues(category);
+                  setEditingCategoryId(category.id); setNewCategoryName(initial.name);
+                  setNewCategoryIcon(initial.icon); setNewCategoryColor(initial.color);
                 }}>ပြင်ဆင်ရန်</ActionButton>
                 <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`category-${category.id}`, async () => {
                   await updateNeonAdminCategory(category.id, { isVisible: !category.isVisible }); await refreshCategories();
