@@ -6,7 +6,8 @@ import type { Profile } from "@/lib/supabase";
 import { fetchNeonProfile } from "@/lib/api-client";
 import { neonAuth } from "@/lib/neon-auth";
 import { NeonAuthScreen } from "@/components/Auth";
-import { NeonAdmin } from "@/components/NeonAdmin";\nimport { listNeonAdminOrders } from "@/lib/neon-orders";
+import { NeonAdmin } from "@/components/NeonAdmin";
+import { listNeonAdminOrders } from "@/lib/neon-orders";
 
 function emptyOwnerState(): AppState {
   return {
