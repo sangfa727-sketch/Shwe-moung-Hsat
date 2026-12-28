@@ -29,7 +29,12 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idle
 let runtimeIdentityCheck;
 async function ensureRuntimeIdentity() {
   if (!runtimeIdentityCheck) {
-    runtimeIdentityCheck = assertRuntimeIdentity(pool).catch((error) => {
+    runtimeIdentityCheck = assertRuntimeIdentity(pool, "smh_api_runtime", {
+      connectionString: process.env.DATABASE_URL,
+    }).then((diagnostic) => {
+      // Emit only the allowlisted identity/privilege snapshot; never log the URL.
+      console.info("[runtime-identity]", JSON.stringify(diagnostic));
+    }).catch((error) => {
       runtimeIdentityCheck = null;
       throw error;
     });
