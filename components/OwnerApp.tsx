@@ -6,7 +6,7 @@ import type { Profile } from "@/lib/supabase";
 import { fetchNeonProfile } from "@/lib/api-client";
 import { neonAuth } from "@/lib/neon-auth";
 import { NeonAuthScreen } from "@/components/Auth";
-import { NeonAdmin } from "@/components/NeonAdmin";
+import { NeonAdmin } from "@/components/NeonAdmin";\nimport { listNeonAdminOrders } from "@/lib/neon-orders";
 
 function emptyOwnerState(): AppState {
   return {
@@ -82,6 +82,17 @@ export default function OwnerApp() {
   useEffect(() => {
     if (revision > 0) void verifySession();
   }, [revision, verifySession]);
+
+  useEffect(() => {
+    if (profile?.role !== "admin" || profile.appOwner !== true) return;
+    let alive = true;
+    void listNeonAdminOrders("all", 0).then((orders) => {
+      if (alive) setState((current) => current ? { ...current, orders } : current);
+    }).catch((cause) => {
+      if (alive) setError(cause instanceof Error ? cause.message : "Order စာရင်းကို ဖတ်မရပါ။");
+    });
+    return () => { alive = false; };
+  }, [profile?.id, profile?.role, profile?.appOwner]);
 
   async function signOut() {
     if (!neonAuth) return;
