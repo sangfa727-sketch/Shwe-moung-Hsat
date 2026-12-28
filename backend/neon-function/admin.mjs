@@ -106,7 +106,7 @@ function categoryInput(body, partial = false) {
   return out;
 }
 
-export async function handleAdmin({ pool, user, method, url, body, imageBytes, imageContentType }) {
+export async function handleAdmin({ pool, user, method, url, body, imageBytes, imageContentType, uploadImage = uploadCategoryImage }) {
   const path = url.pathname;
   const shopAction = path.match(/^\/v1\/admin\/shops\/([^/]+)\/(approve|reject|suspend|reactivate)$/);
   const wardItem = path.match(/^\/v1\/admin\/wards\/([^/]+)$/);
@@ -121,21 +121,30 @@ export async function handleAdmin({ pool, user, method, url, body, imageBytes, i
   if (!shopAction && !wardItem && !catItem && !isOrders && !isShops && !isWards && !isCats && !isCategoryImageUpload && !isSettlement && !isMarks) return null;
   if (!user) return err(401, "Unauthorized");
 
+  // Keep remote Object Storage I/O outside a PostgreSQL transaction. The
+  // short transaction below verifies the Admin role and releases its pooled
+  // connection before the potentially slow S3-compatible upload begins.
+  if (isCategoryImageUpload) {
+    if (!imageBytes || !imageContentType) return err(400, "Invalid image upload");
+    try {
+      const isAdmin = await inAuthenticatedTransaction(pool, user, async (client) => {
+        const role = await client.query(
+          "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = 'admin' FOR SHARE", [user.id]);
+        return Boolean(role.rowCount);
+      });
+      if (!isAdmin) return err(403, "Admin account required");
+      const uploaded = await uploadImage({ contentType: imageContentType, bytes: imageBytes });
+      return { status: 201, body: { photoUrl: uploaded.photoUrl, objectKey: uploaded.objectKey, sizeBytes: uploaded.sizeBytes } };
+    } catch (error) {
+      return err(error?.message === "Invalid category image" ? 400 : 503, error?.message === "Invalid category image" ? "Unsupported or invalid image" : "Image storage unavailable");
+    }
+  }
+
   try {
     return await inAuthenticatedTransaction(pool, user, async (client) => {
       const role = await client.query(
         "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = 'admin' FOR SHARE", [user.id]);
       if (!role.rowCount) return err(403, "Admin account required");
-
-      if (isCategoryImageUpload) {
-        if (!imageBytes || !imageContentType) return err(400, "Invalid image upload");
-        try {
-          const uploaded = await uploadCategoryImage({ contentType: imageContentType, bytes: imageBytes });
-          return { status: 201, body: { photoUrl: uploaded.photoUrl, objectKey: uploaded.objectKey, sizeBytes: uploaded.sizeBytes } };
-        } catch (error) {
-          return err(error?.message === "Invalid category image" ? 400 : 503, error?.message === "Invalid category image" ? "Unsupported or invalid image" : "Image storage unavailable");
-        }
-      }
 
       if (isOrders) {
         if (method !== "GET") return err(405, "Method not allowed");
