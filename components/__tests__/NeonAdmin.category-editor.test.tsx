@@ -256,4 +256,52 @@ describe("Neon Admin category editor DOM interactions", () => {
     expect(iconButton.hasAttribute("aria-pressed")).toBe(true);
     expect(iconButton.className).toContain("min-h-[68px]");
   });
+
+  it("opens a separate Ward create screen and persists the validated values", async () => {
+    await renderAdmin();
+    await click(container.querySelector('[data-testid="neon-admin-tab-wards"]') as HTMLButtonElement);
+    await click(buttonByText("＋ ရပ်ကွက်အသစ်"));
+
+    expect(container.textContent).toContain("ရပ်ကွက် အသစ်ထည့်ရန်");
+    const name = container.querySelector('input[placeholder="ရပ်ကွက်အမည်"]') as HTMLInputElement;
+    const fee = container.querySelector('input[placeholder="ပို့ခ (ကျပ်)"]') as HTMLInputElement;
+    const minutes = container.querySelector('input[placeholder="မိနစ်"]') as HTMLInputElement;
+    await setInputValue(name, "ရပ်ကွက် စမ်းသပ်");
+    await setInputValue(fee, "1800");
+    await setInputValue(minutes, "25");
+    await click(buttonByText("သိမ်းမည်"));
+
+    expect(api.createNeonAdminWard).toHaveBeenCalledWith({
+      name: "ရပ်ကွက် စမ်းသပ်",
+      deliveryFeeMmk: 1800,
+      deliveryMinutes: 25,
+    });
+    expect(container.textContent).toContain("ရပ်ကွက်စာရင်း");
+  });
+
+  it("prefills Ward edit values and blocks an empty delivery fee", async () => {
+    api.listNeonAdminWards.mockResolvedValue([{
+      id: "ward-test",
+      name: "ရပ်ကွက် စမ်းသပ်",
+      deliveryFeeMmk: 1500,
+      deliveryMinutes: 20,
+      sortOrder: 0,
+      isActive: true,
+    }]);
+    await renderAdmin();
+    await click(container.querySelector('[data-testid="neon-admin-tab-wards"]') as HTMLButtonElement);
+    await click(buttonByText("ပြင်ဆင်ရန်"));
+
+    expect((container.querySelector('input[placeholder="ရပ်ကွက်အမည်"]') as HTMLInputElement).value).toBe("ရပ်ကွက် စမ်းသပ်");
+    const fee = container.querySelector('input[placeholder="ပို့ခ (ကျပ်)"]') as HTMLInputElement;
+    expect(fee.value).toBe("1500");
+    await setInputValue(fee, "");
+    const save = buttonByText("ပြင်ဆင်မှု သိမ်းမည်");
+    expect(save.disabled).toBe(true);
+    expect(api.updateNeonAdminWard).not.toHaveBeenCalled();
+    await click(buttonByText("← စာရင်းသို့"));
+    expect(container.textContent).toContain("ရပ်ကွက်စာရင်း");
+    expect(container.querySelector('input[placeholder="ရပ်ကွက်အမည်"]')).toBeNull();
+  });
+
 });
