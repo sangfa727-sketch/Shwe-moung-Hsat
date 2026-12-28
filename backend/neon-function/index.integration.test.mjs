@@ -82,7 +82,20 @@ describe("Neon Function fetch integration", () => {
     state.bootstrapStatus = "created";
     state.signedClaims = null;
     state.query.mockImplementation(async (sql) => {
-      if (sql.includes("current_user")) return { rows: [{ role: state.role }] };
+      if (sql.includes("current_user AS current_user")) {
+        return {
+          rows: [{
+            current_user: state.role,
+            session_user: state.role,
+            database_name: "shwe_mong_hsat_test",
+            can_bootstrap_owner: true,
+            can_update_user_role: false,
+            can_update_order_total: false,
+            can_update_order_customer: false,
+            can_update_rider_status: false,
+          }],
+        };
+      }
       if (sql === "SELECT 1") return { rows: [{ "?column?": 1 }] };
       throw new Error("Unexpected pool query: " + sql);
     });
@@ -179,7 +192,7 @@ describe("Neon Function fetch integration", () => {
     const response = await fetchHandler(new Request("https://api.example.test/health"));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ok: true, database: "connected" });
-    expect(state.query).toHaveBeenCalledWith("SELECT current_user AS role");
+    expect(state.query).toHaveBeenCalledWith(expect.stringContaining("session_user AS session_user"));
     expect(state.query).toHaveBeenCalledWith("SELECT 1");
   });
 
