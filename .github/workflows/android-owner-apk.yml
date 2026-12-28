@@ -28,13 +28,15 @@ jobs:
           node-version: 22
           cache: npm
       - name: Set up Java
-        uses: actions/setup-java@v6 # v4.5.0
+        uses: actions/setup-java@v6 # v6
         with:
           distribution: temurin
           java-version: "21"
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-      - name: Install Android SDK packages\n        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"\n      - name: Install web dependencies
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Install web dependencies
         run: npm ci --legacy-peer-deps
       - name: Verify source
         run: |
@@ -43,7 +45,8 @@ jobs:
           npm run migrations:check
       - name: Build Owner-only static web shell
         env:
-          NEXT_PUBLIC_OWNER_ANDROID: "true"\n          NEXT_PUBLIC_PASSWORD_RESET_URL: "https://sangfa727-sketch.github.io/Shwe-moung-HSat/reset-password/"
+          NEXT_PUBLIC_OWNER_ANDROID: "true"
+          NEXT_PUBLIC_PASSWORD_RESET_URL: "https://sangfa727-sketch.github.io/Shwe-moung-HSat/reset-password/"
           NEXT_PUBLIC_NEON_AUTH_URL: "https://ep-quiet-surf-biew92on.neonauth.c-5.ap-southeast-1.aws.neon.tech/shwe_mong_hsat/auth"
           NEXT_PUBLIC_NEON_API_URL: "https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech"
         run: npm run build
