@@ -23,6 +23,14 @@ export const CATEGORY_ICON_SYMBOLS: Record<CategoryIconKey, string> = {
   curry: "🍛", sandwich: "🥪", icecream: "🍨", hotpot: "🍲", egg: "🍳", juice: "🧃",
 };
 
+/** Safe display lookup for persisted category keys, including legacy values. */
+export function categoryIconSymbol(key: string | undefined): string {
+  if (!key) return "🍽️";
+  return Object.prototype.hasOwnProperty.call(CATEGORY_ICON_SYMBOLS, key)
+    ? CATEGORY_ICON_SYMBOLS[key as CategoryIconKey]
+    : "🍽️";
+}
+
 export const CATEGORY_ICON_OPTIONS: { key: CategoryIconKey; label: string }[] = [
   { key: "plate", label: "ပန်းကန်" },
   { key: "rice", label: "ထမင်းပန်းကန်" },
