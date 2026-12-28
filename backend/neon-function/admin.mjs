@@ -4,6 +4,7 @@
 // only when app_settings.commission_percent is set (never invented);
 // delivery fees always stay separate from item subtotals.
 import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
+import { uploadCategoryImage } from "./category-image-storage.mjs";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -88,6 +89,15 @@ function categoryInput(body, partial = false) {
       if (body[key] && !out[col]) return null;
       if (out[col] && key === "icon" && !CATEGORY_ICONS.has(out[col])) return null;
       if (out[col] && key === "color" && !CATEGORY_COLORS.has(out[col])) return null;
+      if (out[col] && key === "photoUrl") {
+        const endpoint = process.env.AWS_ENDPOINT_URL_S3;
+        try {
+          const photo = new URL(out[col]);
+          const base = new URL(endpoint);
+          if (photo.origin !== base.origin || photo.search || photo.hash
+            || !/^\\/smh-category-images\\/categories\\/[0-9a-f-]{36}\\.(?:jpg|png|webp)$/i.test(photo.pathname)) return null;
+        } catch { return null; }
+      }
     }
   }
   if (body?.sortOrder !== undefined) { out.sort = intIn(body.sortOrder, -1000, 1000); if (out.sort === null) return null; }
@@ -96,7 +106,7 @@ function categoryInput(body, partial = false) {
   return out;
 }
 
-export async function handleAdmin({ pool, user, method, url, body }) {
+export async function handleAdmin({ pool, user, method, url, body, imageBytes, imageContentType }) {
   const path = url.pathname;
   const shopAction = path.match(/^\/v1\/admin\/shops\/([^/]+)\/(approve|reject|suspend|reactivate)$/);
   const wardItem = path.match(/^\/v1\/admin\/wards\/([^/]+)$/);
@@ -105,9 +115,10 @@ export async function handleAdmin({ pool, user, method, url, body }) {
   const isShops = path === "/v1/admin/shops";
   const isWards = path === "/v1/admin/wards";
   const isCats = path === "/v1/admin/categories";
+  const isCategoryImageUpload = path === "/v1/admin/categories/images" && method === "PUT";
   const isSettlement = path === "/v1/admin/settlement";
   const isMarks = path === "/v1/admin/settlement/marks";
-  if (!shopAction && !wardItem && !catItem && !isOrders && !isShops && !isWards && !isCats && !isSettlement && !isMarks) return null;
+  if (!shopAction && !wardItem && !catItem && !isOrders && !isShops && !isWards && !isCats && !isCategoryImageUpload && !isSettlement && !isMarks) return null;
   if (!user) return err(401, "Unauthorized");
 
   try {
@@ -115,6 +126,16 @@ export async function handleAdmin({ pool, user, method, url, body }) {
       const role = await client.query(
         "SELECT role FROM public.user_roles WHERE user_id = $1::uuid AND role = 'admin' FOR SHARE", [user.id]);
       if (!role.rowCount) return err(403, "Admin account required");
+
+      if (isCategoryImageUpload) {
+        if (!imageBytes || !imageContentType) return err(400, "Invalid image upload");
+        try {
+          const uploaded = await uploadCategoryImage({ contentType: imageContentType, bytes: imageBytes });
+          return { status: 201, body: { photoUrl: uploaded.photoUrl, objectKey: uploaded.objectKey, sizeBytes: uploaded.sizeBytes } };
+        } catch (error) {
+          return err(error?.message === "Invalid category image" ? 400 : 503, error?.message === "Invalid category image" ? "Unsupported or invalid image" : "Image storage unavailable");
+        }
+      }
 
       if (isOrders) {
         if (method !== "GET") return err(405, "Method not allowed");
