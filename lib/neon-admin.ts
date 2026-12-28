@@ -1,4 +1,4 @@
-import { neonApiRequest } from "./api-client";
+import { neonApiRequest, neonApiUpload } from "./api-client";
 import { mapNeonOrder, type NeonOrderRecord } from "./neon-orders";
 import type { Order } from "./types";
 
@@ -133,6 +133,13 @@ export async function updateNeonAdminWard(wardId: string, input: Partial<Omit<Ne
 
 export async function deleteNeonAdminWard(wardId: string): Promise<void> {
   await neonApiRequest(`/v1/admin/wards/${encodeURIComponent(wardId)}`, { method: "DELETE" });
+}
+
+export async function uploadNeonAdminCategoryImage(file: File): Promise<{ photoUrl: string; objectKey: string; sizeBytes: number }> {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) {
+    throw new Error("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ");
+  }
+  return neonApiUpload("/v1/admin/categories/images", file);
 }
 
 export async function listNeonAdminCategories(): Promise<NeonAdminCategory[]> {
