@@ -13,6 +13,17 @@ const str = (v, max) => (typeof v === "string" && v.trim() && v.trim().length <=
 const optStr = (v, max) => (v === undefined || v === null || v === "" ? null : str(v, max));
 const intIn = (v, lo, hi) => (Number.isSafeInteger(v) && v >= lo && v <= hi ? v : null);
 
+// Accept only keys exposed by the Admin visual pickers. Existing database rows
+// with legacy keys remain readable; this validates only new API input.
+const CATEGORY_ICONS = new Set([
+  "plate", "rice", "noodle", "grill", "tea", "dessert", "drink", "bowl",
+  "coffee", "pizza", "burger", "sushi", "salad", "bakery", "fruit", "seafood",
+  "chicken", "soup", "curry", "sandwich", "icecream", "hotpot", "egg", "juice",
+]);
+const CATEGORY_COLORS = new Set([
+  "turmeric", "cream", "mint", "peach", "leaf", "rose", "sky", "sand",
+]);
+
 const SHOP_COLS = `id, owner_user_id, ward_id, category_id, name, description,
   phone, address, landmark, prep_minutes, min_order_mmk, is_open,
   is_suspended, suspend_reason, approval_status, rejection_reason,
@@ -72,7 +83,12 @@ function categoryInput(body, partial = false) {
   const out = {};
   if (!partial || body?.name !== undefined) { out.name = str(body?.name, 80); if (!out.name) return null; }
   for (const [key, col, max] of [["icon", "icon", 40], ["color", "color", 40], ["photoUrl", "photo_url", 500]]) {
-    if (body?.[key] !== undefined) { out[col] = optStr(body[key], max); if (body[key] && !out[col]) return null; }
+    if (body?.[key] !== undefined) {
+      out[col] = optStr(body[key], max);
+      if (body[key] && !out[col]) return null;
+      if (out[col] && key === "icon" && !CATEGORY_ICONS.has(out[col])) return null;
+      if (out[col] && key === "color" && !CATEGORY_COLORS.has(out[col])) return null;
+    }
   }
   if (body?.sortOrder !== undefined) { out.sort = intIn(body.sortOrder, -1000, 1000); if (out.sort === null) return null; }
   if (body?.isActive !== undefined) { if (typeof body.isActive !== "boolean") return null; out.active = body.isActive; }
