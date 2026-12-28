@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, Order } from "@/lib/types";
 import { formatMMK } from "@/lib/logic";
 import { STATUS_LABELS } from "@/lib/order-logic";
@@ -119,29 +119,84 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   async function refreshOwnerAdmins() { setOwnerAdmins(await listNeonOwnerAdmins()); }
   async function refreshOwnerAudit() { setOwnerAudit(await listNeonOwnerAudit()); }
 
+  const loadedTabs = useRef(new Set<Tab>());
+  const [loadingTab, setLoadingTab] = useState<Tab | null>(null);
+
+  // Fetch only the data needed by the selected section. Dashboard keeps its
+  // two summary dependencies; management data is deferred until its tab opens.
   useEffect(() => {
+    if (loadedTabs.current.has(tab)) return;
     let alive = true;
-    const tasks: Promise<unknown>[] = [
-      listNeonAdminRiders(), listNeonAdminShops("pending"),
-      listNeonAdminWards(), listNeonAdminCategories(),
-    ];
-    if (isAppOwner) tasks.push(listNeonOwnerAdmins(), listNeonOwnerAudit());
-    void Promise.allSettled(tasks).then((results) => {
-      if (!alive) return;
-      const [riderResult, shopResult, wardResult, categoryResult] = results;
-      if (riderResult.status === "fulfilled") setRiders(riderResult.value as NeonAdminRider[]);
-      if (shopResult.status === "fulfilled") { const rows = shopResult.value as NeonAdminShop[]; setShops(rows); setPendingShopCount(rows.length); }
-      if (wardResult.status === "fulfilled") setWards(wardResult.value as NeonAdminWard[]);
-      if (categoryResult.status === "fulfilled") setCategories(categoryResult.value as NeonAdminCategory[]);
-      const ownerResult = results[4];
-      if (isAppOwner && ownerResult?.status === "fulfilled") setOwnerAdmins(ownerResult.value as NeonOwnerAdmin[]);
-      const auditResult = results[5];
-      if (isAppOwner && auditResult?.status === "fulfilled") setOwnerAudit(auditResult.value as NeonOwnerAuditEvent[]);
-      const failed = results.find((result) => result.status === "rejected");
-      if (failed?.status === "rejected") setError(errorText(failed.reason));
-    });
+    let succeeded = false;
+    setLoadingTab(tab);
+    void (async () => {
+      try {
+        switch (tab) {
+          case "dashboard": {
+            const [nextRiders, pendingShops] = await Promise.all([
+              listNeonAdminRiders(),
+              listNeonAdminShops("pending"),
+            ]);
+            if (!alive) return;
+            setRiders(nextRiders);
+            setShops(pendingShops);
+            setPendingShopCount(pendingShops.length);
+            break;
+          }
+          case "shops": {
+            const rows = await listNeonAdminShops(shopStatus);
+            if (!alive) return;
+            setShops(rows);
+            if (shopStatus === "pending") setPendingShopCount(rows.length);
+            break;
+          }
+          case "riders": {
+            const rows = await listNeonAdminRiders();
+            if (!alive) return;
+            setRiders(rows);
+            break;
+          }
+          case "wards": {
+            const rows = await listNeonAdminWards();
+            if (!alive) return;
+            setWards(rows);
+            break;
+          }
+          case "categories": {
+            const rows = await listNeonAdminCategories();
+            if (!alive) return;
+            setCategories(rows);
+            break;
+          }
+          case "owner": {
+            if (!isAppOwner) break;
+            const [admins, audit] = await Promise.all([
+              listNeonOwnerAdmins(),
+              listNeonOwnerAudit(),
+            ]);
+            if (!alive) return;
+            setOwnerAdmins(admins);
+            setOwnerAudit(audit);
+            break;
+          }
+          case "orders":
+          case "settlement":
+            // Orders are loaded by the authenticated Owner shell; settlement
+            // remains explicit-submit so changing tabs never triggers a report.
+            break;
+        }
+        succeeded = true;
+      } catch (cause) {
+        if (alive) setError(errorText(cause));
+      } finally {
+        if (alive) {
+          if (succeeded) loadedTabs.current.add(tab);
+          setLoadingTab(null);
+        }
+      }
+    })();
     return () => { alive = false; };
-  }, [isAppOwner]);
+  }, [tab, isAppOwner, shopStatus]);
 
   async function runAction(key: string, action: () => Promise<void>, successMessage: string) {
     setBusy(key);
@@ -188,20 +243,22 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
 
   return (
     <div className="rise space-y-3" data-testid="neon-admin">
-      <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-full bg-teal p-1 shadow-lg" role="tablist" aria-label="Admin အပိုင်းများ">
+      <nav className="grid grid-cols-4 gap-2 rounded-2xl bg-teal p-2 shadow-lg" role="tablist" aria-label="Admin အပိုင်းများ">
         {visibleTabs.map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value}
             data-testid={`neon-admin-tab-${value}`} onClick={() => setTab(value)}
-            className={`min-h-[44px] shrink-0 rounded-full px-3 text-sm font-extrabold ${tab === value ? "primary-grad text-primary-ink" : "text-white/65"}`}>
-            {label}{value === "shops" && pendingShopCount ? ` (${pendingShopCount})` : ""}
+            className={`flex min-h-[66px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-center text-xs font-extrabold transition-colors ${tab === value ? "primary-grad text-primary-ink shadow-primary" : "text-white/80 hover:bg-white/10"}`}>
+            <span aria-hidden="true" className="text-lg leading-none">{({ dashboard: "📊", orders: "🧾", shops: "🏪", riders: "🛵", wards: "📍", categories: "🍽️", settlement: "💰", owner: "🛡️" } as Record<Tab, string>)[value]}</span>
+            <span className="leading-tight">{label}{value === "shops" && pendingShopCount ? ` · ${pendingShopCount}` : ""}</span>
           </button>
         ))}
-      </div>
+      </nav>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-[17px] font-extrabold">{tabLabel} · Server Admin</h2>
         <span className="rounded-full bg-success-soft px-3 py-1 text-xs font-bold text-success">Neon</span>
       </div>
       {error && <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-semibold text-danger">{error}</p>}
+      {loadingTab === tab && <p role="status" className="rounded-xl bg-white/75 px-3 py-2 text-sm text-ink/60">အချက်အလက်များ ဖတ်နေပါသည်…</p>}
 
       {tab === "dashboard" && (
         <div className="space-y-3">
