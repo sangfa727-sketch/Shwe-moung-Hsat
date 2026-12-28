@@ -120,3 +120,32 @@ export async function bootstrapNeonOwner(profile: { name: string; phone?: string
     body: { name: profile.name, phone: profile.phone ?? "" },
   });
 }
+
+
+/** Upload an authenticated binary body without JSON serialization. */
+export async function neonApiUpload<T>(
+  path: string,
+  file: Blob,
+  options: { fetchFn?: FetchLike } = {},
+): Promise<T> {
+  const base = NEON_API_URL.replace(/\\/+$/, "");
+  if (!base) throw new Error("Neon API is not configured");
+  if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid API path");
+  if (!(file instanceof Blob) || file.size === 0) throw new Error("Invalid upload file");
+  const token = await getNeonAuthAccessToken();
+  if (!token) throw new NeonApiError("Authentication required", 401);
+  const headers = new Headers({
+    Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": file.type,
+  });
+  const fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init));
+  const response = await fetchFn(`${base}${path}`, {
+    method: "PUT", headers, body: file, cache: "no-store",
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const data = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+    throw new NeonApiError(typeof data.error === "string" ? data.error : "Neon API upload failed",
+      response.status, typeof data.requestId === "string" ? data.requestId : undefined);
+  }
+  return payload as T;
+}
