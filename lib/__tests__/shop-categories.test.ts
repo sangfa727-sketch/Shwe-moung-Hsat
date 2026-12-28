@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CATEGORY_ICON_OPTIONS, CATEGORY_COLOR_OPTIONS, addShopCategory, categoryDeleteFallback, categoryEditorInitialValues, categoryEditorPayload,
+  CATEGORY_ICON_OPTIONS, CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_SYMBOLS, addShopCategory, categoryDeleteFallback, categoryEditorInitialValues, categoryEditorPayload,
   categoryNamesForShop, defaultShopCategories, deleteShopCategory,
   ensureSharedCategory, ensureShopCategories, iconForCategoryName,
   shopMatchesCategory, updateShopCategory, validateCategoryName,
@@ -280,5 +280,15 @@ describe("Admin category editor form behavior", () => {
     const draft = categoryEditorPayload("အသုပ်", "", "");
     expect(CATEGORY_ICON_OPTIONS.some((option) => option.key === draft.icon)).toBe(true);
     expect(CATEGORY_COLOR_OPTIONS.some((option) => option.key === draft.color)).toBe(true);
+  });
+});
+
+
+describe("shared category icon symbols", () => {
+  it("provides one non-empty display symbol for every picker icon", () => {
+    expect(Object.keys(CATEGORY_ICON_SYMBOLS).sort()).toEqual(
+      CATEGORY_ICON_OPTIONS.map((option) => option.key).sort(),
+    );
+    expect(Object.values(CATEGORY_ICON_SYMBOLS).every((symbol) => symbol.trim().length > 0)).toBe(true);
   });
 });
