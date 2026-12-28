@@ -226,6 +226,19 @@ describe("Neon Admin category editor DOM interactions", () => {
     }));
   });
 
+  it("renders the persisted custom category image as a circular list thumbnail", async () => {
+    const photoUrl = "https://storage.example.test/smh-category-images/categories/11111111-1111-4111-8111-111111111111.png";
+    api.listNeonAdminCategories.mockResolvedValue([{ ...category, photoUrl }]);
+    await renderAdmin();
+    await openCategories();
+
+    const image = container.querySelector('img[alt="ကော်ဖီဆိုင် ပုံ"]') as HTMLImageElement | null;
+    expect(image).not.toBeNull();
+    expect(image?.getAttribute("src")).toBe(photoUrl);
+    expect(image?.className).toContain("rounded-full");
+    expect(image?.className).toContain("object-cover");
+  });
+
   it("prefills the existing values, saves an edit, and sends the normalized update payload", async () => {
     api.listNeonAdminCategories.mockResolvedValue([category]);
     await renderAdmin();
