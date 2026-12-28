@@ -29,7 +29,8 @@ function emptyOwnerState(): AppState {
 export default function OwnerApp() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [checked, setChecked] = useState(false);
-  const [stateValue, setState] = useState<AppState | null>(emptyOwnerState);\n  const state = stateValue ?? emptyOwnerState();
+  const [stateValue, setState] = useState<AppState | null>(emptyOwnerState);
+  const state = stateValue ?? emptyOwnerState();
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [revision, setRevision] = useState(0);
