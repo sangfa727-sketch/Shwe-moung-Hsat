@@ -76,7 +76,10 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [editingWardId, setEditingWardId] = useState<string | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryIcon, setNewCategoryIcon] = useState("");
-  const [newCategoryColor, setNewCategoryColor] = useState("sand");\n  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);\n  const [categoryPhotoUrl, setCategoryPhotoUrl] = useState<string | null>(null);\n  const [categoryImagePreview, setCategoryImagePreview] = useState<string | null>(null);
+  const [newCategoryColor, setNewCategoryColor] = useState("sand");
+  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
+  const [categoryPhotoUrl, setCategoryPhotoUrl] = useState<string | null>(null);
+  const [categoryImagePreview, setCategoryImagePreview] = useState<string | null>(null);
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [categoryView, setCategoryView] = useState<"list" | "create" | "edit">("list");
   const [settlementDate, setSettlementDate] = useState(todayYangon);
