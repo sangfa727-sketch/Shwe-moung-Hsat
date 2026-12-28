@@ -243,7 +243,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
 
   return (
     <div className="rise space-y-3" data-testid="neon-admin">
-      <nav className="grid grid-cols-4 gap-2 rounded-2xl bg-teal p-2 shadow-lg" role="tablist" aria-label="Admin အပိုင်းများ">
+      <nav className="grid grid-cols-4 gap-2 rounded-2xl bg-teal p-2 shadow-lg xl:grid-cols-8" role="tablist" aria-label="Admin အပိုင်းများ">
         {visibleTabs.map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value}
             data-testid={`neon-admin-tab-${value}`} onClick={() => setTab(value)}
@@ -327,7 +327,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "shops" && (
-        <div className="space-y-3">
+        <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
           <select value={shopStatus} onChange={(event) => {
             const value = event.target.value as typeof shopStatus; setShopStatus(value);
             void runAction("shops-refresh", () => refreshShops(value), "ဆိုင်စာရင်း ပြန်ဖတ်ပြီးပါပြီ");
@@ -358,7 +358,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "riders" && (
-        <div className="space-y-3">
+        <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
           <p className="rounded-xl bg-primary-soft p-3 text-sm text-teal">Rider account/resource များကို သီးခြား Admin provisioning ဖြင့်သာ ဖန်တီး/ပြင်ဆင်သည်။ App မှ self-register သို့မဟုတ် role ပြောင်းခြင်း မပြုနိုင်ပါ။</p>
           <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("riders-refresh", refreshRiders, "Rider စာရင်း ပြန်ဖတ်ပြီးပါပြီ")}>Rider စာရင်း ပြန်ဖတ်</ActionButton>
           {riders.length === 0 && <EmptyState title="Rider မရှိသေးပါ" body="Admin က provision လုပ်ထားသော Rider resource မရှိသေးပါ။" />}
@@ -372,7 +372,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "wards" && (
-        <div className="space-y-3">
+        <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
           <Card>
             <h3 className="font-extrabold">ရပ်ကွက် အသစ်ထည့်ရန်</h3>
             <TextField value={newWardName} onChange={setNewWardName} placeholder="ရပ်ကွက်အမည်" />
@@ -406,7 +406,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "categories" && (
-        <div className="space-y-3">
+        <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
           <Card>
             <h3 className="font-extrabold">{editingCategoryId ? "အမျိုးအစား ပြင်ဆင်ရန်" : "အမျိုးအစား အသစ်ထည့်ရန်"}</h3>
             <label className="block space-y-1 text-sm font-semibold">
@@ -491,7 +491,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
 
 
       {tab === "owner" && isAppOwner && (
-        <div className="space-y-3">
+        <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
           <Card>
             <h3 className="font-extrabold">App Owner Authority</h3>
             <p className="text-sm text-ink/60">Admin Role တစ်ခုတည်းကိုသာ အသုံးပြုထားပြီး Owner Authority ကို သီးခြား Server မှ စစ်ဆေးထားသည်။ Admin အသစ်ခန့်ရန် Neon Auth Identity ရှိပြီးသား Email ကိုသာ အသုံးပြုပါ။</p>
