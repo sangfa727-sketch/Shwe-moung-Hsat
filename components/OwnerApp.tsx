@@ -138,7 +138,7 @@ export default function OwnerApp() {
 
   return <main className="mx-auto min-h-dvh w-full max-w-3xl space-y-4 p-3 pb-10">
     <header className="flex items-center justify-between gap-3 rounded-2xl bg-teal p-4 text-white">
-      <div><p className="text-xs opacity-75">SHWE MONG HSAT</p><h1 className="text-lg font-black">App Owner Console</h1><p className="text-xs opacity-80">{profile.name || "App Owner"} · Verified Owner</p></div>
+      <div><p className="text-xs opacity-75">SHWE MONG HSAT · DEVELOPMENT</p><h1 className="text-lg font-black">App Owner Console</h1><p className="text-xs opacity-80">{profile.name || "App Owner"} · Verified Owner</p></div>
       <button type="button" onClick={() => void signOut()} className="min-h-10 rounded-full border border-white/40 px-3 text-xs font-bold">ထွက်ရန်</button>
     </header>
     <NeonAdmin state={state} setState={setState} showToast={showToast} isAppOwner />
