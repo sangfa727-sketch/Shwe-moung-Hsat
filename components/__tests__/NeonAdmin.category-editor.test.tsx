@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { NeonAdmin } from "../NeonAdmin";
 import { seedState } from "@/lib/seed";
-import type { NeonAdminCategory } from "@/lib/neon-admin";
+import type { NeonAdminCategory, NeonAdminShop } from "@/lib/neon-admin";
 
 const api = vi.hoisted(() => ({
   assignNeonAdminRider: vi.fn(),
@@ -46,6 +46,28 @@ const category = {
   isVisible: true,
 } satisfies NeonAdminCategory;
 
+
+const shop = {
+  id: "shop-1",
+  ownerUserId: "owner-1",
+  wardId: "ward-1",
+  categoryId: "cat-1",
+  name: "ရွှေစားဖွယ်",
+  description: "မြန်မာအစားအစာ",
+  phone: "09123456789",
+  address: "မြို့မလမ်း",
+  landmark: "နာရီစင်အနီး",
+  prepMinutes: 20,
+  minOrderMmk: 5000,
+  isOpen: true,
+  isSuspended: false,
+  suspendReason: null,
+  approvalStatus: "pending",
+  rejectionReason: null,
+  appliedAt: "2026-12-28T10:00:00.000Z",
+  reviewedAt: null,
+} satisfies NeonAdminShop;
+
 function buttonByText(label: string): HTMLButtonElement {
   const button = Array.from(container.querySelectorAll("button"))
     .find((candidate) => candidate.textContent?.trim() === label);
@@ -70,6 +92,10 @@ async function setInputValue(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     input.dispatchEvent(new window.Event("change", { bubbles: true }));
   });
+}
+
+async function openShops() {
+  await click(container.querySelector('[data-testid="neon-admin-tab-shops"]') as HTMLButtonElement);
 }
 
 async function openCategories() {
@@ -122,6 +148,28 @@ async function renderAdmin() {
 }
 
 describe("Neon Admin category editor DOM interactions", () => {
+
+  it("shows compact shop results and opens a separate detail screen for moderation", async () => {
+    api.listNeonAdminShops.mockResolvedValue([shop]);
+    await renderAdmin();
+    await openShops();
+
+    expect(container.textContent).toContain("ရွှေစားဖွယ်");
+    expect(container.textContent).toContain("အသေးစိတ် ကြည့်ရန်");
+    expect(container.textContent).not.toContain("မြန်မာအစားအစာ");
+
+    await click(buttonByText("အသေးစိတ် ကြည့်ရန်"));
+    expect(container.textContent).toContain("ဆိုင်အသေးစိတ်");
+    expect(container.textContent).toContain("မြန်မာအစားအစာ");
+    expect(container.textContent).toContain("နာရီစင်အနီး");
+    expect(container.textContent).toContain("အတည်ပြုမည်");
+
+    await click(buttonByText("← စာရင်းသို့"));
+    expect(container.textContent).toContain("အသေးစိတ် ကြည့်ရန်");
+    expect(container.textContent).not.toContain("မြန်မာအစားအစာ");
+  });
+
+
   it("selects icon and color with accessible pressed states and submits the chosen values", async () => {
     await renderAdmin();
     await openCategories();
