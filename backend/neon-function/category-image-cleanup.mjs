@@ -14,7 +14,11 @@ function storageObjectKey(value, endpoint) {
       || url.origin !== base.origin || url.username || url.password || url.search || url.hash) return null;
     const prefix = `/${BUCKET}/`;
     if (!url.pathname.startsWith(prefix)) return null;
-    const key = decodeURIComponent(url.pathname.slice(prefix.length));
+    const rawKey = url.pathname.slice(prefix.length);
+    const key = decodeURIComponent(rawKey);
+    // Object keys are restricted to ASCII UUID paths; reject encoded separators,
+    // dot-segment tricks, and alternate encodings instead of canonicalizing them.
+    if (rawKey !== key) return null;
     return CATEGORY_KEY.test(key) ? key : null;
   } catch {
     return null;
