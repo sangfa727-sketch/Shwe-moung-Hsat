@@ -161,7 +161,31 @@ describe("Neon Function fetch integration", () => {
     expect(state.query).not.toHaveBeenCalled();
   });
 
-  it("allows localhost origins only when APP_ENV explicitly enables Development", async () => {
+  it("allows the Capacitor HTTPS localhost origin only in Development", async () => {
+    const productionResponse = await fetchHandler(new Request("https://api.example.test/v1/owner/bootstrap", {
+      method: "OPTIONS", headers: { Origin: "https://localhost" },
+    }));
+    expect(productionResponse.status).toBe(403);
+
+    process.env.APP_ENV = "development";
+    vi.resetModules();
+    fetchHandler = (await import("./index.mjs")).default.fetch;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/owner/bootstrap", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://localhost",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type",
+      },
+    }));
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://localhost");
+    expect(response.headers.get("access-control-allow-methods")).toContain("POST");
+    expect(response.headers.get("access-control-allow-headers")).toContain("Authorization");
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
+  it("allows HTTP localhost origins only when APP_ENV explicitly enables Development", async () => {
     process.env.APP_ENV = "development";
     vi.resetModules();
     fetchHandler = (await import("./index.mjs")).default.fetch;
