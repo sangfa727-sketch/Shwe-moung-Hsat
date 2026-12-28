@@ -336,7 +336,8 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast, allowG
     try {
       const { requestNeonPasswordReset } = await import("@/lib/neon-auth");
       const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-      const redirectTo = process.env.NEXT_PUBLIC_PASSWORD_RESET_URL\n        || new URL(`${basePath}/reset-password/`, window.location.origin).toString();
+      const redirectTo = process.env.NEXT_PUBLIC_PASSWORD_RESET_URL
+        || new URL(`${basePath}/reset-password/`, window.location.origin).toString();
       await requestNeonPasswordReset(normalizedEmail, redirectTo);
       setResetEmailSent(true);
     } catch {
