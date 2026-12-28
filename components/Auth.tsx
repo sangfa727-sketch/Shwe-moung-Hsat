@@ -452,7 +452,7 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast, allowG
           </>
         )}
       </div>
-      <button type="button" onClick={onGuest} className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-teal ring-1 ring-primary/40">ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်</button>
+      {allowGuest && <button type="button" onClick={onGuest} className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-teal ring-1 ring-primary/40">ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်</button>}
     </div>
   );
 }
