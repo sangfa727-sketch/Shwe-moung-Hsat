@@ -128,7 +128,7 @@ export async function neonApiUpload<T>(
   file: Blob,
   options: { fetchFn?: FetchLike } = {},
 ): Promise<T> {
-  const base = NEON_API_URL.replace(/\\/+$/, "");
+  const base = NEON_API_URL.replace(/\/+$/, "");
   if (!base) throw new Error("Neon API is not configured");
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid API path");
   if (!(file instanceof Blob) || file.size === 0) throw new Error("Invalid upload file");
