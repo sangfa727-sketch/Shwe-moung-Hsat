@@ -16,7 +16,7 @@ import {
 } from "@/lib/neon-admin";
 import { listNeonAdminOrders } from "@/lib/neon-orders";
 import { EmptyState } from "./ui";
-import { CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, CATEGORY_ICON_SYMBOLS, categoryEditorInitialValues, categoryEditorPayload } from "@/lib/shop-categories";
+import { CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, categoryIconSymbol, categoryEditorInitialValues, categoryEditorPayload } from "@/lib/shop-categories";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner";
@@ -404,7 +404,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               <div className="flex items-center justify-between gap-2"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
               <div className="flex items-center gap-2 text-xs text-ink/65">
                 <span aria-hidden="true" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-lg" style={{ backgroundColor: CATEGORY_COLOR_OPTIONS.find((option) => option.key === category.color)?.bg ?? "#fbe3a1" }}>
-                  {CATEGORY_ICON_SYMBOLS[category.icon] ?? "🍽️"}
+                  {categoryIconSymbol(category.icon)}
                 </span>
                 <span>{CATEGORY_ICON_OPTIONS.find((option) => option.key === category.icon)?.label ?? "ပုံသင်္ကေတ"} · {CATEGORY_COLOR_OPTIONS.find((option) => option.key === category.color)?.label ?? "မူလအရောင်"} · {category.isActive ? "Active" : "Inactive"}</span>
               </div>
