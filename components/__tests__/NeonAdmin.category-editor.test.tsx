@@ -20,7 +20,7 @@ const api = vi.hoisted(() => ({
   listNeonAdminWards: vi.fn(),
   markNeonAdminSettlement: vi.fn(),
   reviewNeonAdminShop: vi.fn(),
-  updateNeonAdminCategory: vi.fn(),
+  updateNeonAdminCategory: vi.fn(),\n  uploadNeonAdminCategoryImage: vi.fn(),
   updateNeonAdminWard: vi.fn(),
   unassignNeonAdminRider: vi.fn(),
   listNeonOwnerAdmins: vi.fn(),
@@ -115,7 +115,7 @@ beforeEach(() => {
   for (const method of [
     "assignNeonAdminRider", "createNeonAdminCategory", "createNeonAdminWard",
     "deleteNeonAdminCategory", "deleteNeonAdminWard", "getNeonAdminSettlement",
-    "markNeonAdminSettlement", "reviewNeonAdminShop", "updateNeonAdminCategory",
+    "markNeonAdminSettlement", "reviewNeonAdminShop", "updateNeonAdminCategory", "uploadNeonAdminCategoryImage",
     "updateNeonAdminWard", "unassignNeonAdminRider", "appointNeonAdmin", "revokeNeonAdmin",
   ] as const) api[method].mockResolvedValue(undefined);
 
@@ -198,6 +198,30 @@ describe("Neon Admin category editor DOM interactions", () => {
       icon: "seafood",
       color: "sky",
     });
+  });
+
+  it("uploads a custom image before creating a category", async () => {
+    api.uploadNeonAdminCategoryImage.mockResolvedValue({
+      photoUrl: "https://storage.example.test/smh-category-images/categories/11111111-1111-4111-8111-111111111111.png",
+      objectKey: "categories/11111111-1111-4111-8111-111111111111.png", sizeBytes: 128,
+    });
+    await renderAdmin();
+    await openCategories();
+    await openCategoryCreate();
+    const nameInput = container.querySelector('input[placeholder="ဥပမာ - မြန်မာစာ၊ အကင်၊ ကော်ဖီ"]') as HTMLInputElement;
+    await setInputValue(nameInput, "အချိုပွဲ");
+    const file = new File([new Uint8Array([1, 2, 3])], "dessert.png", { type: "image/png" });
+    const picker = container.querySelector("#category-image-upload") as HTMLInputElement;
+    await act(async () => {
+      Object.defineProperty(picker, "files", { configurable: true, value: [file] });
+      picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    await click(buttonByText("ထည့်မည်"));
+    expect(api.uploadNeonAdminCategoryImage).toHaveBeenCalledWith(file);
+    expect(api.createNeonAdminCategory).toHaveBeenCalledWith(expect.objectContaining({
+      name: "အချိုပွဲ",
+      photoUrl: "https://storage.example.test/smh-category-images/categories/11111111-1111-4111-8111-111111111111.png",
+    }));
   });
 
   it("prefills the existing values, saves an edit, and sends the normalized update payload", async () => {
