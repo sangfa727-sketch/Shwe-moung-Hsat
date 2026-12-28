@@ -113,7 +113,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       onClick={onClose} role="dialog" aria-modal="true" aria-label={title} data-testid="sheet-backdrop">
       <div
         data-testid="sheet"
-        className="sheet-up glass-sheet max-h-[92dvh] w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[28px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[28px]"
+        className="sheet-up glass-sheet max-h-[92dvh] w-full max-w-[440px] md:max-w-[560px] overflow-y-auto overscroll-contain rounded-t-[28px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-primary/40 sm:hidden" aria-hidden />
@@ -490,7 +490,7 @@ export function CategoryIcon({ category, icon, photoDataUrl, size = 34 }: {
  *  this fades straight into the app without artificial delay. */
 export function SplashScreen() {
   return (
-    <main className="app-column splash-in mx-auto flex min-h-dvh w-full max-w-[440px] flex-col items-center justify-center px-6" data-testid="splash">
+    <main className="app-column splash-in mx-auto flex min-h-dvh w-full max-w-[440px] md:max-w-[720px] flex-col items-center justify-center px-6" data-testid="splash">
       <div className="glass-chip flex h-28 w-28 items-center justify-center rounded-[32px]" aria-hidden>
         <LogoMark size={84} />
       </div>
