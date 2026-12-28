@@ -69,10 +69,13 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [newWardName, setNewWardName] = useState("");
   const [newWardFee, setNewWardFee] = useState("1000");
   const [newWardMinutes, setNewWardMinutes] = useState("20");
+  const [wardView, setWardView] = useState<"list" | "create" | "edit">("list");
+  const [editingWardId, setEditingWardId] = useState<string | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryIcon, setNewCategoryIcon] = useState("");
   const [newCategoryColor, setNewCategoryColor] = useState("sand");
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
+  const [categoryView, setCategoryView] = useState<"list" | "create" | "edit">("list");
   const [settlementDate, setSettlementDate] = useState(todayYangon);
   const [settlement, setSettlement] = useState<NeonSettlementReport | null>(null);
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
@@ -372,43 +375,80 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "wards" && (
-        <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
-          <Card>
-            <h3 className="font-extrabold">ရပ်ကွက် အသစ်ထည့်ရန်</h3>
-            <TextField value={newWardName} onChange={setNewWardName} placeholder="ရပ်ကွက်အမည်" />
-            <div className="grid grid-cols-2 gap-2">
-              <TextField type="number" value={newWardFee} onChange={setNewWardFee} placeholder="ပို့ခ (ကျပ်)" />
-              <TextField type="number" value={newWardMinutes} onChange={setNewWardMinutes} placeholder="မိနစ်" />
-            </div>
-            <ActionButton disabled={!newWardName.trim() || Boolean(busy)} onClick={() => void runAction("ward-create", async () => {
-              await createNeonAdminWard({ name: newWardName.trim(), deliveryFeeMmk: Number(newWardFee), deliveryMinutes: Number(newWardMinutes) });
-              setNewWardName(""); await refreshWards();
-            }, "ရပ်ကွက် အသစ်ကို သိမ်းပြီးပါပြီ")}>ထည့်မည်</ActionButton>
-          </Card>
-          {wards.map((ward) => (
-            <Card key={ward.id}>
-              <div className="flex items-center justify-between gap-2"><b>{ward.name}</b><span className="text-xs text-ink/55">{ward.isActive ? "Active" : "Inactive"}</span></div>
-              <p className="text-sm">ပို့ခ {formatMMK(ward.deliveryFeeMmk)} · {ward.deliveryMinutes} မိနစ်</p>
-              <div className="flex flex-wrap gap-2">
-                <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`ward-${ward.id}`, async () => {
-                  await updateNeonAdminWard(ward.id, { isActive: !ward.isActive }); await refreshWards();
-                }, "ရပ်ကွက်အခြေအနေ ပြောင်းပြီးပါပြီ")}>{ward.isActive ? "ပိတ်မည်" : "ဖွင့်မည်"}</ActionButton>
-                {deleteWardId === ward.id ? <>
-                  <ActionButton danger disabled={Boolean(busy)} onClick={() => void runAction(`ward-delete-${ward.id}`, async () => {
-                    await deleteNeonAdminWard(ward.id); setDeleteWardId(null); await refreshWards();
-                  }, "ရပ်ကွက် ဖျက်ပြီးပါပြီ")}>ဖျက်ရန် အတည်ပြု</ActionButton>
-                  <ActionButton onClick={() => setDeleteWardId(null)}>မဖျက်တော့</ActionButton>
-                </> : <ActionButton danger onClick={() => setDeleteWardId(ward.id)}>ဖျက်ရန်</ActionButton>}
+        <div className="space-y-3">
+          {wardView === "list" ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm text-ink/55">{wards.length} ခု · ရပ်ကွက်စာရင်း</p>
+                <ActionButton onClick={() => {
+                  setEditingWardId(null); setNewWardName(""); setNewWardFee("1000"); setNewWardMinutes("20"); setWardView("create");
+                }}>＋ ရပ်ကွက်အသစ်</ActionButton>
               </div>
+              {wards.length === 0 && <EmptyState title="ရပ်ကွက် မရှိသေးပါ" body="ရပ်ကွက်အသစ် ထည့်နိုင်ပါသည်။" />}
+              {wards.map((ward) => (
+                <Card key={ward.id}>
+                  <div className="flex items-center justify-between gap-2"><b>{ward.name}</b><span className="text-xs text-ink/55">{ward.isActive ? "Active" : "Inactive"}</span></div>
+                  <p className="text-sm">ပို့ခ {formatMMK(ward.deliveryFeeMmk)} · {ward.deliveryMinutes} မိနစ်</p>
+                  <div className="flex flex-wrap gap-2">
+                    <ActionButton disabled={Boolean(busy)} onClick={() => {
+                      setEditingWardId(ward.id); setNewWardName(ward.name);
+                      setNewWardFee(String(ward.deliveryFeeMmk)); setNewWardMinutes(String(ward.deliveryMinutes)); setWardView("edit");
+                    }}>ပြင်ဆင်ရန်</ActionButton>
+                    <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`ward-${ward.id}`, async () => {
+                      await updateNeonAdminWard(ward.id, { isActive: !ward.isActive }); await refreshWards();
+                    }, "ရပ်ကွက်အခြေအနေ ပြောင်းပြီးပါပြီ")}>{ward.isActive ? "ပိတ်မည်" : "ဖွင့်မည်"}</ActionButton>
+                    {deleteWardId === ward.id ? <>
+                      <ActionButton danger disabled={Boolean(busy)} onClick={() => void runAction(`ward-delete-${ward.id}`, async () => {
+                        await deleteNeonAdminWard(ward.id); setDeleteWardId(null); await refreshWards();
+                      }, "ရပ်ကွက် ဖျက်ပြီးပါပြီ")}>ဖျက်ရန် အတည်ပြု</ActionButton>
+                      <ActionButton onClick={() => setDeleteWardId(null)}>မဖျက်တော့</ActionButton>
+                    </> : <ActionButton danger onClick={() => setDeleteWardId(ward.id)}>ဖျက်ရန်</ActionButton>}
+                  </div>
+                </Card>
+              ))}
+            </>
+          ) : (
+            <Card>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-extrabold">{wardView === "edit" ? "ရပ်ကွက် ပြင်ဆင်ရန်" : "ရပ်ကွက် အသစ်ထည့်ရန်"}</h3>
+                <ActionButton onClick={() => { setWardView("list"); setEditingWardId(null); }}>← စာရင်းသို့</ActionButton>
+              </div>
+              <TextField value={newWardName} onChange={setNewWardName} placeholder="ရပ်ကွက်အမည်" />
+              <div className="grid grid-cols-2 gap-2">
+                <TextField type="number" value={newWardFee} onChange={setNewWardFee} placeholder="ပို့ခ (ကျပ်)" />
+                <TextField type="number" value={newWardMinutes} onChange={setNewWardMinutes} placeholder="မိနစ်" />
+              </div>
+              <ActionButton disabled={!newWardName.trim() || !Number.isFinite(Number(newWardFee)) || Number(newWardFee) < 0 || !Number.isInteger(Number(newWardMinutes)) || Number(newWardMinutes) < 1 || Boolean(busy)}
+                onClick={() => void runAction(wardView === "edit" ? `ward-update-${editingWardId}` : "ward-create", async () => {
+                  const payload = { name: newWardName.trim(), deliveryFeeMmk: Number(newWardFee), deliveryMinutes: Number(newWardMinutes) };
+                  if (wardView === "edit" && editingWardId) await updateNeonAdminWard(editingWardId, payload);
+                  else await createNeonAdminWard(payload);
+                  setNewWardName(""); setNewWardFee("1000"); setNewWardMinutes("20"); setEditingWardId(null); setWardView("list");
+                  await refreshWards();
+                }, wardView === "edit" ? "ရပ်ကွက် ပြင်ဆင်ပြီးပါပြီ" : "ရပ်ကွက် အသစ်ကို သိမ်းပြီးပါပြီ")}>{wardView === "edit" ? "ပြင်ဆင်မှု သိမ်းမည်" : "သိမ်းမည်"}</ActionButton>
             </Card>
-          ))}
+          )}
         </div>
       )}
-
+ 
       {tab === "categories" && (
-        <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
+        <div className="space-y-3">
+          {categoryView === "list" ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm text-ink/55">{categories.length} ခု · အမျိုးအစားစာရင်း</p>
+                <ActionButton onClick={() => {
+                  setEditingCategoryId(null); setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setCategoryView("list"); setCategoryView("create");
+                }}>＋ အသစ်ထည့်ရန်</ActionButton>
+              </div>
+              {categories.length === 0 && <EmptyState title="အမျိုးအစား မရှိသေးပါ" body="အမျိုးအစားအသစ် ထည့်နိုင်ပါသည်။" />}
+            </> 
+          ) : (
           <Card>
-            <h3 className="font-extrabold">{editingCategoryId ? "အမျိုးအစား ပြင်ဆင်ရန်" : "အမျိုးအစား အသစ်ထည့်ရန်"}</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-extrabold">{categoryView === "edit" ? "အမျိုးအစား ပြင်ဆင်ရန်" : "အမျိုးအစား အသစ်ထည့်ရန်"}</h3>
+              <ActionButton onClick={() => { setCategoryView("list"); setEditingCategoryId(null); }}>← စာရင်းသို့</ActionButton>
+            </div>
             <label className="block space-y-1 text-sm font-semibold">
               <span>အမျိုးအစားအမည်</span>
               <TextField value={newCategoryName} onChange={setNewCategoryName} placeholder="ဥပမာ - မြန်မာစာ၊ အကင်၊ ကော်ဖီ" />
@@ -448,7 +488,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 } else {
                   await createNeonAdminCategory(payload);
                 }
-                setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setEditingCategoryId(null);
+                setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor("sand"); setEditingCategoryId(null); setCategoryView("list");
                 await refreshCategories();
               }, editingCategoryId ? "အမျိုးအစား ပြင်ဆင်ပြီးပါပြီ" : "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>{editingCategoryId ? "ပြင်ဆင်မှု သိမ်းမည်" : "ထည့်မည်"}</ActionButton>
               {editingCategoryId && <ActionButton onClick={() => {
@@ -456,7 +496,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               }}>မလုပ်တော့</ActionButton>}
             </div>
           </Card>
-          {categories.map((category) => (
+          )}
+          {categoryView === "list" && categories.map((category) => (
             <Card key={category.id}>
               <div className="flex items-center justify-between gap-2"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
               <div className="flex items-center gap-2 text-xs text-ink/65">
@@ -469,7 +510,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 <ActionButton disabled={Boolean(busy)} onClick={() => {
                   const initial = categoryEditorInitialValues(category);
                   setEditingCategoryId(category.id); setNewCategoryName(initial.name);
-                  setNewCategoryIcon(initial.icon); setNewCategoryColor(initial.color);
+                  setNewCategoryIcon(initial.icon); setNewCategoryColor(initial.color); setCategoryView("edit");
                 }}>ပြင်ဆင်ရန်</ActionButton>
                 <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`category-${category.id}`, async () => {
                   await updateNeonAdminCategory(category.id, { isVisible: !category.isVisible }); await refreshCategories();
