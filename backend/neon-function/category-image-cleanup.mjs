@@ -46,9 +46,11 @@ export function planOrphanCategoryImages({ objects, referencedPhotoUrls, endpoin
   }
   const cutoff = nowMs - graceMs;
   const candidates = [];
+  const plannedKeys = new Set();
   for (const object of objects) {
     if (!object || typeof object.key !== "string" || !CATEGORY_KEY.test(object.key)
-      || referencedKeys.has(object.key)) continue;
+      || referencedKeys.has(object.key) || plannedKeys.has(object.key)) continue;
+    plannedKeys.add(object.key);
     const modifiedMs = Date.parse(object.lastModified);
     if (!Number.isFinite(modifiedMs) || modifiedMs > cutoff) continue;
     candidates.push({ key: object.key, lastModified: new Date(modifiedMs).toISOString(), sizeBytes: Number.isSafeInteger(object.sizeBytes) && object.sizeBytes >= 0 ? object.sizeBytes : null });
