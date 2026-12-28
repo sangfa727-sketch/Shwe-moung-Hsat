@@ -60,9 +60,41 @@ function makePool({ role = "admin", updateRows = null, wardShops = 0, commission
     if (sql.includes("GROUP BY o.rider_id")) return { rows: [{ entity_id: RIDER, name: "Rider", delivered: 2, subtotal: "20000", delivery_fees: "2000", cod: "12000", paid: true }], rowCount: 1 };
     return { rows: [], rowCount: 1 };
   }), release: vi.fn() };
-  return { pool: { connect: vi.fn(async () => client) }, seen };
+  return { pool: { connect: vi.fn(async () => client) }, seen, client };
 }
 const call = (pool, method, path, body, id = ADMIN) => handleAdmin({ pool, user: user(id), method, url: url(path), body });
+
+describe("category image upload transaction boundary", () => {
+  it("releases the authenticated DB transaction before starting remote storage I/O", async () => {
+    const { pool, client } = makePool();
+    const uploadImage = vi.fn(async () => {
+      expect(client.release).toHaveBeenCalledOnce();
+      return {
+        photoUrl: "https://storage.example.test/smh-category-images/categories/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png",
+        objectKey: "categories/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png",
+        sizeBytes: 128,
+      };
+    });
+    const res = await handleAdmin({
+      pool, user: user(ADMIN), method: "PUT", url: url("/v1/admin/categories/images"),
+      imageBytes: Buffer.from("png"), imageContentType: "image/png", uploadImage,
+    });
+    expect(res).toMatchObject({ status: 201, body: { sizeBytes: 128 } });
+    expect(uploadImage).toHaveBeenCalledOnce();
+    expect(client.release).toHaveBeenCalledOnce();
+  });
+
+  it("does not start storage I/O for a non-admin account", async () => {
+    const { pool } = makePool({ role: "customer" });
+    const uploadImage = vi.fn();
+    const res = await handleAdmin({
+      pool, user: user(OTHER), method: "PUT", url: url("/v1/admin/categories/images"),
+      imageBytes: Buffer.from("png"), imageContentType: "image/png", uploadImage,
+    });
+    expect(res.status).toBe(403);
+    expect(uploadImage).not.toHaveBeenCalled();
+  });
+});
 
 describe("admin order listing", () => {
   it("returns server-owned order and item snapshots with bounded pagination", async () => {
