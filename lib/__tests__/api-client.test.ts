@@ -123,3 +123,25 @@ describe("Neon API client", () => {
   });
 
 });
+
+
+describe("Neon binary upload", () => {
+  it("sends the authenticated file as a raw PUT body without JSON encoding", async () => {
+    vi.stubEnv("NEXT_PUBLIC_NEON_API_URL", "https://api.example.test/");
+    getToken.mockResolvedValueOnce("upload-jwt");
+    const file = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
+    const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      photoUrl: "https://storage.example.test/image.png", objectKey: "categories/image.png", sizeBytes: 4,
+    }), { status: 201, headers: { "Content-Type": "application/json" } }));
+    const api = await import("../api-client");
+    await expect(api.neonApiUpload("/v1/admin/categories/images", file, { fetchFn }))
+      .resolves.toMatchObject({ sizeBytes: 4 });
+    const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://api.example.test/v1/admin/categories/images");
+    expect(init.method).toBe("PUT");
+    expect(init.body).toBe(file);
+    expect(init.cache).toBe("no-store");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer upload-jwt");
+    expect(new Headers(init.headers).get("Content-Type")).toBe("image/png");
+  });
+});
