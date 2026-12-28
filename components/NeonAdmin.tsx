@@ -63,6 +63,9 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [pendingShopCount, setPendingShopCount] = useState(0);
   const [shopStatus, setShopStatus] = useState<"pending" | "approved" | "rejected" | "all">("pending");
   const [shopReasons, setShopReasons] = useState<Record<string, string>>({});
+  const [shopView, setShopView] = useState<"list" | "detail">("list");
+  const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
+  const [shopSearch, setShopSearch] = useState("");
   const [wards, setWards] = useState<NeonAdminWard[]>([]);
   const [categories, setCategories] = useState<NeonAdminCategory[]>([]);
   const [selectedRiders, setSelectedRiders] = useState<Record<string, string>>({});
@@ -241,6 +244,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   }
 
   const orderList = ordersStatus === "all" ? state.orders : state.orders.filter((order) => order.status === ordersStatus);
+  const visibleShops = shops.filter((shop) => `${shop.name} ${shop.phone} ${shop.address}`.toLocaleLowerCase().includes(shopSearch.trim().toLocaleLowerCase()));
+  const selectedShop = shops.find((shop) => shop.id === selectedShopId) ?? null;
   const visibleTabs = isAppOwner ? TABS : TABS.filter(([value]) => value !== "owner");
   const tabLabel = visibleTabs.find(([value]) => value === tab)?.[1] ?? "စီမံခန့်ခွဲမှု";
 
@@ -330,33 +335,69 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "shops" && (
-        <div className="space-y-3 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
-          <select value={shopStatus} onChange={(event) => {
-            const value = event.target.value as typeof shopStatus; setShopStatus(value);
-            void runAction("shops-refresh", () => refreshShops(value), "ဆိုင်စာရင်း ပြန်ဖတ်ပြီးပါပြီ");
-          }} className="min-h-[46px] w-full rounded-xl bg-white px-3 text-sm ring-1 ring-primary/20">
-            <option value="pending">အတည်ပြုရန် စောင့်နေ</option><option value="approved">အတည်ပြုပြီး</option><option value="rejected">ငြင်းထား</option><option value="all">အားလုံး</option>
-          </select>
-          {shops.length === 0 && <EmptyState title="ဆိုင်မတွေ့ပါ" body="ရွေးထားသော အခြေအနေတွင် ဆိုင်မရှိသေးပါ။" />}
-          {shops.map((shop) => (
-            <Card key={shop.id}>
-              <div className="flex items-start justify-between gap-2"><b>{shop.name}</b><span className="text-xs font-bold text-teal">{shop.approvalStatus}{shop.isSuspended ? " · suspended" : ""}</span></div>
-              <p className="text-sm">{shop.phone} · {shop.address}</p>
-              <p className="text-xs text-ink/55">Ward {shop.wardId} · Category {shop.categoryId ?? "မသတ်မှတ်ရသေး"}</p>
-              {(shop.approvalStatus === "pending" || shop.approvalStatus === "approved") && (
-                <TextField value={shopReasons[shop.id] ?? ""} onChange={(value) => setShopReasons((current) => ({ ...current, [shop.id]: value }))}
+        <div className="space-y-3">
+          {shopView === "list" ? (
+            <>
+              <div className="space-y-2">
+                <select value={shopStatus} onChange={(event) => {
+                  const value = event.target.value as typeof shopStatus;
+                  setShopStatus(value);
+                  setShopView("list");
+                  setSelectedShopId(null);
+                  void runAction("shops-refresh", () => refreshShops(value), "ဆိုင်စာရင်း ပြန်ဖတ်ပြီးပါပြီ");
+                }} className="min-h-[46px] w-full rounded-xl bg-white px-3 text-sm ring-1 ring-primary/20">
+                  <option value="pending">အတည်ပြုရန် စောင့်နေ</option><option value="approved">အတည်ပြုပြီး</option><option value="rejected">ငြင်းထား</option><option value="all">အားလုံး</option>
+                </select>
+                <TextField value={shopSearch} onChange={setShopSearch} placeholder="ဆိုင်အမည်၊ ဖုန်း၊ လိပ်စာဖြင့် ရှာရန်" />
+                <p className="text-xs text-ink/55">ပြသနေသော ဆိုင် {visibleShops.length} ခု · စုစုပေါင်းဖတ်ထားသည် {shops.length} ခု</p>
+              </div>
+              {visibleShops.length === 0 && <EmptyState title="ဆိုင်မတွေ့ပါ" body={shopSearch.trim() ? "ရှာဖွေမှုနှင့် ကိုက်ညီသော ဆိုင်မရှိပါ။" : "ရွေးထားသော အခြေအနေတွင် ဆိုင်မရှိသေးပါ။"} />}
+              <div className="grid gap-3 md:grid-cols-2">
+                {visibleShops.map((shop) => (
+                  <Card key={shop.id}>
+                    <div className="flex items-start justify-between gap-2"><b>{shop.name}</b><span className="text-xs font-bold text-teal">{shop.approvalStatus}{shop.isSuspended ? " · suspended" : ""}</span></div>
+                    <p className="text-sm">{shop.phone}</p>
+                    <p className="text-xs text-ink/55">{shop.address}</p>
+                    <ActionButton onClick={() => { setSelectedShopId(shop.id); setShopView("detail"); }}>အသေးစိတ် ကြည့်ရန်</ActionButton>
+                  </Card>
+                ))}
+              </div>
+            </>
+          ) : selectedShop ? (
+            <Card>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-extrabold">ဆိုင်အသေးစိတ်</h3>
+                <ActionButton onClick={() => { setShopView("list"); setSelectedShopId(null); }}>← စာရင်းသို့</ActionButton>
+              </div>
+              <div className="space-y-2 rounded-xl bg-white/70 p-3">
+                <div className="flex items-start justify-between gap-2"><b>{selectedShop.name}</b><span className="text-xs font-bold text-teal">{selectedShop.approvalStatus}{selectedShop.isSuspended ? " · suspended" : ""}</span></div>
+                <p className="text-sm">{selectedShop.description || "ဆိုင်အကြောင်း မထည့်ရသေးပါ။"}</p>
+                <p className="text-sm">ဖုန်း: {selectedShop.phone}</p>
+                <p className="text-sm">လိပ်စာ: {selectedShop.address}</p>
+                <p className="text-sm">အနီးဆုံးအမှတ်အသား: {selectedShop.landmark || "မရှိ"}</p>
+                <p className="text-sm">ရပ်ကွက်: {selectedShop.wardId} · Category: {selectedShop.categoryId ?? "မသတ်မှတ်ရသေး"}</p>
+                <p className="text-sm">ပြင်ဆင်ချိန်: {selectedShop.prepMinutes} မိနစ် · အနည်းဆုံးမှာယူမှု: {formatMMK(selectedShop.minOrderMmk)}</p>
+                <p className="text-sm">ဆိုင်ဖွင့်: {selectedShop.isOpen ? "ဖွင့်" : "ပိတ်"} · ဆိုင်းငံ့: {selectedShop.isSuspended ? "ဟုတ်" : "မဟုတ်"}</p>
+                {selectedShop.rejectionReason && <p className="text-sm text-danger">ငြင်းပယ်ရသည့်အကြောင်း: {selectedShop.rejectionReason}</p>}
+                {selectedShop.suspendReason && <p className="text-sm text-danger">ရပ်ဆိုင်းရသည့်အကြောင်း: {selectedShop.suspendReason}</p>}
+                {selectedShop.appliedAt && <p className="text-xs text-ink/55">လျှောက်ထားချိန်: {new Date(selectedShop.appliedAt).toLocaleString("my-MM", { timeZone: "Asia/Yangon" })}</p>}
+              </div>
+              {(selectedShop.approvalStatus === "pending" || selectedShop.approvalStatus === "approved") && (
+                <TextField value={shopReasons[selectedShop.id] ?? ""} onChange={(value) => setShopReasons((current) => ({ ...current, [selectedShop.id]: value }))}
                   placeholder="ငြင်းပယ်/ရပ်ဆိုင်းရသည့် အကြောင်းရင်း" />
               )}
               <div className="flex flex-wrap gap-2">
-                {shop.approvalStatus === "pending" && <>
-                  <ActionButton disabled={Boolean(busy)} onClick={() => void moderateShop(shop, "approve")}>အတည်ပြုမည်</ActionButton>
-                  <ActionButton danger disabled={Boolean(busy)} onClick={() => void moderateShop(shop, "reject")}>ငြင်းမည်</ActionButton>
+                {selectedShop.approvalStatus === "pending" && <>
+                  <ActionButton disabled={Boolean(busy)} onClick={() => void moderateShop(selectedShop, "approve")}>အတည်ပြုမည်</ActionButton>
+                  <ActionButton danger disabled={Boolean(busy)} onClick={() => void moderateShop(selectedShop, "reject")}>ငြင်းမည်</ActionButton>
                 </>}
-                {shop.approvalStatus === "approved" && !shop.isSuspended && <ActionButton danger disabled={Boolean(busy)} onClick={() => void moderateShop(shop, "suspend")}>ယာယီရပ်မည်</ActionButton>}
-                {shop.isSuspended && <ActionButton disabled={Boolean(busy)} onClick={() => void moderateShop(shop, "reactivate")}>ပြန်ဖွင့်မည်</ActionButton>}
+                {selectedShop.approvalStatus === "approved" && !selectedShop.isSuspended && <ActionButton danger disabled={Boolean(busy)} onClick={() => void moderateShop(selectedShop, "suspend")}>ယာယီရပ်မည်</ActionButton>}
+                {selectedShop.isSuspended && <ActionButton disabled={Boolean(busy)} onClick={() => void moderateShop(selectedShop, "reactivate")}>ပြန်ဖွင့်မည်</ActionButton>}
               </div>
             </Card>
-          ))}
+          ) : (
+            <EmptyState title="ဆိုင်အချက်အလက် မတွေ့ပါ" body="စာရင်းသို့ ပြန်သွားပြီး ထပ်ရွေးပါ။" />
+          )}
         </div>
       )}
 
