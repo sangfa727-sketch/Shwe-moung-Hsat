@@ -95,7 +95,7 @@ function categoryInput(body, partial = false) {
           const photo = new URL(out[col]);
           const base = new URL(endpoint);
           if (photo.origin !== base.origin || photo.search || photo.hash
-            || !/^\\/smh-category-images\\/categories\\/[0-9a-f-]{36}\\.(?:jpg|png|webp)$/i.test(photo.pathname)) return null;
+            || !/^\/smh-category-images\/categories\/[0-9a-f-]{36}\.(?:jpg|png|webp)$/i.test(photo.pathname)) return null;
         } catch { return null; }
       }
     }
