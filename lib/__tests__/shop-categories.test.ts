@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CATEGORY_ICON_OPTIONS, addShopCategory, categoryDeleteFallback,
+  CATEGORY_ICON_OPTIONS, CATEGORY_COLOR_OPTIONS, addShopCategory, categoryDeleteFallback, categoryEditorInitialValues, categoryEditorPayload,
   categoryNamesForShop, defaultShopCategories, deleteShopCategory,
   ensureSharedCategory, ensureShopCategories, iconForCategoryName,
   shopMatchesCategory, updateShopCategory, validateCategoryName,
@@ -244,5 +244,41 @@ describe("one shared category list (owner menu = Admin = customer)", () => {
       .map((s) => s.id)).toEqual(["shop-shwe"]);
     expect(migrated.shopCategories?.some((c) => c.name === "ကော်ဖီ")).toBe(true);
     expect(migrated.shopCategories?.some((c) => c.name === "ထမင်းဟင်း")).toBe(true);
+  });
+});
+
+
+describe("Admin category editor form behavior", () => {
+  it("uses the selected valid icon/color and trims the category name before submit", () => {
+    expect(categoryEditorPayload("  ပင်လယ်စာ  ", "seafood", "sky")).toEqual({
+      name: "ပင်လယ်စာ", icon: "seafood", color: "sky",
+    });
+  });
+
+  it("automatically infers an icon when none is selected and falls back to sand", () => {
+    expect(categoryEditorPayload("ကော်ဖီဆိုင်", "", "")).toEqual({
+      name: "ကော်ဖီဆိုင်", icon: "coffee", color: "sand",
+    });
+  });
+
+  it("rejects stale/unknown picker keys by replacing them with safe defaults", () => {
+    expect(categoryEditorPayload("ရှမ်းစာ", "legacy-unknown", "legacy-unknown")).toEqual({
+      name: "ရှမ်းစာ", icon: "noodle", color: "sand",
+    });
+  });
+
+  it("prefills edit values and safely normalizes legacy icon/color keys", () => {
+    expect(categoryEditorInitialValues({ name: "ကော်ဖီဆိုင်", icon: "coffee", color: "mint" })).toEqual({
+      name: "ကော်ဖီဆိုင်", icon: "coffee", color: "mint",
+    });
+    expect(categoryEditorInitialValues({ name: "ရှမ်းစာ", icon: "legacy-icon", color: "legacy-color" })).toEqual({
+      name: "ရှမ်းစာ", icon: "noodle", color: "sand",
+    });
+  });
+
+  it("keeps editor defaults within the visible picker options", () => {
+    const draft = categoryEditorPayload("အသုပ်", "", "");
+    expect(CATEGORY_ICON_OPTIONS.some((option) => option.key === draft.icon)).toBe(true);
+    expect(CATEGORY_COLOR_OPTIONS.some((option) => option.key === draft.color)).toBe(true);
   });
 });
