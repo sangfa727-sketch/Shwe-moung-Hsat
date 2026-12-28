@@ -1,7 +1,7 @@
 // Pure, fail-closed planner for category-image orphan cleanup.
 // This module deliberately performs no Object Storage reads or deletes.
 const BUCKET = "smh-category-images";
-const CATEGORY_KEY = /^categories\\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.(?:jpg|png|webp)$/i;
+const CATEGORY_KEY = new RegExp("^categories/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.(?:jpg|png|webp)$", "i");
 export const CATEGORY_IMAGE_CLEANUP_MIN_GRACE_MS = 24 * 60 * 60 * 1000;
 export const CATEGORY_IMAGE_CLEANUP_DEFAULT_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
