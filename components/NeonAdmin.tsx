@@ -16,7 +16,7 @@ import {
 } from "@/lib/neon-admin";
 import { listNeonAdminOrders } from "@/lib/neon-orders";
 import { EmptyState } from "./ui";
-import { CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, categoryEditorInitialValues, categoryEditorPayload } from "@/lib/shop-categories";
+import { CATEGORY_COLOR_OPTIONS, CATEGORY_ICON_OPTIONS, CATEGORY_ICON_SYMBOLS, categoryEditorInitialValues, categoryEditorPayload } from "@/lib/shop-categories";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner";
@@ -364,7 +364,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                   <button key={option.key} type="button" aria-pressed={newCategoryIcon === option.key}
                     onClick={() => setNewCategoryIcon(option.key)}
                     className={`flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-xs font-semibold ring-2 transition ${newCategoryIcon === option.key ? "bg-primary-soft ring-teal text-teal" : "bg-white ring-primary/10 text-ink"}`}>
-                    <span aria-hidden="true" className="text-2xl">{({ plate: "🍽️", rice: "🍚", noodle: "🍜", grill: "🍢", tea: "🫖", dessert: "🍰", drink: "🥤", bowl: "🥣", coffee: "☕", pizza: "🍕", burger: "🍔", sushi: "🍣", salad: "🥗", bakery: "🥐", fruit: "🍉", seafood: "🦐", chicken: "🍗", soup: "🍲", curry: "🍛", sandwich: "🥪", icecream: "🍨", hotpot: "🍲", egg: "🍳", juice: "🧃" } as Record<string, string>)[option.key]}</span>
+                    <span aria-hidden="true" className="text-2xl">{CATEGORY_ICON_SYMBOLS[option.key]}</span>
                     <span>{option.label}</span>
                   </button>
                 ))}
@@ -404,7 +404,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               <div className="flex items-center justify-between gap-2"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
               <div className="flex items-center gap-2 text-xs text-ink/65">
                 <span aria-hidden="true" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-lg" style={{ backgroundColor: CATEGORY_COLOR_OPTIONS.find((option) => option.key === category.color)?.bg ?? "#fbe3a1" }}>
-                  {({ plate: "🍽️", rice: "🍚", noodle: "🍜", grill: "🍢", tea: "🫖", dessert: "🍰", drink: "🥤", bowl: "🥣", coffee: "☕", pizza: "🍕", burger: "🍔", sushi: "🍣", salad: "🥗", bakery: "🥐", fruit: "🍉", seafood: "🦐", chicken: "🍗", soup: "🍲", curry: "🍛", sandwich: "🥪", icecream: "🍨", hotpot: "🍲", egg: "🍳", juice: "🧃" } as Record<string, string>)[category.icon] ?? "🍽️"}
+                  {CATEGORY_ICON_SYMBOLS[category.icon] ?? "🍽️"}
                 </span>
                 <span>{CATEGORY_ICON_OPTIONS.find((option) => option.key === category.icon)?.label ?? "ပုံသင်္ကေတ"} · {CATEGORY_COLOR_OPTIONS.find((option) => option.key === category.color)?.label ?? "မူလအရောင်"} · {category.isActive ? "Active" : "Inactive"}</span>
               </div>
