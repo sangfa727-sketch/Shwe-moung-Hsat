@@ -18,7 +18,8 @@ function makePool({ owner = true, migrationStatus = { latestVersion: 14, migrati
     if (sql.includes("FROM public.app_owner_authorities") && args?.[0] === OWNER) {
       return { rows: owner ? [{ user_id: OWNER }] : [], rowCount: owner ? 1 : 0 };
     }
-    if (sql.includes("private.get_migration_status")) return { rows: [{ status: migrationStatus }], rowCount: 1 };\n    if (sql.includes("private.appoint_admin")) return { rows: [{ result: appointResult }], rowCount: 1 };
+    if (sql.includes("private.get_migration_status")) return { rows: [{ status: migrationStatus }], rowCount: 1 };
+    if (sql.includes("private.appoint_admin")) return { rows: [{ result: appointResult }], rowCount: 1 };
     if (sql.includes("private.revoke_admin")) return { rows: [{ result: revokeResult }], rowCount: 1 };
     if (sql.startsWith("SELECT p.user_id")) {
       return { rows: [{ id: OWNER, name: "Owner", email: "owner@example.test", appointed_at: "2026-12-27T00:00:00Z" }] };
