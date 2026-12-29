@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, validateNullChecksumAdoptionTarget, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { parseTargetVersion, planMigrations, planSourceListing, sha256, checksumBackfillMigrations, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, validateNullChecksumAdoptionTarget, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -69,6 +69,11 @@ test("rejects a missing historical version even when later versions are applied"
   ]);
   assert.equal(plan.ok, false);
   assert.match(plan.errors.join(" "), /Applied migration history has a gap at version 3/);
+});
+
+test("only migration v5 baselines old checksums; later migrations update themselves", () => {
+  assert.deepEqual(checksumBackfillMigrations(5, source).map((migration) => migration.version), [1, 2, 3, 4, 5]);
+  assert.deepEqual(checksumBackfillMigrations(15, [...source, { version: 15, name: "migration_status_read_function", sql: "select 15;" }]).map((migration) => migration.version), [15]);
 });
 
 test("computes stable SHA-256 fingerprints over exact UTF-8 SQL bytes", () => {
