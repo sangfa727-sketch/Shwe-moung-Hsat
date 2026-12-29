@@ -95,6 +95,8 @@ async function main() {
       branchId: process.env.SMH_EXPECTED_NEON_BRANCH_ID,
       databaseName: process.env.SMH_EXPECTED_DATABASE_NAME,
     };
+    const targetCheck = validateDatabaseTargetIdentity(identity, expected);
+    if (!targetCheck.ok) throw new Error(`Preflight target identity check failed: ${targetCheck.error}`);
     const objects = await client.query(`SELECT to_regclass('neon_auth."user"') AS auth_user, to_regclass('public.schema_migrations') AS history, to_regclass('public.app_owner_authorities') AS owner_authorities, to_regprocedure('private.get_migration_status()') AS status_function`);
     const authUserExists = Boolean(objects.rows[0].auth_user);
     const historyExists = Boolean(objects.rows[0].history);
