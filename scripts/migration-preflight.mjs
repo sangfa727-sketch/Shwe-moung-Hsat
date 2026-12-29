@@ -126,15 +126,15 @@ async function main() {
             SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
             WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
           ) AS public_execute_revoked,
-          has_function_privilege('smh_api_runtime', p.oid, 'EXECUTE') AS runtime_execute,
+          EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl WHERE acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'smh_api_runtime') AND acl.privilege_type = 'EXECUTE') AS runtime_execute,
           NOT EXISTS (
             SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
             WHERE acl.privilege_type = 'EXECUTE'
               AND acl.grantee NOT IN (p.proowner, (SELECT oid FROM pg_roles WHERE rolname = 'smh_api_runtime'))
           ) AS no_unexpected_execute_grants,
-          has_schema_privilege('smh_migration_status_reader', 'private', 'USAGE') AS reader_schema_usage,
-          NOT has_schema_privilege('smh_migration_status_reader', 'private', 'CREATE') AS reader_schema_create_revoked,
-          has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'SELECT') AS reader_history_select,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN has_schema_privilege('smh_migration_status_reader', 'private', 'USAGE') ELSE false END AS reader_schema_usage,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN NOT has_schema_privilege('smh_migration_status_reader', 'private', 'CREATE') ELSE false END AS reader_schema_create_revoked,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'SELECT') ELSE false END AS reader_history_select,
           NOT (
             has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'INSERT')
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'UPDATE')
@@ -142,7 +142,7 @@ async function main() {
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'TRUNCATE')
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'REFERENCES')
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'TRIGGER')
-          ) AS reader_no_write_privileges,
+          ) ELSE false END AS reader_no_write_privileges,
           NOT EXISTS (
             SELECT 1 FROM pg_auth_members m
             WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
