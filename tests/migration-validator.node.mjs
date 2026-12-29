@@ -60,6 +60,19 @@ test("rejects unexpected migration filenames", () => {
   assert.match(result.errors.join(" "), /Unexpected migration filename/);
 });
 
+test("migration 0015 exposes bounded read-only history through an owner-gated API function", async () => {
+  const sql = await readFile(new URL("../db/migrations/0015_migration_status_read_function.sql", import.meta.url), "utf8");
+  assert.match(sql, /CREATE OR REPLACE FUNCTION private\.get_migration_status\(\)/);
+  assert.match(sql, /LANGUAGE sql\s+STABLE\s+SECURITY DEFINER/);
+  assert.match(sql, /SET search_path = pg_catalog, public/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION private\.get_migration_status\(\) FROM PUBLIC/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION private\.get_migration_status\(\) TO smh_api_runtime/);
+  assert.match(sql, /'checksumPresent', checksum_sha256 IS NOT NULL/);
+  assert.doesNotMatch(sql, /'checksum'\s*,\s*checksum_sha256/);
+  assert.doesNotMatch(sql, /\b(?:UPDATE|DELETE)\s+public\.schema_migrations\b/i);
+  assert.doesNotMatch(sql, /GRANT SELECT .*schema_migrations/i);
+});
+
 test("migration 0004 revokes PUBLIC helper execution without granting runtime in the app migration", async () => {
   const sql = await readFile(new URL("../db/migrations/0004_restrict_customer_role_helper.sql", import.meta.url), "utf8");
   assert.ok(sql.includes("REVOKE EXECUTE ON FUNCTION public.ensure_customer_role(uuid) FROM PUBLIC"));
