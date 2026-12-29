@@ -221,7 +221,7 @@ test("Owner DB Migration source manifest stays synchronized with SQL migration f
   const validation = validateMigrationFiles(entries);
   assert.equal(validation.ok, true, validation.errors.join("\\n"));
 
-  const manifestMatch = /const SOURCE_MIGRATIONS = \\[([\\s\\S]*?)\\] as const;/.exec(component);
+  const manifestMatch = /const SOURCE_MIGRATIONS = \[([\s\S]*?)\] as const;/.exec(component);
   assert.ok(manifestMatch, "NeonAdmin.tsx must declare SOURCE_MIGRATIONS");
   const manifest = [...manifestMatch[1].matchAll(/\[(\d+),\s*"([a-z0-9_]+)"\]/g)]
     .map((match) => [Number(match[1]), match[2]]);
