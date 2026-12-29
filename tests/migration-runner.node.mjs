@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -176,6 +176,19 @@ test("rejects a target version absent from the migration source", () => {
   const plan = planMigrations(source, [], 6);
   assert.equal(plan.ok, false);
   assert.match(plan.errors.join(" "), /does not exist in source/);
+});
+
+test("requires --apply for either checksum adoption mode", () => {
+  assert.equal(validateChecksumAdoptionFlags(false, true, false).ok, false);
+  assert.equal(validateChecksumAdoptionFlags(false, false, true).ok, false);
+  assert.equal(validateChecksumAdoptionFlags(true, true, false).ok, true);
+  assert.equal(validateChecksumAdoptionFlags(true, false, true).ok, true);
+});
+
+test("rejects combining legacy and NULL checksum adoption modes", () => {
+  const result = validateChecksumAdoptionFlags(true, true, true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /only one checksum adoption mode/);
 });
 
 test("requires a checksum column before NULL checksum adoption", () => {
