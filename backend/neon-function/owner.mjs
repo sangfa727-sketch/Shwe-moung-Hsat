@@ -5,6 +5,20 @@ import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const err = (status, error) => ({ status, body: { error } });
 
+function isValidMigrationStatus(status) {
+  if (!status || typeof status !== "object" || Array.isArray(status)
+    || !Number.isSafeInteger(status.latestVersion) || status.latestVersion < 0
+    || !Array.isArray(status.migrations)
+    || status.latestVersion !== status.migrations.length) return false;
+
+  return status.migrations.every((row, index) =>
+    row && typeof row === "object" && !Array.isArray(row)
+    && row.version === index + 1
+    && typeof row.name === "string" && /^[a-z0-9_]{1,100}$/.test(row.name)
+    && typeof row.appliedAt === "string" && Number.isFinite(Date.parse(row.appliedAt))
+    && typeof row.checksumPresent === "boolean");
+}
+
 export async function handleOwner({ pool, user, method, url, body }) {
   const path = url.pathname;
   const isAdmins = path === "/v1/owner/admins";
@@ -25,13 +39,7 @@ export async function handleOwner({ pool, user, method, url, body }) {
       if (isMigrationStatus && method === "GET") {
         const result = await client.query("SELECT private.get_migration_status() AS status");
         const status = result.rows[0]?.status;
-        const validStatus = status && typeof status === "object"
-          && Number.isSafeInteger(status.latestVersion) && status.latestVersion >= 0
-          && Array.isArray(status.migrations)
-          && status.migrations.every((row) => row && Number.isSafeInteger(row.version)
-            && row.version > 0 && typeof row.name === "string"
-            && typeof row.checksumPresent === "boolean");
-        if (!validStatus) return err(503, "Migration status is unavailable");
+        if (!isValidMigrationStatus(status)) return err(503, "Migration status is unavailable");
         const environment = process.env.APP_ENV === "development" || process.env.APP_ENV === "production"
           ? process.env.APP_ENV : "unknown";
         return { status: 200, body: { ...status, environment } };
