@@ -176,6 +176,7 @@ async function main() {
   const targetVersion = parseTargetVersion(process.argv.slice(2));
   if (!apply) console.log("DRY RUN — pass --apply to execute pending migrations.");
   if (adoptChecksums && !apply) throw new Error("--adopt-checksums is valid only together with --apply");
+  if (adoptNullChecksums && !apply) throw new Error("--adopt-null-checksums is valid only together with --apply");
   if (adoptChecksums && adoptNullChecksums) throw new Error("Choose only one checksum adoption mode.");
   const connectionString = process.env.DATABASE_URL;
   if (apply && !connectionString) throw new Error("DATABASE_URL is required with --apply");
