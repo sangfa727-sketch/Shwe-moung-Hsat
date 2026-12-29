@@ -79,7 +79,8 @@ test("migration 0015 exposes bounded read-only history through an owner-gated AP
   assert.match(sql, /'checksumPresent', checksum_sha256 IS NOT NULL/);
   assert.doesNotMatch(sql, /'checksum'\s*,\s*checksum_sha256/);
   assert.doesNotMatch(sql, /\b(?:UPDATE|DELETE)\s+public\.schema_migrations\b/i);
-  assert.doesNotMatch(sql, /GRANT SELECT .*schema_migrations/i);
+  assert.match(sql, /GRANT SELECT ON TABLE public\\.schema_migrations TO smh_migration_status_reader/);
+  assert.doesNotMatch(sql, /GRANT SELECT ON TABLE public\\.schema_migrations TO (?:PUBLIC|smh_api_runtime)/i);
 });
 
 test("migration 0004 revokes PUBLIC helper execution without granting runtime in the app migration", async () => {
