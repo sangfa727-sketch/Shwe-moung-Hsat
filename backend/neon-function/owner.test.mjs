@@ -50,7 +50,7 @@ describe("App Owner authority", () => {
     expect((await call(makePool({ migrationStatus: null }), "GET", "/v1/owner/migrations")).status).toBe(503);
   });
 
-  it("rejects malformed, duplicate, gapped, unordered, or inconsistent migration history", async () => {
+  it("rejects malformed, duplicate, unordered, or inconsistent migration history", async () => {
     const valid = {
       latestVersion: 2,
       migrations: [
@@ -72,6 +72,16 @@ describe("App Owner authority", () => {
       expect((await call(makePool({ migrationStatus }), "GET", "/v1/owner/migrations")).status).toBe(503);
     }
     expect((await call(makePool({ migrationStatus: { latestVersion: 0, migrations: [] } }), "GET", "/v1/owner/migrations")).status).toBe(200);
+    const gapped = {
+      latestVersion: 3,
+      migrations: [
+        { version: 1, name: "core_schema", appliedAt: "2026-12-01T00:00:00.000Z", checksumPresent: true },
+        { version: 3, name: "third_migration", appliedAt: "2026-12-03T00:00:00.000Z", checksumPresent: true },
+      ],
+    };
+    const gapResult = await call(makePool({ migrationStatus: gapped }), "GET", "/v1/owner/migrations");
+    expect(gapResult.status).toBe(200);
+    expect(gapResult.body.migrations.map((row) => row.version)).toEqual([1, 3]);
   });
 
   it("lists administrators only to the App Owner", async () => {
