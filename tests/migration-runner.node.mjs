@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, validateNullChecksumAdoptionTarget, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -207,6 +207,12 @@ test("does not require NULL checksum adoption prerequisites when the flag is abs
   assert.deepEqual(validateNullChecksumAdoptionAvailability(false, [], false), { ok: true, error: null });
 });
 
+test("requires full-source execution for NULL checksum adoption", () => {
+  assert.equal(validateNullChecksumAdoptionTarget(null, true).ok, true);
+  assert.equal(validateNullChecksumAdoptionTarget(14, true).ok, false);
+  assert.equal(validateNullChecksumAdoptionTarget(14, false).ok, true);
+});
+
 test("requires explicit opt-in to adopt NULL checksums on already-applied migrations", () => {
   const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
   const plan = planMigrations(source, rows);
@@ -227,22 +233,22 @@ test("plans NULL checksum adoption only when source matches and no migrations ar
   })));
 });
 
-test("rejects NULL checksum adoption when new migrations are pending", () => {
+test("defers explicit NULL checksum adoption until all pending source migrations commit", () => {
   const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
   const plan = planMigrations(source, rows);
   const result = validateNullChecksumAdoption(source, rows, plan, true);
-  assert.equal(result.ok, false);
-  assert.match(result.error, /no pending migrations/);
+  assert.equal(result.ok, true);
+  assert.equal(result.deferred, true);
+  assert.equal(result.rows.length, 2);
 });
 
-test("target-limited plans cannot hide unapplied source migrations during NULL checksum adoption", () => {
+test("target-limited plans cannot be used with NULL checksum adoption", () => {
   const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
   const targetPlan = planMigrations(source, rows, 2);
   assert.equal(targetPlan.ok, true);
   assert.deepEqual(targetPlan.pending, []);
-  const result = validateNullChecksumAdoption(source, rows, targetPlan, true);
-  assert.equal(result.ok, false);
-  assert.match(result.error, /all source migrations are applied/);
+  assert.equal(validateNullChecksumAdoption(source, rows, targetPlan, true).deferred, false);
+  assert.equal(validateNullChecksumAdoptionTarget(2, true).ok, false);
 });
 
 test("rejects NULL checksum adoption when historical source is missing or renamed", () => {
