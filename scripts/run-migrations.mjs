@@ -35,7 +35,11 @@ export function verifyAppliedChecksums(source, appliedRows) {
 
 export function validateNullChecksumAdoption(source, appliedRows, plan, adoptChecksums) {
   const missing = appliedRows.filter((row) => row.checksum_sha256 == null || row.checksum_sha256 === "");
-  if (missing.length === 0) return { ok: true, rows: [], error: null };
+  if (missing.length === 0) {
+    return adoptChecksums
+      ? { ok: false, rows: [], error: "No NULL checksums are available for adoption." }
+      : { ok: true, rows: [], error: null };
+  }
   if (!adoptChecksums) {
     return { ok: false, rows: [], error: "Applied migrations have NULL checksums; review historical SQL, then rerun with --apply --adopt-null-checksums." };
   }
