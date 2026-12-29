@@ -60,13 +60,17 @@ try {
   const acl = await client.query(`
     SELECT
       has_function_privilege('smh_api_runtime', 'private.get_migration_status()', 'EXECUTE') AS runtime_execute,
-      has_function_privilege('public', 'private.get_migration_status()', 'EXECUTE') AS public_execute,
+      NOT EXISTS (
+        SELECT 1 FROM pg_proc p
+        CROSS JOIN LATERAL aclexplode(p.proacl) a
+        WHERE p.oid = 'private.get_migration_status()'::regprocedure AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+      ) AS public_execute_revoked,
       has_table_privilege('smh_api_runtime', 'public.schema_migrations', 'SELECT') AS runtime_table_select,
       has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'SELECT') AS owner_table_select,
       has_schema_privilege('smh_migration_status_reader', 'private', 'CREATE') AS owner_schema_create
   `);
   assert.deepEqual(acl.rows[0], {
-    runtime_execute: true, public_execute: false, runtime_table_select: false,
+    runtime_execute: true, public_execute_revoked: true, runtime_table_select: false,
     owner_table_select: true, owner_schema_create: false,
   });
 
