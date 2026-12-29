@@ -67,8 +67,11 @@ export function validateNullChecksumAdoption(source, appliedRows, plan, adoptChe
   if (!adoptChecksums) {
     return { ok: false, rows: [], error: "Applied migrations have NULL checksums; review historical SQL, then rerun with --apply --adopt-null-checksums." };
   }
-  if (plan.pending.length > 0) {
-    return { ok: false, rows: [], error: "NULL checksum adoption must run separately with no pending migrations." };
+  // Check the complete source manifest, not the target-limited plan. A
+  // --target-version flag must never hide unapplied migrations from adoption.
+  const appliedVersions = new Set(appliedRows.map((row) => Number(row.version)));
+  if (source.some((migration) => !appliedVersions.has(migration.version))) {
+    return { ok: false, rows: [], error: "NULL checksum adoption must run separately after all source migrations are applied." };
   }
   const sourceByVersion = new Map(source.map((migration) => [migration.version, migration]));
   const rows = [];
