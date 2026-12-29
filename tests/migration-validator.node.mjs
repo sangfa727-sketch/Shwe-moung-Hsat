@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { validateMigrationFiles } from "../scripts/validate-migrations.mjs";
 import { rollbackAndRethrow } from "../scripts/run-migrations.mjs";
 
@@ -223,7 +223,7 @@ test("Owner DB Migration source manifest stays synchronized with SQL migration f
 
   const manifestMatch = /const SOURCE_MIGRATIONS = \\[([\\s\\S]*?)\\] as const;/.exec(component);
   assert.ok(manifestMatch, "NeonAdmin.tsx must declare SOURCE_MIGRATIONS");
-  const manifest = [...manifestMatch[1].matchAll(/\\[(\\d+),\\s*"([a-z0-9_]+)"\\]/g)]
+  const manifest = [...manifestMatch[1].matchAll(/\[(\d+),\s*"([a-z0-9_]+)"\]/g)]
     .map((match) => [Number(match[1]), match[2]]);
   const source = validation.migrations.map(({ version, name }) => [version, name]);
   assert.deepEqual(manifest, source, "Owner UI migration manifest must exactly match db/migrations SQL files");
