@@ -130,12 +130,12 @@ async function main() {
           NOT EXISTS (
             SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
             WHERE acl.privilege_type = 'EXECUTE'
-              AND acl.grantee NOT IN (p.proowner, (SELECT oid FROM pg_roles WHERE rolname = 'smh_api_runtime'))
+              AND acl.grantee NOT IN (p.proowner, COALESCE((SELECT oid FROM pg_roles WHERE rolname = 'smh_api_runtime'), -1))
           ) AS no_unexpected_execute_grants,
           CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN has_schema_privilege('smh_migration_status_reader', 'private', 'USAGE') ELSE false END AS reader_schema_usage,
           CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN NOT has_schema_privilege('smh_migration_status_reader', 'private', 'CREATE') ELSE false END AS reader_schema_create_revoked,
           CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'SELECT') ELSE false END AS reader_history_select,
-          NOT (
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN NOT (
             has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'INSERT')
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'UPDATE')
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'DELETE')
