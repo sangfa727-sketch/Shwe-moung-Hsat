@@ -23,7 +23,7 @@ function input(overrides = {}) {
       { version: 1, name: "initial", checksum_sha256: "a".repeat(64) },
       { version: 2, name: "next", checksum_sha256: "b".repeat(64) },
     ],
-    roles, statusFunctionExists: true, statusReaderRoleExists: true, ownerAuthorityExists: true,
+    roles, statusFunctionExists: true, statusReaderRoleExists: true, ownerAuthorityExists: true, bootstrapPrerequisitesOk: true,
     ...overrides,
   };
 }
@@ -59,4 +59,12 @@ test("preflight treats an unapplied migration status function as readiness block
   const report = buildPreflightReport(input({ statusFunctionExists: false, statusReaderRoleExists: false }));
   assert.equal(report.ok, false);
   assert.ok(report.findings.some((item) => item.check === "migration_status_reader" && !item.ok));
+});
+
+
+test("preflight blocks a missing primary_owner authority or bootstrap prerequisite", () => {
+  const report = buildPreflightReport(input({ ownerAuthorityExists: false, bootstrapPrerequisitesOk: false }));
+  assert.equal(report.ok, false);
+  assert.ok(report.findings.some((item) => item.check === "app_owner_authority" && !item.ok));
+  assert.ok(report.findings.some((item) => item.check === "owner_bootstrap_prerequisites" && !item.ok));
 });
