@@ -69,8 +69,8 @@ test("migration 0015 exposes bounded read-only history through an owner-gated AP
   assert.match(sql, /REVOKE ALL ON FUNCTION private\.get_migration_status\(\) FROM PUBLIC/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION private\.get_migration_status\(\) TO smh_api_runtime/);
   assert.match(sql, /CREATE ROLE smh_migration_status_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS/);
-  assert.match(sql, /GRANT SELECT ON TABLE public\\.schema_migrations TO smh_migration_status_reader/);
-  assert.match(sql, /ALTER FUNCTION private\\.get_migration_status\\(\\) OWNER TO smh_migration_status_reader/);
+  assert.match(sql, /GRANT SELECT ON TABLE public\.schema_migrations TO smh_migration_status_reader/);
+  assert.match(sql, /ALTER FUNCTION private\.get_migration_status\\(\\) OWNER TO smh_migration_status_reader/);
   assert.match(sql, /REVOKE CREATE ON SCHEMA private FROM smh_migration_status_reader/);
   assert.match(sql, /GRANT smh_migration_status_reader TO CURRENT_USER/);
   assert.match(sql, /REVOKE smh_migration_status_reader FROM CURRENT_USER/);
@@ -79,8 +79,7 @@ test("migration 0015 exposes bounded read-only history through an owner-gated AP
   assert.match(sql, /'checksumPresent', checksum_sha256 IS NOT NULL/);
   assert.doesNotMatch(sql, /'checksum'\s*,\s*checksum_sha256/);
   assert.doesNotMatch(sql, /\b(?:UPDATE|DELETE)\s+public\.schema_migrations\b/i);
-  assert.match(sql, /GRANT SELECT ON TABLE public\\.schema_migrations TO smh_migration_status_reader/);
-  assert.doesNotMatch(sql, /GRANT SELECT ON TABLE public\\.schema_migrations TO (?:PUBLIC|smh_api_runtime)/i);
+  assert.doesNotMatch(sql, /GRANT SELECT ON TABLE public\.schema_migrations TO (?:PUBLIC|smh_api_runtime)/i);
 });
 
 test("migration 0004 revokes PUBLIC helper execution without granting runtime in the app migration", async () => {
