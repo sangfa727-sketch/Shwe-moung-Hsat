@@ -25,6 +25,27 @@ export async function rollbackAndRethrow(client, originalError, operation) {
   throw new Error(`${operation} failed and was rolled back: ${message}`, { cause: originalError });
 }
 
+export function validateDatabaseTargetIdentity(actual, expected) {
+  const fields = ["projectId", "branchId", "databaseName"];
+  const envNames = {
+    projectId: "SMH_EXPECTED_NEON_PROJECT_ID",
+    branchId: "SMH_EXPECTED_NEON_BRANCH_ID",
+    databaseName: "SMH_EXPECTED_DATABASE_NAME",
+  };
+  for (const field of fields) {
+    if (typeof expected?.[field] !== "string" || expected[field].trim() === "") {
+      return { ok: false, error: `Missing required target guard ${envNames[field]}.` };
+    }
+    if (typeof actual?.[field] !== "string" || actual[field].trim() === "") {
+      return { ok: false, error: `Connected database did not report ${field}; refusing to continue.` };
+    }
+    if (actual[field] !== expected[field]) {
+      return { ok: false, error: `Database target mismatch for ${field}: expected "${expected[field]}", connected "${actual[field]}".` };
+    }
+  }
+  return { ok: true, error: null };
+}
+
 export function sha256(sql) {
   return createHash("sha256").update(sql, "utf8").digest("hex");
 }
@@ -238,6 +259,25 @@ async function main() {
   await client.connect();
   let locked = false;
   try {
+    const targetIdentity = await client.query(
+      `SELECT
+        current_setting('neon.project_id', true) AS project_id,
+        current_setting('neon.branch_id', true) AS branch_id,
+        current_database() AS database_name`,
+    );
+    const expectedTarget = {
+      projectId: process.env.SMH_EXPECTED_NEON_PROJECT_ID,
+      branchId: process.env.SMH_EXPECTED_NEON_BRANCH_ID,
+      databaseName: process.env.SMH_EXPECTED_DATABASE_NAME,
+    };
+    const actualTarget = {
+      projectId: targetIdentity.rows[0]?.project_id,
+      branchId: targetIdentity.rows[0]?.branch_id,
+      databaseName: targetIdentity.rows[0]?.database_name,
+    };
+    const targetValidation = validateDatabaseTargetIdentity(actualTarget, expectedTarget);
+    if (!targetValidation.ok) throw new Error(`Migration target identity check failed: ${targetValidation.error}`);
+    console.log(`Verified Neon target: project=${actualTarget.projectId}, branch=${actualTarget.branchId}, database=${actualTarget.databaseName}`);
     await client.query("SELECT pg_advisory_lock($1::bigint)", [LOCK_KEY]);
     locked = true;
     const prerequisites = await client.query(
