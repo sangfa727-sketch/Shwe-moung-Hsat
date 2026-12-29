@@ -18,7 +18,7 @@ const REQUIRED_ROLES = [
 ];
 const STATUS_READER_ROLE = "smh_migration_status_reader";
 
-export function buildPreflightReport({ source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles, statusFunctionExists, statusReaderRoleExists, ownerAuthorityExists, bootstrapPrerequisitesOk }) {
+export function buildPreflightReport({ source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles, statusFunctionExists, statusReaderRoleExists, ownerAuthorityExists, bootstrapPrerequisitesOk, statusFunctionSecurityOk }) {
   const findings = [];
   const target = validateDatabaseTargetIdentity(identity, expected);
   findings.push({ check: "target_identity", ok: target.ok, severity: "BLOCKER", detail: target.ok ? "Exact Neon project, branch and database match." : target.error });
@@ -55,7 +55,7 @@ export function buildPreflightReport({ source, identity, expected, authUserExist
   const statusRoleSafe = Boolean(statusRole) && !statusRole.rolcanlogin && !statusRole.rolsuper
     && !statusRole.rolcreatedb && !statusRole.rolcreaterole && !statusRole.rolreplication
     && !statusRole.rolbypassrls && !statusRole.rolinherit;
-  findings.push({ check: "migration_status_reader", ok: statusReaderRoleExists && statusRoleSafe && statusFunctionExists, severity: "READINESS", detail: statusReaderRoleExists && statusRoleSafe && statusFunctionExists ? "Migration status reader and function are installed safely." : "Migration 0015 status reader/function is not yet installed or has unsafe role attributes." });
+  findings.push({ check: "migration_status_reader", ok: statusReaderRoleExists && statusRoleSafe && statusFunctionExists, severity: "READINESS", detail: statusReaderRoleExists && statusRoleSafe && statusFunctionExists ? "Migration status reader and function are installed." : "Migration 0015 status reader/function is not yet installed or has unsafe role attributes." });\n  findings.push({ check: "migration_status_function_security", ok: statusFunctionSecurityOk === true, severity: "READINESS", detail: statusFunctionSecurityOk === true ? "Function owner, SECURITY DEFINER, fixed search_path, ACL, table/schema grants and role membership match least privilege." : "Migration status function security configuration is missing or does not match least-privilege expectations." });
 
   const latestSourceVersion = source.length ? source[source.length - 1].version : 0;
   const appliedVersions = history.map((row) => Number(row.version));
@@ -115,11 +115,50 @@ async function main() {
       const owner = await client.query(`SELECT EXISTS (SELECT 1 FROM neon_auth."user" u JOIN public.app_owner_authorities a ON a.user_id = u.id WHERE lower(u.email) = lower('sangfa727@gmail.com') AND a.authority_key = 'primary_owner') AS present`);
       ownerAuthorityExists = owner.rows[0]?.present === true;
     }
+    let statusFunctionSecurityOk = false;
+    if (objects.rows[0].status_function) {
+      const security = await client.query(`
+        SELECT
+          owner.rolname = 'smh_migration_status_reader' AS owner_is_reader,
+          p.prosecdef AS security_definer,
+          COALESCE(p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'], false) AS fixed_search_path,
+          NOT EXISTS (
+            SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+            WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+          ) AS public_execute_revoked,
+          has_function_privilege('smh_api_runtime', p.oid, 'EXECUTE') AS runtime_execute,
+          NOT EXISTS (
+            SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+            WHERE acl.privilege_type = 'EXECUTE'
+              AND acl.grantee NOT IN (p.proowner, (SELECT oid FROM pg_roles WHERE rolname = 'smh_api_runtime'))
+          ) AS no_unexpected_execute_grants,
+          has_schema_privilege('smh_migration_status_reader', 'private', 'USAGE') AS reader_schema_usage,
+          NOT has_schema_privilege('smh_migration_status_reader', 'private', 'CREATE') AS reader_schema_create_revoked,
+          has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'SELECT') AS reader_history_select,
+          NOT (
+            has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'INSERT')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'UPDATE')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'DELETE')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'TRUNCATE')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'REFERENCES')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'TRIGGER')
+          ) AS reader_no_write_privileges,
+          NOT EXISTS (
+            SELECT 1 FROM pg_auth_members m
+            WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
+          ) AS reader_has_no_role_memberships
+        FROM pg_proc p
+        JOIN pg_roles owner ON owner.oid = p.proowner
+        WHERE p.oid = 'private.get_migration_status()'::regprocedure
+      `);
+      const s = security.rows[0];
+      statusFunctionSecurityOk = Boolean(s) && Object.values(s).every((value) => value === true);
+    }
     const report = buildPreflightReport({
       source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles,
       statusFunctionExists: Boolean(objects.rows[0].status_function),
       statusReaderRoleExists: roles.some((role) => role.rolname === STATUS_READER_ROLE),
-      ownerAuthorityExists, bootstrapPrerequisitesOk,
+      ownerAuthorityExists, bootstrapPrerequisitesOk, statusFunctionSecurityOk,
     });
     await client.query("COMMIT");
     transactionOpen = false;
