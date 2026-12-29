@@ -70,7 +70,7 @@ test("migration 0015 exposes bounded read-only history through an owner-gated AP
   assert.match(sql, /GRANT EXECUTE ON FUNCTION private\.get_migration_status\(\) TO smh_api_runtime/);
   assert.match(sql, /CREATE ROLE smh_migration_status_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS/);
   assert.match(sql, /GRANT SELECT ON TABLE public\.schema_migrations TO smh_migration_status_reader/);
-  assert.match(sql, /ALTER FUNCTION private\.get_migration_status\\(\\) OWNER TO smh_migration_status_reader/);
+  assert.match(sql, /ALTER FUNCTION private\.get_migration_status\(\) OWNER TO smh_migration_status_reader/);
   assert.match(sql, /REVOKE CREATE ON SCHEMA private FROM smh_migration_status_reader/);
   assert.match(sql, /GRANT smh_migration_status_reader TO CURRENT_USER/);
   assert.match(sql, /REVOKE smh_migration_status_reader FROM CURRENT_USER/);
