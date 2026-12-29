@@ -133,7 +133,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       listNeonAdminRiders(), listNeonAdminShops("pending"),
       listNeonAdminWards(), listNeonAdminCategories(),
     ];
-    if (isAppOwner) tasks.push(listNeonOwnerAdmins(), listNeonOwnerAudit(), getNeonOwnerMigrationStatus());
+    if (isAppOwner) tasks.push(listNeonOwnerAdmins(), listNeonOwnerAudit());
     void Promise.allSettled(tasks).then((results) => {
       if (!alive) return;
       const [riderResult, shopResult, wardResult, categoryResult] = results;
