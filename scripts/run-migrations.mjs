@@ -9,6 +9,22 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = path.join(ROOT, "db", "migrations");
 const LOCK_KEY = "731946205";
 
+export async function rollbackAndRethrow(client, originalError, operation) {
+  try {
+    await client.query("ROLLBACK");
+  } catch (rollbackError) {
+    const originalMessage = originalError instanceof Error ? originalError.message : String(originalError);
+    const rollbackMessage = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+    throw new AggregateError(
+      [originalError, rollbackError],
+      `${operation} failed and ROLLBACK also failed; transaction state is uncertain. Original error: ${originalMessage}. Rollback error: ${rollbackMessage}`,
+      { cause: originalError },
+    );
+  }
+  const message = originalError instanceof Error ? originalError.message : String(originalError);
+  throw new Error(`${operation} failed and was rolled back: ${message}`, { cause: originalError });
+}
+
 export function sha256(sql) {
   return createHash("sha256").update(sql, "utf8").digest("hex");
 }
@@ -270,8 +286,7 @@ async function main() {
             await client.query("COMMIT");
             console.log(`ADOPTED NULL checksums for ${nullAdoption.rows.length} applied migration(s).`);
           } catch (error) {
-            await client.query("ROLLBACK");
-            throw new Error(`NULL checksum adoption failed and was rolled back: ${error.message}`);
+            await rollbackAndRethrow(client, error, "NULL checksum adoption");
           }
         }
       }
@@ -325,8 +340,7 @@ async function main() {
         await client.query("COMMIT");
         console.log(`APPLIED ${migration.version}: ${migration.filename}`);
       } catch (error) {
-        await client.query("ROLLBACK");
-        throw new Error(`Migration ${migration.version} failed and was rolled back: ${error.message}`);
+        await rollbackAndRethrow(client, error, `Migration ${migration.version}`);
       }
     }
 
@@ -362,8 +376,7 @@ async function main() {
         await client.query("COMMIT");
         console.log(`ADOPTED NULL checksums for ${deferredNullAdoption.length} applied migration(s) after all source migrations.`);
       } catch (error) {
-        await client.query("ROLLBACK");
-        throw new Error(`Deferred NULL checksum adoption failed and was rolled back: ${error.message}`);
+        await rollbackAndRethrow(client, error, "Deferred NULL checksum adoption");
       }
     }
   } finally {
