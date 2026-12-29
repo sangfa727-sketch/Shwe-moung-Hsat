@@ -9,8 +9,9 @@ export async function handleOwner({ pool, user, method, url, body }) {
   const path = url.pathname;
   const isAdmins = path === "/v1/owner/admins";
   const isAudit = path === "/v1/owner/audit";
+  const isMigrationStatus = path === "/v1/owner/migrations";
   const adminItem = path.match(/^\/v1\/owner\/admins\/([^/]+)$/);
-  if (!isAdmins && !isAudit && !adminItem) return null;
+  if (!isAdmins && !isAudit && !isMigrationStatus && !adminItem) return null;
   if (!user) return err(401, "Unauthorized");
 
   try {
@@ -20,6 +21,17 @@ export async function handleOwner({ pool, user, method, url, body }) {
         [user.id],
       );
       if (!owner.rowCount) return err(403, "App Owner authority required");
+
+      if (isMigrationStatus && method === "GET") {
+        const result = await client.query("SELECT private.get_migration_status() AS status");
+        const status = result.rows[0]?.status;
+        if (!status || typeof status !== "object" || !Array.isArray(status.migrations)) {
+          return err(503, "Migration status is unavailable");
+        }
+        const environment = process.env.APP_ENV === "development" || process.env.APP_ENV === "production"
+          ? process.env.APP_ENV : "unknown";
+        return { status: 200, body: { environment, ...status } };
+      }
 
       if (isAdmins && method === "GET") {
         const rows = await client.query(
