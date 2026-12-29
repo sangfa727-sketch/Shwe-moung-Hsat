@@ -26,7 +26,8 @@ function mapShop(r) {
   return {
     id: r.id, name: r.name, description: r.description, phone: r.phone,
     address: r.address, landmark: r.landmark, coverImageUrl: r.cover_image_url,
-    wardId: r.ward_id, categoryId: r.category_id, prepMinutes: r.prep_minutes,
+    wardId: r.ward_id, wardName: r.ward_name ?? "", categoryId: r.category_id,
+    category: r.category_name ?? "အခြား", prepMinutes: r.prep_minutes,
     minOrderMmk: money(r.min_order_mmk), isOpen: r.is_open,
     openTime: r.open_time, closeTime: r.close_time, closedDays: r.closed_days,
     isSuspended: r.is_suspended, suspendReason: r.suspend_reason,
