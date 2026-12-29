@@ -76,14 +76,14 @@ try {
 
   await client.query("SET ROLE smh_api_runtime");
   const result = await client.query("SELECT private.get_migration_status() AS status");
-  assert.deepEqual(result.rows[0].status, {
-    latestVersion: 2,
-    migrations: [
-      { version: 1, name: "core_schema", appliedAt: result.rows[0].status.migrations[0].appliedAt, checksumPresent: true },
-      { version: 2, name: "migration_checksums", appliedAt: result.rows[0].status.migrations[1].appliedAt, checksumPresent: false },
-    ],
-  });
-  assert.equal(typeof result.rows[0].status.migrations[0].appliedAt, "string");
+  const status = result.rows[0].status;
+  assert.equal(status.latestVersion, 15);
+  assert.deepEqual(status.migrations.map(({ version, name, checksumPresent }) => ({ version, name, checksumPresent })), [
+    { version: 1, name: "core_schema", checksumPresent: true },
+    { version: 2, name: "migration_checksums", checksumPresent: false },
+    { version: 15, name: "migration_status_read_function", checksumPresent: false },
+  ]);
+  assert.equal(typeof status.migrations[0].appliedAt, "string");
   await assert.rejects(
     client.query("SELECT version FROM public.schema_migrations"),
     (error) => error.code === "42501",
