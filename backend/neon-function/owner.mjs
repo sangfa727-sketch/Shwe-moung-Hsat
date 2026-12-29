@@ -25,12 +25,16 @@ export async function handleOwner({ pool, user, method, url, body }) {
       if (isMigrationStatus && method === "GET") {
         const result = await client.query("SELECT private.get_migration_status() AS status");
         const status = result.rows[0]?.status;
-        if (!status || typeof status !== "object" || !Array.isArray(status.migrations)) {
-          return err(503, "Migration status is unavailable");
-        }
+        const validStatus = status && typeof status === "object"
+          && Number.isSafeInteger(status.latestVersion) && status.latestVersion >= 0
+          && Array.isArray(status.migrations)
+          && status.migrations.every((row) => row && Number.isSafeInteger(row.version)
+            && row.version > 0 && typeof row.name === "string"
+            && typeof row.checksumPresent === "boolean");
+        if (!validStatus) return err(503, "Migration status is unavailable");
         const environment = process.env.APP_ENV === "development" || process.env.APP_ENV === "production"
           ? process.env.APP_ENV : "unknown";
-        return { status: 200, body: { environment, ...status } };
+        return { status: 200, body: { ...status, environment } };
       }
 
       if (isAdmins && method === "GET") {
