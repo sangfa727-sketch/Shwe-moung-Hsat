@@ -18,7 +18,7 @@ const REQUIRED_ROLES = [
 ];
 const STATUS_READER_ROLE = "smh_migration_status_reader";
 
-export function buildPreflightReport({ source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles, statusFunctionExists, statusReaderRoleExists, ownerAuthorityExists }) {
+export function buildPreflightReport({ source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles, statusFunctionExists, statusReaderRoleExists, ownerAuthorityExists, bootstrapPrerequisitesOk }) {
   const findings = [];
   const target = validateDatabaseTargetIdentity(identity, expected);
   findings.push({ check: "target_identity", ok: target.ok, severity: "BLOCKER", detail: target.ok ? "Exact Neon project, branch and database match." : target.error });
@@ -38,7 +38,8 @@ export function buildPreflightReport({ source, identity, expected, authUserExist
   }
 
   findings.push({ check: "neon_auth", ok: authUserExists, severity: "BLOCKER", detail: authUserExists ? "Neon Managed Auth user table exists." : 'neon_auth."user" is missing.' });
-  findings.push({ check: "app_owner_authority", ok: ownerAuthorityExists, severity: "BLOCKER", detail: ownerAuthorityExists ? "Primary App Owner authority is provisioned." : "Primary App Owner identity/authority is not provisioned." });
+  findings.push({ check: "app_owner_authority", ok: ownerAuthorityExists, severity: "BLOCKER", detail: ownerAuthorityExists ? "Exact primary_owner authority is provisioned for the designated identity." : "Designated App Owner identity with authority_key=primary_owner is not provisioned." });
+  findings.push({ check: "owner_bootstrap_prerequisites", ok: bootstrapPrerequisitesOk, severity: "BLOCKER", detail: bootstrapPrerequisitesOk ? "Profiles, user_roles, single-role constraint and Owner singleton index are present." : "Migration 0012/0013 prerequisites are incomplete." });
 
   for (const required of REQUIRED_ROLES) {
     const role = roles.find((item) => item.rolname === required.name);
@@ -97,10 +98,13 @@ async function main() {
     };
     const targetCheck = validateDatabaseTargetIdentity(identity, expected);
     if (!targetCheck.ok) throw new Error(`Preflight target identity check failed: ${targetCheck.error}`);
-    const objects = await client.query(`SELECT to_regclass('neon_auth."user"') AS auth_user, to_regclass('public.schema_migrations') AS history, to_regclass('public.app_owner_authorities') AS owner_authorities, to_regprocedure('private.get_migration_status()') AS status_function`);
+    const objects = await client.query(`SELECT to_regclass('neon_auth."user"') AS auth_user, to_regclass('public.schema_migrations') AS history, to_regclass('public.app_owner_authorities') AS owner_authorities, to_regclass('public.profiles') AS profiles, to_regclass('public.user_roles') AS user_roles, to_regprocedure('private.get_migration_status()') AS status_function`);
     const authUserExists = Boolean(objects.rows[0].auth_user);
     const historyExists = Boolean(objects.rows[0].history);
     const ownerTableExists = Boolean(objects.rows[0].owner_authorities);
+    const requiredTablesExist = Boolean(objects.rows[0].profiles && objects.rows[0].user_roles && ownerTableExists);
+    const bootstrapChecks = requiredTablesExist ? await client.query("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.user_roles'::regclass AND conname = 'user_roles_one_role_per_user' AND contype = 'u') AS single_role_constraint, EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'app_owner_authorities' AND indexname = 'app_owner_singleton_idx') AS owner_singleton_index") : { rows: [{ single_role_constraint: false, owner_singleton_index: false }] };
+    const bootstrapPrerequisitesOk = requiredTablesExist && bootstrapChecks.rows[0]?.single_role_constraint === true && bootstrapChecks.rows[0]?.owner_singleton_index === true;
     const checksumColumnExists = historyExists && (await client.query(`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='schema_migrations' AND column_name='checksum_sha256'`)).rowCount === 1;
     const history = historyExists ? (await client.query(checksumColumnExists
       ? "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version"
@@ -108,14 +112,14 @@ async function main() {
     const roles = (await client.query("SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit FROM pg_roles WHERE rolname = ANY($1::text[])", [[...REQUIRED_ROLES.map((role) => role.name), STATUS_READER_ROLE]])).rows;
     let ownerAuthorityExists = false;
     if (authUserExists && ownerTableExists) {
-      const owner = await client.query(`SELECT EXISTS (SELECT 1 FROM neon_auth."user" u JOIN public.app_owner_authorities a ON a.user_id = u.id WHERE lower(u.email) = lower('sangfa727@gmail.com')) AS present`);
+      const owner = await client.query(`SELECT EXISTS (SELECT 1 FROM neon_auth."user" u JOIN public.app_owner_authorities a ON a.user_id = u.id WHERE lower(u.email) = lower('sangfa727@gmail.com') AND a.authority_key = 'primary_owner') AS present`);
       ownerAuthorityExists = owner.rows[0]?.present === true;
     }
     const report = buildPreflightReport({
       source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles,
       statusFunctionExists: Boolean(objects.rows[0].status_function),
       statusReaderRoleExists: roles.some((role) => role.rolname === STATUS_READER_ROLE),
-      ownerAuthorityExists,
+      ownerAuthorityExists, bootstrapPrerequisitesOk,
     });
     await client.query("COMMIT");
     transactionOpen = false;
