@@ -50,6 +50,30 @@ describe("App Owner authority", () => {
     expect((await call(makePool({ migrationStatus: null }), "GET", "/v1/owner/migrations")).status).toBe(503);
   });
 
+  it("rejects malformed, duplicate, gapped, unordered, or inconsistent migration history", async () => {
+    const valid = {
+      latestVersion: 2,
+      migrations: [
+        { version: 1, name: "core_schema", appliedAt: "2026-12-01T00:00:00.000Z", checksumPresent: true },
+        { version: 2, name: "second_migration", appliedAt: "2026-12-02T00:00:00.000Z", checksumPresent: false },
+      ],
+    };
+    const invalid = [
+      { ...valid, latestVersion: 1 },
+      { ...valid, migrations: [valid.migrations[0], { ...valid.migrations[1], version: 1 }] },
+      { ...valid, migrations: [{ ...valid.migrations[0], version: 2 }, valid.migrations[1]] },
+      { ...valid, migrations: [{ ...valid.migrations[0], appliedAt: "not-a-date" }, valid.migrations[1]] },
+      { ...valid, migrations: [{ ...valid.migrations[0], name: "" }, valid.migrations[1]] },
+      { ...valid, migrations: [{ ...valid.migrations[0], checksumPresent: "yes" }, valid.migrations[1]] },
+      { latestVersion: 1, migrations: [{ version: 1, name: "core_schema", checksumPresent: true }] },
+      [],
+    ];
+    for (const migrationStatus of invalid) {
+      expect((await call(makePool({ migrationStatus }), "GET", "/v1/owner/migrations")).status).toBe(503);
+    }
+    expect((await call(makePool({ migrationStatus: { latestVersion: 0, migrations: [] } }), "GET", "/v1/owner/migrations")).status).toBe(200);
+  });
+
   it("lists administrators only to the App Owner", async () => {
     const result = await call(makePool(), "GET", "/v1/owner/admins");
     expect(result.status).toBe(200);
