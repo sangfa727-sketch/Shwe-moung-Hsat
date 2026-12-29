@@ -69,7 +69,8 @@ test("preflight blocks a missing primary_owner authority or bootstrap prerequisi
   assert.ok(report.findings.some((item) => item.check === "owner_bootstrap_prerequisites" && !item.ok));
 });
 
-\ntest("preflight blocks an installed migration status function with unsafe owner or ACL", () => {
+
+test("preflight blocks an installed migration status function with unsafe owner or ACL", () => {
   const report = buildPreflightReport(input({ statusFunctionSecurityOk: false }));
   assert.equal(report.ok, false);
   assert.ok(report.findings.some((item) => item.check === "migration_status_function_security" && !item.ok));
