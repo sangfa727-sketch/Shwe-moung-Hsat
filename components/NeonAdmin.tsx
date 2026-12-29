@@ -10,18 +10,18 @@ import {
   listNeonAdminCategories, listNeonAdminRiders, listNeonAdminShops,
   listNeonAdminWards, markNeonAdminSettlement, reviewNeonAdminShop,
   updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider,
-  listNeonOwnerAdmins, listNeonOwnerAudit, appointNeonAdmin, revokeNeonAdmin,
+  listNeonOwnerAdmins, listNeonOwnerAudit, appointNeonAdmin, revokeNeonAdmin, getNeonOwnerMigrationStatus,
   type NeonAdminCategory, type NeonAdminRider, type NeonAdminShop,
-  type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin, type NeonOwnerAuditEvent,
+  type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin, type NeonOwnerAuditEvent, type NeonMigrationStatus,
 } from "@/lib/neon-admin";
 import { listNeonAdminOrders } from "@/lib/neon-orders";
 import { EmptyState } from "./ui";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
-type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner";
+type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner" | "migrations";
 const TABS: [Tab, string][] = [
   ["dashboard", "ပင်မ"], ["orders", "Order"], ["shops", "ဆိုင်"], ["riders", "Rider"],
-  ["wards", "ရပ်ကွက်"], ["categories", "အမျိုးအစား"], ["settlement", "ငွေရှင်း"], ["owner", "Owner / Admin"],
+  ["wards", "ရပ်ကွက်"], ["categories", "အမျိုးအစား"], ["settlement", "ငွေရှင်း"], ["owner", "Owner / Admin"], ["migrations", "DB Migration"],
 ];
 const STATUS_FILTERS = ["all", "pending", "accepted", "preparing", "ready", "assigned", "picked_up", "delivery_failed", "delivered", "rejected", "cancelled"];
 
@@ -76,7 +76,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
   const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
   const [ownerAdmins, setOwnerAdmins] = useState<NeonOwnerAdmin[]>([]);
-  const [ownerAudit, setOwnerAudit] = useState<NeonOwnerAuditEvent[]>([]);
+  const [ownerAudit, setOwnerAudit] = useState<NeonOwnerAuditEvent[]>([]);\n  const [migrationStatus, setMigrationStatus] = useState<NeonMigrationStatus | null>(null);
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [revokeAdminId, setRevokeAdminId] = useState<string | null>(null);
 
@@ -115,7 +115,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   async function refreshCategories() { setCategories(await listNeonAdminCategories()); }
   async function refreshSettlement(date = settlementDate) { setSettlement(await getNeonAdminSettlement(date)); }
   async function refreshOwnerAdmins() { setOwnerAdmins(await listNeonOwnerAdmins()); }
-  async function refreshOwnerAudit() { setOwnerAudit(await listNeonOwnerAudit()); }
+  async function refreshOwnerAudit() { setOwnerAudit(await listNeonOwnerAudit()); }\n  async function refreshMigrationStatus() { setMigrationStatus(await getNeonOwnerMigrationStatus()); }
 
   useEffect(() => {
     let alive = true;
@@ -123,7 +123,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       listNeonAdminRiders(), listNeonAdminShops("pending"),
       listNeonAdminWards(), listNeonAdminCategories(),
     ];
-    if (isAppOwner) tasks.push(listNeonOwnerAdmins(), listNeonOwnerAudit());
+    if (isAppOwner) tasks.push(listNeonOwnerAdmins(), listNeonOwnerAudit(), getNeonOwnerMigrationStatus());
     void Promise.allSettled(tasks).then((results) => {
       if (!alive) return;
       const [riderResult, shopResult, wardResult, categoryResult] = results;
@@ -181,7 +181,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   }
 
   const orderList = ordersStatus === "all" ? state.orders : state.orders.filter((order) => order.status === ordersStatus);
-  const visibleTabs = isAppOwner ? TABS : TABS.filter(([value]) => value !== "owner");
+  const visibleTabs = isAppOwner ? TABS : TABS.filter(([value]) => value !== "owner" && value !== "migrations");
   const tabLabel = visibleTabs.find(([value]) => value === tab)?.[1] ?? "စီမံခန့်ခွဲမှု";
 
   return (
@@ -383,6 +383,35 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
         </div>
       )}
 
+
+      {tab === "migrations" && isAppOwner && (
+        <div className="space-y-3" data-testid="owner-migration-status">
+          <Card>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-extrabold">Database Migration Readiness</h3>
+              <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("migration-status-refresh", refreshMigrationStatus, "Migration အခြေအနေ ပြန်ဖတ်ပြီးပါပြီ")}>ပြန်ဖတ်ရန်</ActionButton>
+            </div>
+            {migrationStatus ? <>
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Environment</p><b>{migrationStatus.environment.toUpperCase()}</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Database Latest</p><b>v{migrationStatus.latestVersion}</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Applied</p><b>{migrationStatus.migrations.length}</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Source Latest</p><b>v15</b></div>
+              </div>
+              <p className="text-xs text-ink/60">ဤစာမျက်နှာသည် Read-only ဖြစ်သည်။ Migration Apply၊ checksum ပြင်ဆင်ခြင်းနှင့် Production deployment မလုပ်နိုင်ပါ။</p>
+              {migrationStatus.latestVersion > 15 && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">Database version သည် လက်ရှိ Source v15 ထက်ကျော်နေသည်။ Source drift စစ်ဆေးရန်လိုသည်။</p>}
+              {migrationStatus.migrations.map((migration) => (
+                <div key={migration.version} className="flex items-start justify-between gap-3 border-t border-primary/10 py-2 text-sm">
+                  <div className="min-w-0"><b>v{migration.version.toString().padStart(4, "0")} · {migration.name}</b><p className="text-xs text-ink/55">{migration.appliedAt ? new Date(migration.appliedAt).toLocaleString("my-MM", { timeZone: "Asia/Yangon" }) : "Applied time unavailable"}</p></div>
+                  <span className={migration.checksumPresent ? "shrink-0 text-xs font-bold text-success" : "shrink-0 text-xs font-bold text-danger"}>{migration.checksumPresent ? "Checksum ရှိ" : "Checksum NULL"}</span>
+                </div>
+              ))}
+              {migrationStatus.latestVersion < 15 && <p className="rounded-xl bg-warning-soft p-3 text-sm font-semibold text-ink">Pending Source Migration: v15 · migration_status_read_function</p>}
+              <p className="text-xs text-ink/55">Checksum ရှိ/မရှိကိုသာ ဖော်ပြထားသည်။ Source SQL SHA-256 တူညီမှုကို ဤ UI က မအတည်ပြုပါ။ Pending စာရင်းသည် Source manifest v15 အပေါ် အခြေခံသည်။</p>
+            </> : <p className="text-sm text-ink/60">Migration status ကို မဖတ်နိုင်သေးပါ။ ပြန်ဖတ်ရန် နှိပ်ပါ။</p>}
+          </Card>
+        </div>
+      )}
 
       {tab === "owner" && isAppOwner && (
         <div className="space-y-3">
