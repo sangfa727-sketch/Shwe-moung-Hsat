@@ -146,6 +146,7 @@ async function main() {
           NOT EXISTS (
             SELECT 1 FROM pg_auth_members m
             WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
+               OR m.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
           ) AS reader_has_no_role_memberships
         FROM pg_proc p
         JOIN pg_roles owner ON owner.oid = p.proowner
