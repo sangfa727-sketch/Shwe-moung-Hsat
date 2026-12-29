@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateLegacyChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateLegacyChecksumAdoption, validateNullChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -176,4 +176,39 @@ test("rejects a target version absent from the migration source", () => {
   const plan = planMigrations(source, [], 6);
   assert.equal(plan.ok, false);
   assert.match(plan.errors.join(" "), /does not exist in source/);
+});
+
+test("requires explicit opt-in to adopt NULL checksums on already-applied migrations", () => {
+  const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
+  const plan = planMigrations(source, rows);
+  const result = validateNullChecksumAdoption(source, rows, plan, false);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /--apply --adopt-null-checksums/);
+});
+
+test("plans NULL checksum adoption only when source matches and no migrations are pending", () => {
+  const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
+  const plan = planMigrations(source, rows);
+  const result = validateNullChecksumAdoption(source, rows, plan, true);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.rows, rows.map((row) => ({
+    version: row.version,
+    checksum_sha256: sha256(source[row.version - 1].sql),
+  })));
+});
+
+test("rejects NULL checksum adoption when new migrations are pending", () => {
+  const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
+  const plan = planMigrations(source, rows);
+  const result = validateNullChecksumAdoption(source, rows, plan, true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /no pending migrations/);
+});
+
+test("rejects NULL checksum adoption when historical source is missing or renamed", () => {
+  const rows = [{ version: 2, name: "wrong_name", checksum_sha256: null }];
+  const plan = planMigrations(source, rows);
+  const result = validateNullChecksumAdoption(source, rows, plan, true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /source is missing or name differs/);
 });
