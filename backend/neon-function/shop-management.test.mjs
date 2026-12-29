@@ -26,7 +26,8 @@ function poolWith(query) {
 }
 const shopRow = {
   id: SHOP, owner_user_id: OWNER, name: "ဆိုင် A", description: "",
-  ward_id: "44444444-4444-4444-8444-444444444444", category_id: null,
+  ward_id: "44444444-4444-4444-8444-444444444444", ward_name: "ရပ်ကွက် 1",
+  category_id: "66666666-6666-4666-8666-666666666666", category_name: "မြန်မာစာ",
   phone: null, address: null, landmark: null, cover_image_url: null,
   prep_minutes: 10, min_order_mmk: "1000", is_open: false,
   open_time: null, close_time: null, closed_days: [], is_suspended: false,
@@ -54,9 +55,11 @@ describe("Shop Owner management read API", () => {
       : { rows: [shopRow], rowCount: 1 });
     const result = await handleShopManagement({ pool, user: user(), method: "GET", url: url("/v1/shop/management/shops?limit=20") });
     expect(result.status).toBe(200);
-    expect(result.body.shops[0]).toMatchObject({ id: SHOP, name: "ဆိုင် A", approvalStatus: "pending", minOrderMmk: 1000 });
+    expect(result.body.shops[0]).toMatchObject({ id: SHOP, name: "ဆိုင် A", approvalStatus: "pending", minOrderMmk: 1000, wardName: "ရပ်ကွက် 1", category: "မြန်မာစာ" });
     const shopQuery = pool.calls.find((c) => c.sql.includes("FROM public.shops"));
-    expect(shopQuery.sql).toContain("owner_user_id = $1::uuid");
+    expect(shopQuery.sql).toContain("s.owner_user_id = $1::uuid");
+    expect(shopQuery.sql).toContain("LEFT JOIN public.shop_categories c");
+    expect(shopQuery.sql).toContain("LEFT JOIN public.wards w");
     expect(shopQuery.params).toEqual([OWNER, 20, 0]);
   });
 
