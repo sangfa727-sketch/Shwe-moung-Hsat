@@ -98,5 +98,11 @@ try {
   ]);
   console.log("Migration 0015 PostgreSQL integration test passed: apply, SECURITY DEFINER owner, fixed search_path, least-privilege ACL, runtime read, and no direct history access.");
 } finally {
+  // Keep the shared CI PostgreSQL service isolated from the existing bootstrap
+  // integration suite, which provisions and drops the same runtime role names.
+  await client.query("DROP SCHEMA IF EXISTS private CASCADE");
+  await client.query("DROP ROLE IF EXISTS smh_migration_status_reader");
+  await client.query("DROP ROLE IF EXISTS smh_api_runtime");
+  await client.query("DROP TABLE IF EXISTS public.schema_migrations");
   await client.end();
 }
