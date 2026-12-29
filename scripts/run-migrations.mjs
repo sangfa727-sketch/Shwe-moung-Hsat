@@ -209,15 +209,13 @@ async function main() {
       `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'schema_migrations' AND column_name = 'checksum_sha256'`,
     ) : { rows: [] };
     const checksumsEnabled = checksumColumn.rows.length === 1;
-    const nullAdoptionAvailability = validateNullChecksumAdoptionAvailability(checksumsEnabled, hasHistory
-      ? await client.query("SELECT version, name FROM public.schema_migrations ORDER BY version").then((result) => result.rows)
-      : [], adoptNullChecksums);
-    if (!nullAdoptionAvailability.ok) throw new Error(nullAdoptionAvailability.error);
     const history = hasHistory
       ? await client.query(checksumsEnabled
         ? "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version"
         : "SELECT version, name FROM public.schema_migrations ORDER BY version")
       : { rows: [] };
+    const nullAdoptionAvailability = validateNullChecksumAdoptionAvailability(checksumsEnabled, history.rows, adoptNullChecksums);
+    if (!nullAdoptionAvailability.ok) throw new Error(nullAdoptionAvailability.error);
     const plan = planMigrations(source, history.rows, targetVersion);
     if (!plan.ok) throw new Error("Migration history drift detected:\n" + plan.errors.join("\n"));
 
