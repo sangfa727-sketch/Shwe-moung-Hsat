@@ -84,7 +84,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
   const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
   const [ownerAdmins, setOwnerAdmins] = useState<NeonOwnerAdmin[]>([]);
-  const [ownerAudit, setOwnerAudit] = useState<NeonOwnerAuditEvent[]>([]);\n  const [migrationStatus, setMigrationStatus] = useState<NeonMigrationStatus | null>(null);
+  const [ownerAudit, setOwnerAudit] = useState<NeonOwnerAuditEvent[]>([]);
+  const [migrationStatus, setMigrationStatus] = useState<NeonMigrationStatus | null>(null);
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [revokeAdminId, setRevokeAdminId] = useState<string | null>(null);
 
@@ -123,7 +124,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   async function refreshCategories() { setCategories(await listNeonAdminCategories()); }
   async function refreshSettlement(date = settlementDate) { setSettlement(await getNeonAdminSettlement(date)); }
   async function refreshOwnerAdmins() { setOwnerAdmins(await listNeonOwnerAdmins()); }
-  async function refreshOwnerAudit() { setOwnerAudit(await listNeonOwnerAudit()); }\n  async function refreshMigrationStatus() { setMigrationStatus(await getNeonOwnerMigrationStatus()); }
+  async function refreshOwnerAudit() { setOwnerAudit(await listNeonOwnerAudit()); }
+  async function refreshMigrationStatus() { setMigrationStatus(await getNeonOwnerMigrationStatus()); }
 
   useEffect(() => {
     let alive = true;
