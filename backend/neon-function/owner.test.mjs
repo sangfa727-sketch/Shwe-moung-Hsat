@@ -44,7 +44,10 @@ describe("App Owner authority", () => {
     expect(result.body.latestVersion).toBe(14);
     expect(result.body.migrations[0]).toMatchObject({ version: 14, checksumPresent: false });
     expect(pool.calls.some(([sql]) => sql.includes("private.get_migration_status"))).toBe(true);
-    expect((await call(makePool({ owner: false }), "GET", "/v1/owner/migrations")).status).toBe(403);
+    const deniedPool = makePool({ owner: false });
+    expect((await call(deniedPool, "GET", "/v1/owner/migrations")).status).toBe(403);
+    expect(deniedPool.calls.some(([sql]) => sql.includes("private.get_migration_status"))).toBe(false);
+    expect((await call(makePool({ migrationStatus: null }), "GET", "/v1/owner/migrations")).status).toBe(503);
   });
 
   it("lists administrators only to the App Owner", async () => {
