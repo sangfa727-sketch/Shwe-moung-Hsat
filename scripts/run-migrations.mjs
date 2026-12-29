@@ -33,6 +33,17 @@ export function verifyAppliedChecksums(source, appliedRows) {
   return { ok: errors.length === 0, errors };
 }
 
+export function validateNullChecksumAdoptionAvailability(checksumColumnExists, appliedRows, requested) {
+  if (!requested) return { ok: true, error: null };
+  if (!checksumColumnExists) {
+    return { ok: false, error: "--adopt-null-checksums requires public.schema_migrations.checksum_sha256 to exist." };
+  }
+  if (appliedRows.length === 0) {
+    return { ok: false, error: "--adopt-null-checksums requires existing applied migration history." };
+  }
+  return { ok: true, error: null };
+}
+
 export function validateNullChecksumAdoption(source, appliedRows, plan, adoptChecksums) {
   const missing = appliedRows.filter((row) => row.checksum_sha256 == null);
   if (missing.length === 0) {
@@ -168,6 +179,9 @@ async function main() {
   if (adoptChecksums && adoptNullChecksums) throw new Error("Choose only one checksum adoption mode.");
   const connectionString = process.env.DATABASE_URL;
   if (apply && !connectionString) throw new Error("DATABASE_URL is required with --apply");
+  if (adoptNullChecksums && !connectionString) {
+    throw new Error("--adopt-null-checksums requires DATABASE_URL so applied migration history can be inspected.");
+  }
   const source = await loadSource();
   if (!connectionString) {
     const sourcePlan = planSourceListing(source, targetVersion);
@@ -195,6 +209,10 @@ async function main() {
       `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'schema_migrations' AND column_name = 'checksum_sha256'`,
     ) : { rows: [] };
     const checksumsEnabled = checksumColumn.rows.length === 1;
+    const nullAdoptionAvailability = validateNullChecksumAdoptionAvailability(checksumsEnabled, hasHistory
+      ? await client.query("SELECT version, name FROM public.schema_migrations ORDER BY version").then((result) => result.rows)
+      : [], adoptNullChecksums);
+    if (!nullAdoptionAvailability.ok) throw new Error(nullAdoptionAvailability.error);
     const history = hasHistory
       ? await client.query(checksumsEnabled
         ? "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version"
