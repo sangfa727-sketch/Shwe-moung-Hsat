@@ -33,6 +33,19 @@ export function verifyAppliedChecksums(source, appliedRows) {
   return { ok: errors.length === 0, errors };
 }
 
+export function validateChecksumAdoptionFlags(apply, adoptChecksums, adoptNullChecksums) {
+  if (adoptChecksums && adoptNullChecksums) {
+    return { ok: false, error: "Choose only one checksum adoption mode." };
+  }
+  if (adoptChecksums && !apply) {
+    return { ok: false, error: "--adopt-checksums is valid only together with --apply" };
+  }
+  if (adoptNullChecksums && !apply) {
+    return { ok: false, error: "--adopt-null-checksums is valid only together with --apply" };
+  }
+  return { ok: true, error: null };
+}
+
 export function validateNullChecksumAdoptionAvailability(checksumColumnExists, appliedRows, requested) {
   if (!requested) return { ok: true, error: null };
   if (!checksumColumnExists) {
@@ -175,9 +188,8 @@ async function main() {
   const adoptNullChecksums = process.argv.includes("--adopt-null-checksums");
   const targetVersion = parseTargetVersion(process.argv.slice(2));
   if (!apply) console.log("DRY RUN — pass --apply to execute pending migrations.");
-  if (adoptChecksums && !apply) throw new Error("--adopt-checksums is valid only together with --apply");
-  if (adoptNullChecksums && !apply) throw new Error("--adopt-null-checksums is valid only together with --apply");
-  if (adoptChecksums && adoptNullChecksums) throw new Error("Choose only one checksum adoption mode.");
+  const adoptionFlags = validateChecksumAdoptionFlags(apply, adoptChecksums, adoptNullChecksums);
+  if (!adoptionFlags.ok) throw new Error(adoptionFlags.error);
   const connectionString = process.env.DATABASE_URL;
   if (apply && !connectionString) throw new Error("DATABASE_URL is required with --apply");
   if (adoptNullChecksums && !connectionString) {
