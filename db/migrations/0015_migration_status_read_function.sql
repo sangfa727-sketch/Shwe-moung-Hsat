@@ -19,7 +19,7 @@ RETURNS jsonb
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, pg_temp
 AS $function$
   SELECT jsonb_build_object(
     'latestVersion', COALESCE(MAX(version), 0),
