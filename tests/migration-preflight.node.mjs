@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildPreflightReport } from "../scripts/migration-preflight.mjs";
+
+const source = [
+  { version: 1, name: "initial", checksum_sha256: "a".repeat(64) },
+  { version: 2, name: "next", checksum_sha256: "b".repeat(64) },
+];
+const identity = { projectId: "project", branchId: "branch", databaseName: "shwe_mong_hsat" };
+const expected = { ...identity };
+const roles = [
+  { rolname: "smh_api_runtime", rolcanlogin: true, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false, rolinherit: true },
+  ...["smh_admin_authority_owner", "smh_customer_bootstrap_owner", "smh_migration_status_reader"].map((rolname) => ({
+    rolname, rolcanlogin: false, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolbypassrls: false, rolinherit: false,
+  })),
+];
+
+function input(overrides = {}) {
+  return {
+    source, identity, expected, authUserExists: true, historyExists: true,
+    checksumColumnExists: true,
+    history: [
+      { version: 1, name: "initial", checksum_sha256: "a".repeat(64) },
+      { version: 2, name: "next", checksum_sha256: "b".repeat(64) },
+    ],
+    roles, statusFunctionExists: true, statusReaderRoleExists: true, ownerAuthorityExists: true,
+    ...overrides,
+  };
+}
+
+test("read-only preflight report passes a fully ready matching target", () => {
+  const report = buildPreflightReport(input());
+  assert.equal(report.ok, true);
+  assert.equal(report.blockerCount, 0);
+  assert.equal(report.readinessCount, 0);
+});
+
+test("preflight blocks missing Neon Auth, owner authority and required roles", () => {
+  const report = buildPreflightReport(input({ authUserExists: false, ownerAuthorityExists: false, roles: [] }));
+  assert.equal(report.ok, false);
+  assert.ok(report.findings.some((item) => item.check === "neon_auth" && !item.ok));
+  assert.ok(report.findings.some((item) => item.check === "app_owner_authority" && !item.ok));
+  assert.ok(report.findings.some((item) => item.check === "role:smh_api_runtime" && !item.ok));
+});
+
+test("preflight blocks gaps, source-name drift and checksum mismatch", () => {
+  const report = buildPreflightReport(input({
+    history: [
+      { version: 1, name: "wrong_name", checksum_sha256: "c".repeat(64) },
+      { version: 3, name: "future", checksum_sha256: null },
+    ],
+  }));
+  assert.equal(report.ok, false);
+  assert.ok(report.findings.some((item) => item.check === "migration_history" && !item.ok));
+  assert.ok(report.findings.some((item) => item.check === "checksums" && !item.ok));
+});
+
+test("preflight treats an unapplied migration status function as readiness blocker, not a DB write", () => {
+  const report = buildPreflightReport(input({ statusFunctionExists: false, statusReaderRoleExists: false }));
+  assert.equal(report.ok, false);
+  assert.ok(report.findings.some((item) => item.check === "migration_status_reader" && !item.ok));
+});
