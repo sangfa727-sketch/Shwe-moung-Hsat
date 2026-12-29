@@ -213,3 +213,13 @@ test("rejects NULL checksum adoption when historical source is missing or rename
   assert.equal(result.ok, false);
   assert.match(result.error, /source is missing or name differs/);
 });
+
+test("rejects NULL checksum adoption when no NULL rows exist", () => {
+  const rows = source.slice(0, 2).map(({ version, name, sql }) => ({
+    version, name, checksum_sha256: sha256(sql),
+  }));
+  const plan = planMigrations(source.slice(0, 2), rows);
+  const result = validateNullChecksumAdoption(source.slice(0, 2), rows, plan, true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /No NULL checksums/);
+});
