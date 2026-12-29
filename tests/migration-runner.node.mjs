@@ -188,8 +188,9 @@ test("requires explicit opt-in to adopt NULL checksums on already-applied migrat
 
 test("plans NULL checksum adoption only when source matches and no migrations are pending", () => {
   const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
-  const plan = planMigrations(source, rows);
-  const result = validateNullChecksumAdoption(source, rows, plan, true);
+  const appliedSource = source.slice(0, 2);
+  const plan = planMigrations(appliedSource, rows);
+  const result = validateNullChecksumAdoption(appliedSource, rows, plan, true);
   assert.equal(result.ok, true);
   assert.deepEqual(result.rows, rows.map((row) => ({
     version: row.version,
