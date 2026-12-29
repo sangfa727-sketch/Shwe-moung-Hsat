@@ -34,7 +34,7 @@ export function verifyAppliedChecksums(source, appliedRows) {
 }
 
 export function validateNullChecksumAdoption(source, appliedRows, plan, adoptChecksums) {
-  const missing = appliedRows.filter((row) => row.checksum_sha256 == null || row.checksum_sha256 === "");
+  const missing = appliedRows.filter((row) => row.checksum_sha256 == null);
   if (missing.length === 0) {
     return adoptChecksums
       ? { ok: false, rows: [], error: "No NULL checksums are available for adoption." }
@@ -206,7 +206,7 @@ async function main() {
     if (checksumsEnabled) {
       const nullAdoption = validateNullChecksumAdoption(source, history.rows, plan, adoptNullChecksums);
       if (!nullAdoption.ok) throw new Error(nullAdoption.error);
-      const verified = verifyAppliedChecksums(source, history.rows.filter((row) => row.checksum_sha256 != null && row.checksum_sha256 !== ""));
+      const verified = verifyAppliedChecksums(source, history.rows.filter((row) => row.checksum_sha256 != null));
       if (!verified.ok) throw new Error("Migration checksum verification failed:\n" + verified.errors.join("\n"));
       if (nullAdoption.rows.length > 0) {
         console.log(`NULL checksums eligible for explicit adoption: ${nullAdoption.rows.map((row) => row.version).join(", ")}`);
