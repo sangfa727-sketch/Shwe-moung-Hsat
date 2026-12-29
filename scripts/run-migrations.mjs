@@ -57,6 +57,12 @@ export function validateNullChecksumAdoptionAvailability(checksumColumnExists, a
   return { ok: true, error: null };
 }
 
+export function checksumBackfillMigrations(migrationVersion, source) {
+  return migrationVersion === 5
+    ? source.filter((migration) => migration.version <= 5)
+    : source.filter((migration) => migration.version === migrationVersion);
+}
+
 export function validateNullChecksumAdoptionTarget(targetVersion, requested) {
   if (requested && targetVersion !== null) {
     return { ok: false, error: "--adopt-null-checksums cannot be combined with --target-version; adoption must cover the complete source manifest." };
@@ -290,7 +296,7 @@ async function main() {
         if (columnCheck.rows.length === 1) {
           if (migration.version === 5) {
             // Migration 0005 introduces the checksum column; baseline history through v5.
-            for (const applied of source.filter((item) => item.version <= 5)) {
+            for (const applied of checksumBackfillMigrations(migration.version, source)) {
               await client.query(
                 "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL",
                 [applied.version, applied.checksum_sha256],
@@ -298,10 +304,12 @@ async function main() {
             }
           } else {
             // Later migrations must not silently adopt NULL checksums from earlier versions.
-            await client.query(
-              "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL",
-              [migration.version, migration.checksum_sha256],
-            );
+            for (const applied of checksumBackfillMigrations(migration.version, source)) {
+              await client.query(
+                "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL",
+                [applied.version, applied.checksum_sha256],
+              );
+            }
           }
         }
         const verify = await client.query(
