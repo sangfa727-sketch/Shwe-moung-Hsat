@@ -235,6 +235,16 @@ test("rejects NULL checksum adoption when new migrations are pending", () => {
   assert.match(result.error, /no pending migrations/);
 });
 
+test("target-limited plans cannot hide unapplied source migrations during NULL checksum adoption", () => {
+  const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
+  const targetPlan = planMigrations(source, rows, 2);
+  assert.equal(targetPlan.ok, true);
+  assert.deepEqual(targetPlan.pending, []);
+  const result = validateNullChecksumAdoption(source, rows, targetPlan, true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /all source migrations are applied/);
+});
+
 test("rejects NULL checksum adoption when historical source is missing or renamed", () => {
   const rows = [{ version: 2, name: "wrong_name", checksum_sha256: null }];
   const plan = planMigrations(source, rows);
