@@ -11,14 +11,14 @@ const ADMIN = "22222222-2222-4222-8222-222222222222";
 const user = { id: OWNER };
 const url = (path) => new URL(`https://api.example.test${path}`);
 
-function makePool({ owner = true, appointResult = { status: "created", id: ADMIN, name: "Admin", email: "admin@example.test", isOwner: false }, revokeResult = "revoked" } = {}) {
+function makePool({ owner = true, migrationStatus = { latestVersion: 14, migrations: [{ version: 14, name: "shop_owner_management_read_grants", appliedAt: "2026-12-28T00:00:00Z", checksumPresent: false }] }, appointResult = { status: "created", id: ADMIN, name: "Admin", email: "admin@example.test", isOwner: false }, revokeResult = "revoked" } = {}) {
   const calls = [];
   const client = { query: vi.fn(async (sql, args) => {
     calls.push([sql, args]);
     if (sql.includes("FROM public.app_owner_authorities") && args?.[0] === OWNER) {
       return { rows: owner ? [{ user_id: OWNER }] : [], rowCount: owner ? 1 : 0 };
     }
-    if (sql.includes("private.appoint_admin")) return { rows: [{ result: appointResult }], rowCount: 1 };
+    if (sql.includes("private.get_migration_status")) return { rows: [{ status: migrationStatus }], rowCount: 1 };\n    if (sql.includes("private.appoint_admin")) return { rows: [{ result: appointResult }], rowCount: 1 };
     if (sql.includes("private.revoke_admin")) return { rows: [{ result: revokeResult }], rowCount: 1 };
     if (sql.startsWith("SELECT p.user_id")) {
       return { rows: [{ id: OWNER, name: "Owner", email: "owner@example.test", appointed_at: "2026-12-27T00:00:00Z" }] };
@@ -33,6 +33,17 @@ describe("App Owner authority", () => {
   it("requires an authenticated user and explicit owner authority", async () => {
     expect((await handleOwner({ pool: {}, user: null, method: "GET", url: url("/v1/owner/admins") })).status).toBe(401);
     expect((await call(makePool({ owner: false }), "GET", "/v1/owner/admins")).status).toBe(403);
+  });
+
+  it("returns read-only migration history only to the App Owner", async () => {
+    const pool = makePool();
+    const result = await call(pool, "GET", "/v1/owner/migrations");
+    expect(result.status).toBe(200);
+    expect(result.body.environment).toMatch(/^(development|production|unknown)$/);
+    expect(result.body.latestVersion).toBe(14);
+    expect(result.body.migrations[0]).toMatchObject({ version: 14, checksumPresent: false });
+    expect(pool.calls.some(([sql]) => sql.includes("private.get_migration_status"))).toBe(true);
+    expect((await call(makePool({ owner: false }), "GET", "/v1/owner/migrations")).status).toBe(403);
   });
 
   it("lists administrators only to the App Owner", async () => {
