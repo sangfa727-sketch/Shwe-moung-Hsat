@@ -195,6 +195,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const tabLabel = visibleTabs.find(([value]) => value === tab)?.[1] ?? "စီမံခန့်ခွဲမှု";
   const pendingSourceMigrations = SOURCE_MIGRATIONS.filter(([version]) =>
     !migrationStatus?.migrations.some((row) => row.version === version));
+  const nullChecksumCount = migrationStatus?.migrations.filter((row) => !row.checksumPresent).length ?? 0;
   const migrationNameDrift = migrationStatus?.migrations.filter((row) => {
     const source = SOURCE_MIGRATIONS.find(([version]) => version === row.version);
     return !source || source[1] !== row.name;
@@ -416,7 +417,9 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Environment</p><b>{migrationStatus.environment.toUpperCase()}</b></div>
                 <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Database Latest</p><b>v{migrationStatus.latestVersion}</b></div>
                 <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Applied</p><b>{migrationStatus.migrations.length}</b></div>
-                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Source Latest</p><b>v15</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Source Latest</p><b>v{SOURCE_MIGRATIONS[SOURCE_MIGRATIONS.length - 1][0]}</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">DB Query</p><b className="text-success">Connected</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">NULL Checksums</p><b className={nullChecksumCount ? "text-danger" : "text-success"}>{nullChecksumCount}</b></div>
               </div>
               <p className="text-xs text-ink/60">ဤစာမျက်နှာသည် Read-only ဖြစ်သည်။ Migration Apply၊ checksum ပြင်ဆင်ခြင်းနှင့် Production deployment မလုပ်နိုင်ပါ။</p>
               {migrationNameDrift.length > 0 && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">Database migration name/version နှင့် Source မကိုက်ညီပါ။ Source drift စစ်ဆေးရန်လိုသည်။</p>}
@@ -428,7 +431,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 </div>
               ))}
               {pendingSourceMigrations.length > 0 && <div className="rounded-xl bg-warning-soft p-3 text-sm"><b>Pending Source Migrations ({pendingSourceMigrations.length})</b>{pendingSourceMigrations.map(([version, name]) => <p key={version}>v{version.toString().padStart(4, "0")} · {name}</p>)}</div>}
-              <p className="text-xs text-ink/55">Checksum ရှိ/မရှိကိုသာ ဖော်ပြထားသည်။ Source SQL SHA-256 တူညီမှုကို ဤ UI က မအတည်ပြုပါ။ Pending စာရင်းသည် Source manifest v15 အပေါ် အခြေခံသည်။</p>
+              <p className="text-xs text-ink/55">Checksum ရှိ/မရှိကိုသာ ဖော်ပြထားသည်။ Source SQL SHA-256 တူညီမှုကို ဤ UI က မအတည်ပြုပါ။ Pending စာရင်းသည် Source manifest အပေါ် အခြေခံသည်။</p>
             </> : <p className="text-sm text-ink/60">Migration status ကို မဖတ်နိုင်သေးပါ။ ပြန်ဖတ်ရန် နှိပ်ပါ။</p>}
           </Card>
         </div>
