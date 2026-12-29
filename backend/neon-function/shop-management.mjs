@@ -45,10 +45,14 @@ function mapMenuItem(r) {
   };
 }
 
-const SHOP_SELECT = `id, owner_user_id, ward_id, category_id, name, description,
-  phone, address, landmark, cover_image_url, prep_minutes, min_order_mmk,
-  is_open, open_time, close_time, closed_days, is_suspended, suspend_reason,
-  approval_status, rejection_reason, applied_at, reviewed_at`;
+const SHOP_SELECT = `s.id, s.owner_user_id, s.ward_id, s.category_id, s.name, s.description,
+  s.phone, s.address, s.landmark, s.cover_image_url, s.prep_minutes, s.min_order_mmk,
+  s.is_open, s.open_time, s.close_time, s.closed_days, s.is_suspended, s.suspend_reason,
+  s.approval_status, s.rejection_reason, s.applied_at, s.reviewed_at,
+  c.name AS category_name, w.name AS ward_name`;
+const SHOP_JOINS = `FROM public.shops s
+  LEFT JOIN public.shop_categories c ON c.id = s.category_id
+  LEFT JOIN public.wards w ON w.id = s.ward_id`;
 
 export async function handleShopManagement({ pool, user, method, url }) {
   const match = url.pathname.match(/^\/v1\/shop\/management\/shops(?:\/([^/]+))?$/);
@@ -70,9 +74,9 @@ export async function handleShopManagement({ pool, user, method, url }) {
 
       if (!shopId) {
         const result = await client.query(
-          `SELECT ${SHOP_SELECT} FROM public.shops
-           WHERE owner_user_id = $1::uuid
-           ORDER BY created_at DESC, id
+          `SELECT ${SHOP_SELECT} ${SHOP_JOINS}
+           WHERE s.owner_user_id = $1::uuid
+           ORDER BY s.created_at DESC, s.id
            LIMIT $2 OFFSET $3`,
           [user.id, pagination.limit, pagination.offset],
         );
@@ -80,8 +84,8 @@ export async function handleShopManagement({ pool, user, method, url }) {
       }
 
       const result = await client.query(
-        `SELECT ${SHOP_SELECT} FROM public.shops
-         WHERE owner_user_id = $1::uuid AND id = $2::uuid`,
+        `SELECT ${SHOP_SELECT} ${SHOP_JOINS}
+         WHERE s.owner_user_id = $1::uuid AND s.id = $2::uuid`,
         [user.id, shopId],
       );
       if (!result.rowCount) return err(404, "Shop not found");
