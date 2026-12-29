@@ -33,6 +33,27 @@ export function verifyAppliedChecksums(source, appliedRows) {
   return { ok: errors.length === 0, errors };
 }
 
+export function validateNullChecksumAdoption(source, appliedRows, plan, adoptChecksums) {
+  const missing = appliedRows.filter((row) => row.checksum_sha256 == null || row.checksum_sha256 === "");
+  if (missing.length === 0) return { ok: true, rows: [], error: null };
+  if (!adoptChecksums) {
+    return { ok: false, rows: [], error: "Applied migrations have NULL checksums; review historical SQL, then rerun with --apply --adopt-null-checksums." };
+  }
+  if (plan.pending.length > 0) {
+    return { ok: false, rows: [], error: "NULL checksum adoption must run separately with no pending migrations." };
+  }
+  const sourceByVersion = new Map(source.map((migration) => [migration.version, migration]));
+  const rows = [];
+  for (const row of missing) {
+    const migration = sourceByVersion.get(Number(row.version));
+    if (!migration || migration.name !== String(row.name)) {
+      return { ok: false, rows: [], error: `Cannot adopt checksum for migration ${row.version}: matching source is missing or name differs.` };
+    }
+    rows.push({ version: migration.version, checksum_sha256: migration.checksum_sha256 ?? sha256(migration.sql) });
+  }
+  return { ok: true, rows, error: null };
+}
+
 export function validateLegacyChecksumAdoption(plan, adoptChecksums) {
   if (!adoptChecksums) {
     return {
@@ -136,9 +157,11 @@ async function loadSource() {
 async function main() {
   const apply = process.argv.includes("--apply");
   const adoptChecksums = process.argv.includes("--adopt-checksums");
+  const adoptNullChecksums = process.argv.includes("--adopt-null-checksums");
   const targetVersion = parseTargetVersion(process.argv.slice(2));
   if (!apply) console.log("DRY RUN — pass --apply to execute pending migrations.");
   if (adoptChecksums && !apply) throw new Error("--adopt-checksums is valid only together with --apply");
+  if (adoptChecksums && adoptNullChecksums) throw new Error("Choose only one checksum adoption mode.");
   const connectionString = process.env.DATABASE_URL;
   if (apply && !connectionString) throw new Error("DATABASE_URL is required with --apply");
   const source = await loadSource();
@@ -177,8 +200,34 @@ async function main() {
     if (!plan.ok) throw new Error("Migration history drift detected:\n" + plan.errors.join("\n"));
 
     if (checksumsEnabled) {
-      const verified = verifyAppliedChecksums(source, history.rows);
+      const nullAdoption = validateNullChecksumAdoption(source, history.rows, plan, adoptNullChecksums);
+      if (!nullAdoption.ok) throw new Error(nullAdoption.error);
+      const verified = verifyAppliedChecksums(source, history.rows.filter((row) => row.checksum_sha256 != null && row.checksum_sha256 !== ""));
       if (!verified.ok) throw new Error("Migration checksum verification failed:\n" + verified.errors.join("\n"));
+      if (nullAdoption.rows.length > 0) {
+        console.log(`NULL checksums eligible for explicit adoption: ${nullAdoption.rows.map((row) => row.version).join(", ")}`);
+        if (apply) {
+          await client.query("BEGIN");
+          try {
+            for (const row of nullAdoption.rows) {
+              const updated = await client.query(
+                "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL RETURNING version, checksum_sha256",
+                [row.version, row.checksum_sha256],
+              );
+              if (updated.rowCount !== 1 || updated.rows[0]?.checksum_sha256 !== row.checksum_sha256) {
+                throw new Error(`Checksum adoption postcondition failed for migration ${row.version}`);
+              }
+            }
+            await client.query("COMMIT");
+            console.log(`ADOPTED NULL checksums for ${nullAdoption.rows.length} applied migration(s).`);
+          } catch (error) {
+            await client.query("ROLLBACK");
+            throw new Error(`NULL checksum adoption failed and was rolled back: ${error.message}`);
+          }
+        } else {
+          console.log("DRY RUN — no checksum values were changed.");
+        }
+      }
     } else if (history.rows.length > 0) {
       const adoption = validateLegacyChecksumAdoption(plan, adoptChecksums);
       if (!adoption.ok) throw new Error(adoption.error);
