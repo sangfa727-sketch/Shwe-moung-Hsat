@@ -207,3 +207,20 @@ export async function listNeonOwnerAudit(limit = 50, offset = 0): Promise<NeonOw
   );
   return result.events;
 }
+
+export interface NeonMigrationRecord {
+  version: number;
+  name: string;
+  appliedAt: string;
+  checksumPresent: boolean;
+}
+
+export interface NeonMigrationStatus {
+  environment: "development" | "production" | "unknown";
+  latestVersion: number;
+  migrations: NeonMigrationRecord[];
+}
+
+export async function getNeonOwnerMigrationStatus(): Promise<NeonMigrationStatus> {
+  return neonApiRequest<NeonMigrationStatus>("/v1/owner/migrations");
+}
