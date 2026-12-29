@@ -389,11 +389,18 @@ export default {
       if (orders) return json(request, { ...orders.body, requestId: id }, orders.status, id);
     }
     if (url.pathname.startsWith("/v1/admin/") || url.pathname.startsWith("/v1/rider/") || url.pathname.startsWith("/v1/owner/")) {
+      const isWardRead = url.pathname === "/v1/admin/wards" && request.method === "GET";
       const user = await authenticate(request);
-      if (!user) return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      if (!user) {
+        if (isWardRead) console.warn("[ward-read]", JSON.stringify({ requestId: id, status: 401, outcome: "unauthorized" }));
+        return json(request, { error: "Unauthorized", requestId: id }, 401, id);
+      }
       const policy = request.method === "GET" ? RATE_LIMIT_POLICIES.profileRead : RATE_LIMIT_POLICIES.profileWrite;
       const limited = await rateLimitResponse(request, user, policy, id);
-      if (limited) return limited;
+      if (limited) {
+        if (isWardRead) console.warn("[ward-read]", JSON.stringify({ requestId: id, status: limited.status, outcome: "rate_limited" }));
+        return limited;
+      }
       let body;
       let imageBytes;
       let imageContentType;
@@ -411,8 +418,30 @@ export default {
       if (owner) return json(request, { ...owner.body, requestId: id }, owner.status, id);
       const rider = await handleRider({ pool, user, method: request.method, url, body });
       if (rider) return json(request, { ...rider.body, requestId: id }, rider.status, id);
-      const admin = await handleAdmin({ pool, user, method: request.method, url, body, imageBytes, imageContentType });
+      let admin;
+      try {
+        admin = await handleAdmin({ pool, user, method: request.method, url, body, imageBytes, imageContentType });
+      } catch (error) {
+        if (url.pathname === "/v1/admin/wards" && request.method === "GET") {
+          console.error("[ward-read]", JSON.stringify({
+            requestId: id,
+            status: 500,
+            outcome: "handler_error",
+            errorCode: typeof error?.code === "string" ? error.code.slice(0, 40) : null,
+          }));
+        }
+        throw error;
+      }
       if (admin) {
+        if (url.pathname === "/v1/admin/wards" && request.method === "GET") {
+          const rows = Array.isArray(admin.body?.wards) ? admin.body.wards : null;
+          console.info("[ward-read]", JSON.stringify({
+            requestId: id,
+            status: admin.status,
+            outcome: admin.status >= 200 && admin.status < 300 ? "success" : "rejected",
+            wardCount: rows?.length ?? null,
+          }));
+        }
         if (isCategoryImageUpload && request.method === "PUT") {
           console.info("[media-upload]", JSON.stringify({
             requestId: id,
