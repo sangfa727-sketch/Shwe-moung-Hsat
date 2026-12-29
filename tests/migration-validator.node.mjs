@@ -65,7 +65,8 @@ test("migration 0015 exposes bounded read-only history through an owner-gated AP
   const sql = await readFile(new URL("../db/migrations/0015_migration_status_read_function.sql", import.meta.url), "utf8");
   assert.match(sql, /CREATE OR REPLACE FUNCTION private\.get_migration_status\(\)/);
   assert.match(sql, /LANGUAGE sql\s+STABLE\s+SECURITY DEFINER/);
-  assert.match(sql, /SET search_path = pg_catalog, public/);
+  assert.match(sql, /SET search_path = pg_catalog, pg_temp/);
+  assert.doesNotMatch(sql, /SET search_path = [^\\n]*public/);
   assert.match(sql, /REVOKE ALL ON FUNCTION private\.get_migration_status\(\) FROM PUBLIC/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION private\.get_migration_status\(\) TO smh_api_runtime/);
   assert.match(sql, /CREATE ROLE smh_migration_status_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS/);
