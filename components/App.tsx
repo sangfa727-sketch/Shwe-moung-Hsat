@@ -37,6 +37,7 @@ import {
 } from "@/lib/supabase";
 import { RiderView } from "./Rider";
 import { NeonAdmin } from "./NeonAdmin";
+import { ShopOwnerManagement } from "./ShopOwnerManagement";
 import { CategoryIcon, Chip, ConfirmDialog, EmptyState, LogoMark, PinIcon, PrimaryBtn, Sheet, SplashScreen, Stepper, artClass, inputCls } from "./ui";
 import {
   ALL_CATEGORY_NAME, categoryColor, categoryNamesForShop,
@@ -522,10 +523,9 @@ export default function App() {
         )}
         {view === "owner" && (
           neonMode ? (
-            profile?.role === "shop_owner" && state.shops.some((shop) => shop.id === profile.shopId)
-              ? <OwnerOrders state={state} shop={state.shops.find((shop) => shop.id === profile.shopId)!}
-                  onAction={handleOrderAction} showToast={showToast} />
-              : <EmptyState title="ဆိုင်အချက်အလက် မရရှိသေးပါ" body="Admin က သတ်မှတ်ပေးထားသော ဆိုင်အချက်အလက်ကို ပြန်စစ်ပေးပါ။" />
+            profile?.role === "shop_owner"
+              ? <ShopOwnerManagement />
+              : <EmptyState title="ဆိုင်ရှင် ခွင့်ပြုချက် မရှိပါ" body="Server မှ အတည်ပြုထားသော Shop Owner role လိုအပ်ပါသည်။" />
           ) : (
             <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
               ownShopId={authRequired && profile?.role === "shop_owner" ? profile.shopId : undefined}
