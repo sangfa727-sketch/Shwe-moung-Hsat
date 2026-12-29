@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTargetVersion, planMigrations, planSourceListing, sha256, checksumBackfillMigrations, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, validateNullChecksumAdoptionTarget, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { parseTargetVersion, planMigrations, planSourceListing, sha256, checksumBackfillMigrations, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, validateNullChecksumAdoptionTarget, validateDatabaseTargetIdentity, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -272,4 +272,38 @@ test("rejects NULL checksum adoption when no NULL rows exist", () => {
   const result = validateNullChecksumAdoption(source.slice(0, 2), rows, plan, true);
   assert.equal(result.ok, false);
   assert.match(result.error, /No NULL checksums/);
+});
+
+test("accepts exact Neon project, branch, and database identity", () => {
+  assert.deepEqual(validateDatabaseTargetIdentity(
+    { projectId: "project-a", branchId: "br-development", databaseName: "shwe_mong_hsat" },
+    { projectId: "project-a", branchId: "br-development", databaseName: "shwe_mong_hsat" },
+  ), { ok: true, error: null });
+});
+
+test("rejects missing expected Neon target identity values", () => {
+  const result = validateDatabaseTargetIdentity(
+    { projectId: "project-a", branchId: "br-development", databaseName: "shwe_mong_hsat" },
+    { projectId: "project-a", branchId: "", databaseName: "shwe_mong_hsat" },
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.error, /SMH_EXPECTED_NEON_BRANCH_ID/);
+});
+
+test("rejects mismatched Neon project, branch, or database identity", () => {
+  const expected = { projectId: "project-a", branchId: "br-development", databaseName: "shwe_mong_hsat" };
+  for (const [field, value] of [["projectId", "project-b"], ["branchId", "br-production"], ["databaseName", "other_db"]]) {
+    const result = validateDatabaseTargetIdentity({ ...expected, [field]: value }, expected);
+    assert.equal(result.ok, false);
+    assert.match(result.error, /target mismatch/);
+  }
+});
+
+test("rejects connections where Neon does not expose branch identity", () => {
+  const result = validateDatabaseTargetIdentity(
+    { projectId: "project-a", branchId: null, databaseName: "shwe_mong_hsat" },
+    { projectId: "project-a", branchId: "br-development", databaseName: "shwe_mong_hsat" },
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.error, /did not report branchId/);
 });
