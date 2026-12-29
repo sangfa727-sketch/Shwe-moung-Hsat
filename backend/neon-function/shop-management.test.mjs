@@ -57,7 +57,7 @@ describe("Shop Owner management read API", () => {
     expect(result.status).toBe(200);
     expect(result.body.shops[0]).toMatchObject({ id: SHOP, name: "ဆိုင် A", approvalStatus: "pending", minOrderMmk: 1000, wardName: "ရပ်ကွက် 1", category: "မြန်မာစာ" });
     const shopQuery = pool.calls.find((c) => c.sql.includes("FROM public.shops"));
-    expect(shopQuery.sql).toContain("s.owner_user_id = $1::uuid");
+    expect(shopQuery.sql).toContain("WHERE owner_user_id = $1::uuid");
     expect(shopQuery.sql).toContain("LEFT JOIN public.shop_categories c");
     expect(shopQuery.sql).toContain("LEFT JOIN public.wards w");
     expect(shopQuery.params).toEqual([OWNER, 20, 0]);
