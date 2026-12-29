@@ -523,9 +523,15 @@ export default function App() {
         )}
         {view === "owner" && (
           neonMode ? (
-            profile?.role === "shop_owner"
-              ? <ShopOwnerManagement />
-              : <EmptyState title="ဆိုင်ရှင် ခွင့်ပြုချက် မရှိပါ" body="Server မှ အတည်ပြုထားသော Shop Owner role လိုအပ်ပါသည်။" />
+            profile?.role === "shop_owner" ? (
+              <>
+                <ShopOwnerManagement />
+                {state.shops.some((shop) => shop.id === profile.shopId) && (
+                  <OwnerOrders state={state} shop={state.shops.find((shop) => shop.id === profile.shopId)!}
+                    onAction={handleOrderAction} showToast={showToast} />
+                )}
+              </>
+            ) : <EmptyState title="ဆိုင်ရှင် ခွင့်ပြုချက် မရှိပါ" body="Server မှ အတည်ပြုထားသော Shop Owner role လိုအပ်ပါသည်။" />
           ) : (
             <Owner state={state} setState={setState} showToast={showToast} onOrderAction={handleOrderAction}
               ownShopId={authRequired && profile?.role === "shop_owner" ? profile.shopId : undefined}
