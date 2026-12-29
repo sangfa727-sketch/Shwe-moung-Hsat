@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateLegacyChecksumAdoption, validateNullChecksumAdoption, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
+import { parseTargetVersion, planMigrations, planSourceListing, sha256, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
   { version: 1, name: "core_schema", sql: "select 1;" },
@@ -176,6 +176,22 @@ test("rejects a target version absent from the migration source", () => {
   const plan = planMigrations(source, [], 6);
   assert.equal(plan.ok, false);
   assert.match(plan.errors.join(" "), /does not exist in source/);
+});
+
+test("requires a checksum column before NULL checksum adoption", () => {
+  const result = validateNullChecksumAdoptionAvailability(false, [{ version: 1, name: "core_schema" }], true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /checksum_sha256 to exist/);
+});
+
+test("requires applied migration history before NULL checksum adoption", () => {
+  const result = validateNullChecksumAdoptionAvailability(true, [], true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /existing applied migration history/);
+});
+
+test("does not require NULL checksum adoption prerequisites when the flag is absent", () => {
+  assert.deepEqual(validateNullChecksumAdoptionAvailability(false, [], false), { ok: true, error: null });
 });
 
 test("requires explicit opt-in to adopt NULL checksums on already-applied migrations", () => {
