@@ -8,15 +8,20 @@ const err = (status, error) => ({ status, body: { error } });
 function isValidMigrationStatus(status) {
   if (!status || typeof status !== "object" || Array.isArray(status)
     || !Number.isSafeInteger(status.latestVersion) || status.latestVersion < 0
-    || !Array.isArray(status.migrations)
-    || status.latestVersion !== status.migrations.length) return false;
+    || !Array.isArray(status.migrations)) return false;
 
-  return status.migrations.every((row, index) =>
-    row && typeof row === "object" && !Array.isArray(row)
-    && row.version === index + 1
-    && typeof row.name === "string" && /^[a-z0-9_]{1,100}$/.test(row.name)
-    && typeof row.appliedAt === "string" && Number.isFinite(Date.parse(row.appliedAt))
-    && typeof row.checksumPresent === "boolean");
+  let previousVersion = 0;
+  for (const row of status.migrations) {
+    if (!row || typeof row !== "object" || Array.isArray(row)
+      || !Number.isSafeInteger(row.version) || row.version <= previousVersion
+      || typeof row.name !== "string" || !/^[a-z0-9_]{1,100}$/.test(row.name)
+      || typeof row.appliedAt !== "string" || !Number.isFinite(Date.parse(row.appliedAt))
+      || typeof row.checksumPresent !== "boolean") return false;
+    previousVersion = row.version;
+  }
+
+  // Gaps are valid diagnostic data: the UI must be able to display and flag them.
+  return status.latestVersion === previousVersion;
 }
 
 export async function handleOwner({ pool, user, method, url, body }) {
