@@ -199,6 +199,10 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
     const source = SOURCE_MIGRATIONS.find(([version]) => version === row.version);
     return !source || source[1] !== row.name;
   }) ?? [];
+  const migrationHistoryGaps = migrationStatus
+    ? SOURCE_MIGRATIONS.filter(([version]) => version <= migrationStatus.latestVersion
+      && !migrationStatus.migrations.some((row) => row.version === version))
+    : [];
 
   return (
     <div className="rise space-y-3" data-testid="neon-admin">
@@ -416,6 +420,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               </div>
               <p className="text-xs text-ink/60">ဤစာမျက်နှာသည် Read-only ဖြစ်သည်။ Migration Apply၊ checksum ပြင်ဆင်ခြင်းနှင့် Production deployment မလုပ်နိုင်ပါ။</p>
               {migrationNameDrift.length > 0 && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">Database migration name/version နှင့် Source မကိုက်ညီပါ။ Source drift စစ်ဆေးရန်လိုသည်။</p>}
+              {migrationHistoryGaps.length > 0 && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">Applied migration history တွင် gap ရှိနေသည်။ Migration Runner သည် Apply ကို ပိတ်ထားသင့်သည်။</p>}
               {migrationStatus.migrations.map((migration) => (
                 <div key={migration.version} className="flex items-start justify-between gap-3 border-t border-primary/10 py-2 text-sm">
                   <div className="min-w-0"><b>v{migration.version.toString().padStart(4, "0")} · {migration.name}</b><p className="text-xs text-ink/55">{migration.appliedAt ? new Date(migration.appliedAt).toLocaleString("my-MM", { timeZone: "Asia/Yangon" }) : "Applied time unavailable"}</p></div>
