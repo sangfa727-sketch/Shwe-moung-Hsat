@@ -323,21 +323,25 @@ async function main() {
     }
 
     if (deferredNullAdoption.length > 0) {
-      const finalHistory = await client.query(
-        "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version",
-      );
-      const finalPlan = planMigrations(source, finalHistory.rows);
-      if (!finalPlan.ok || finalPlan.pending.length > 0) {
-        throw new Error("Deferred NULL checksum adoption aborted: complete source migration history is not present and contiguous.");
-      }
-      const finalVerified = verifyAppliedChecksums(source, finalHistory.rows.filter((row) => row.checksum_sha256 != null));
-      if (!finalVerified.ok) throw new Error("Deferred checksum verification failed:\n" + finalVerified.errors.join("\n"));
-      const missingVersions = new Set(finalHistory.rows.filter((row) => row.checksum_sha256 == null).map((row) => Number(row.version)));
-      if (deferredNullAdoption.some((row) => !missingVersions.has(row.version))) {
-        throw new Error("Deferred NULL checksum adoption aborted: source history changed during migration execution.");
-      }
       await client.query("BEGIN");
       try {
+        // Lock and re-read the complete history inside the adoption transaction
+        // so an out-of-band writer cannot race the final preconditions.
+        const finalHistory = await client.query(
+          "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version FOR UPDATE",
+        );
+        const finalPlan = planMigrations(source, finalHistory.rows);
+        if (!finalPlan.ok || finalPlan.pending.length > 0) {
+          throw new Error("Deferred NULL checksum adoption aborted: complete source migration history is not present and contiguous.");
+        }
+        const finalVerified = verifyAppliedChecksums(source, finalHistory.rows.filter((row) => row.checksum_sha256 != null));
+        if (!finalVerified.ok) throw new Error("Deferred checksum verification failed:\n" + finalVerified.errors.join("\n"));
+        const finalMissing = finalHistory.rows.filter((row) => row.checksum_sha256 == null);
+        const expectedVersions = new Set(deferredNullAdoption.map((row) => row.version));
+        if (finalMissing.length !== expectedVersions.size
+          || finalMissing.some((row) => !expectedVersions.has(Number(row.version)))) {
+          throw new Error("Deferred NULL checksum adoption aborted: NULL checksum rows changed during migration execution.");
+        }
         for (const row of deferredNullAdoption) {
           const updated = await client.query(
             "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL RETURNING version, checksum_sha256",
