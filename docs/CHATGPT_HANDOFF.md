@@ -257,3 +257,20 @@ Also keep: category image drag + zoom adjustment inside the circle
       deployed/live, device-verified. Never claim a later state early.
 - [ ] No merge/deploy/Production step without the user's explicit approval
       for that exact step.
+
+## Muse UI structure pass (2026-12-30)
+Done: add forms (ward/category/admin-appoint) collapsed, one open at a time (+/× toggle);
+each tab wrapped in separated `.owner-section` compartment; tap isolation (stopPropagation
+on buttons/tabs/pencil, card contain, tap-highlight off, focus-visible ring);
+category card ✏️ pencil at top-right corner opens edit panel (name + photo upload/replace,
+close ×, save via existing updateNeonAdminCategory/uploadNeonAdminCategoryImage);
+hide/show (ဖျောက်မည်/ပြမည်), close/open (ပိတ်မည်/ဖွင့်မည်), delete with confirm kept;
+OwnerApp loading now branded SplashScreen; layout inline critical background (no unstyled flash);
+premium header gradient, max-w-5xl tablet column.
+Verified: typecheck, Pages build (owner env), vitest 385 passed (2 backend integration files
+need backend deps installed), headless login screenshots mobile 390 + tablet 768.
+NOT connected/done by Muse: database migrations/deploy (Neon), workflow file case fixes
+(ci.yml, android-owner-apk.yml password-reset URL `Shwe-moung-HSat`), server-side category
+photo field existed via ChatGPT upload endpoint (reused, not changed), APK rebuild/device test,
+merge of PR #38. ChatGPT: please fix workflow case, verify category edit save on device,
+rebuild APK from this branch, then merge decision with user.

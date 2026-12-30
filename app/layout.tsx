@@ -24,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="my">
       <body>
+        <style>{`html{background:#fff9ee}body{margin:0;background:radial-gradient(900px 500px at 15% -10%,#ffe9b8,transparent),radial-gradient(800px 500px at 110% 0,#cdeeea,transparent),#fff9ee;color:#2e2417;font-family:system-ui,sans-serif}`}</style>
         <ServiceWorkerRegister />
         {children}
       </body>

@@ -66,12 +66,12 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : "လုပ်ဆောင်ချက် မအောင်မြင်ပါ။ ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ။";
 }
 function Card({ children }: { children: React.ReactNode }) {
-  return <section className="card-premium space-y-3 rounded-[16px] p-3.5">{children}</section>;
+  return <section data-card className="card-premium relative isolate space-y-3 overflow-hidden rounded-[20px] p-4">{children}</section>;
 }
 function ActionButton({ children, onClick, disabled = false, danger = false }: {
   children: React.ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean;
 }) {
-  return <button type="button" disabled={disabled} onClick={onClick}
+  return <button type="button" disabled={disabled} onClick={(e)=>{e.stopPropagation();onClick();}}
     className={`min-h-[44px] rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.98] disabled:opacity-45 ${danger ? "bg-danger-soft text-danger ring-danger/25" : "bg-teal text-primary-pale ring-teal/30"}`}>
     {children}
   </button>;
@@ -83,6 +83,11 @@ function TextField({ value, onChange, placeholder, type = "text" }: {
     placeholder={placeholder} className="min-h-[46px] w-full rounded-xl bg-white px-3 text-sm text-ink ring-1 ring-primary/20 outline-none focus:ring-2 focus:ring-primary/50" />;
 }
 
+function AddToggle({title,open,onToggle}:{title:string;open:boolean;onToggle:()=>void}){
+  return <button type="button" aria-expanded={open} onClick={(e)=>{e.stopPropagation();onToggle();}}
+    className="flex min-h-[52px] w-full items-center justify-between rounded-2xl bg-teal px-4 text-left text-sm font-extrabold text-primary-pale shadow-primary transition active:scale-[0.99]">
+    <span>{title}</span><span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-lg">{open?"×":"+"}</span></button>;
+}
 export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   state: AppState; setState: SetState; showToast: (message: string) => void; isAppOwner?: boolean;
 }) {
@@ -122,6 +127,11 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [migrationStatus, setMigrationStatus] = useState<NeonMigrationStatus | null>(null);
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [revokeAdminId, setRevokeAdminId] = useState<string | null>(null);
+  const [openPanel, setOpenPanel] = useState<"ward"|"category"|"admin"|null>(null);
+  const [editingCategoryId, setEditingCategoryId] = useState<string|null>(null);
+  const [editCategoryName, setEditCategoryName] = useState("");
+  const [editCategoryFile, setEditCategoryFile] = useState<File|null>(null);
+  const [editCategoryPreview, setEditCategoryPreview] = useState<string|null>(null);
 
   const activeRiders = useMemo(() => riders.filter((rider) => rider.isActive && rider.isOnline), [riders]);
   useEffect(() => {
@@ -244,7 +254,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-full bg-teal p-1 shadow-lg" role="tablist" aria-label="Admin အပိုင်းများ">
         {visibleTabs.map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value}
-            data-testid={`neon-admin-tab-${value}`} onClick={() => { setTab(value); if (value === "migrations" && isAppOwner && !migrationStatus && !busy) void runAction("migration-status-refresh", refreshMigrationStatus, "Migration အခြေအနေ ဖတ်ပြီးပါပြီ"); }}
+            data-testid={`neon-admin-tab-${value}`} onClick={(e) => { e.stopPropagation(); setOpenPanel(null); setEditingCategoryId(null); setTab(value); if (value === "migrations" && isAppOwner && !migrationStatus && !busy) void runAction("migration-status-refresh", refreshMigrationStatus, "Migration အခြေအနေ ဖတ်ပြီးပါပြီ"); }}
             className={`min-h-[44px] shrink-0 rounded-full px-3 text-sm font-extrabold ${tab === value ? "primary-grad text-primary-ink" : "text-white/65"}`}>
             {label}{value === "shops" && pendingShopCount ? ` (${pendingShopCount})` : ""}
           </button>
@@ -257,7 +267,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       {error && <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-semibold text-danger">{error}</p>}
 
       {tab === "dashboard" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <Card>
             <h3 className="font-extrabold">လက်ရှိလုပ်ငန်းအခြေအနေ</h3>
             <p className="text-xs text-ink/50">Dashboard Order အရေအတွက်သည် လက်ရှိဖတ်ထားသော Order များအပေါ် အခြေခံသည်။ ငွေရှင်းစာရင်းသည် Server aggregate ဖြစ်သည်။</p>
@@ -280,7 +290,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "orders" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <div className="flex gap-2">
             <select value={ordersStatus} onChange={(event) => setOrdersStatus(event.target.value)} className="min-h-[46px] flex-1 rounded-xl bg-white px-3 text-sm ring-1 ring-primary/20">
               {STATUS_FILTERS.map((value) => <option key={value} value={value}>{value === "all" ? "Order အားလုံး" : STATUS_LABELS[value as keyof typeof STATUS_LABELS] ?? value}</option>)}
@@ -323,7 +333,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "shops" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <select value={shopStatus} onChange={(event) => {
             const value = event.target.value as typeof shopStatus; setShopStatus(value);
             void runAction("shops-refresh", () => refreshShops(value), "ဆိုင်စာရင်း ပြန်ဖတ်ပြီးပါပြီ");
@@ -354,7 +364,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "riders" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <p className="rounded-xl bg-primary-soft p-3 text-sm text-teal">Rider account/resource များကို သီးခြား Admin provisioning ဖြင့်သာ ဖန်တီး/ပြင်ဆင်သည်။ App မှ self-register သို့မဟုတ် role ပြောင်းခြင်း မပြုနိုင်ပါ။</p>
           <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("riders-refresh", refreshRiders, "Rider စာရင်း ပြန်ဖတ်ပြီးပါပြီ")}>Rider စာရင်း ပြန်ဖတ်</ActionButton>
           {riders.length === 0 && <EmptyState title="Rider မရှိသေးပါ" body="Admin က provision လုပ်ထားသော Rider resource မရှိသေးပါ။" />}
@@ -368,9 +378,9 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "wards" && (
-        <div className="space-y-3">
-          <Card>
-            <h3 className="font-extrabold">ရပ်ကွက် အသစ်ထည့်ရန်</h3>
+        <div className="owner-section space-y-3">
+          <AddToggle title="ရပ်ကွက် အသစ်ထည့်ရန်" open={openPanel==="ward"} onToggle={()=>setOpenPanel(openPanel==="ward"?null:"ward")} />
+          {openPanel==="ward" && <Card>
             <TextField value={newWardName} onChange={setNewWardName} placeholder="ရပ်ကွက်အမည်" />
             <div className="grid grid-cols-2 gap-2">
               <TextField type="number" value={newWardFee} onChange={setNewWardFee} placeholder="ပို့ခ (ကျပ်)" />
@@ -380,7 +390,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               await createNeonAdminWard({ name: newWardName.trim(), deliveryFeeMmk: Number(newWardFee), deliveryMinutes: Number(newWardMinutes) });
               setNewWardName(""); await refreshWards();
             }, "ရပ်ကွက် အသစ်ကို သိမ်းပြီးပါပြီ")}>ထည့်မည်</ActionButton>
-          </Card>
+          </Card>}
           {wards.map((ward) => (
             <Card key={ward.id}>
               <div className="flex items-center justify-between gap-2"><b>{ward.name}</b><span className="text-xs text-ink/55">{ward.isActive ? "Active" : "Inactive"}</span></div>
@@ -402,9 +412,9 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "categories" && (
-        <div className="space-y-3">
-          <Card>
-            <h3 className="font-extrabold">အမျိုးအစား အသစ်ထည့်ရန်</h3>
+        <div className="owner-section space-y-3">
+          <AddToggle title="အမျိုးအစား အသစ်ထည့်ရန်" open={openPanel==="category"} onToggle={()=>setOpenPanel(openPanel==="category"?null:"category")} />
+          {openPanel==="category" && <Card>
             <TextField value={newCategoryName} onChange={setNewCategoryName} placeholder="အမျိုးအစားအမည်" />
             <div className="space-y-2">
               <label className="block text-sm font-bold" htmlFor="owner-category-image">အမျိုးအစားပုံ Upload (JPG / PNG / WebP · 5 MB အောက်)</label>
@@ -538,10 +548,27 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               await createNeonAdminCategory({ name: newCategoryName.trim(), icon: newCategoryIcon, color: newCategoryColor, photoUrl: uploaded?.photoUrl ?? null });
               setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("turmeric"); setCategoryImageFile(null); setCategoryImagePreview(null); setCategoryPhotoZoom(1); setCategoryPhotoOffset({ x: 0, y: 0 }); await refreshCategories();
             }, "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>ထည့်မည်</ActionButton>
-          </Card>
+          </Card>}
           {categories.map((category) => (
             <Card key={category.id}>
-              <div className="flex items-center justify-between gap-2"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
+              <button type="button" aria-label={`${category.name} ပြင်ရန်`} title="ပြင်ရန်"
+                onClick={(e)=>{e.stopPropagation();setEditingCategoryId(editingCategoryId===category.id?null:category.id);setEditCategoryName(category.name);setEditCategoryFile(null);setEditCategoryPreview(null);}}
+                className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-primary-soft text-base shadow ring-1 ring-primary/25 transition active:scale-95">✏️</button>
+              <div className="flex items-center justify-between gap-2 pr-12"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
+              {editingCategoryId===category.id && <div className="space-y-3 rounded-2xl bg-white/80 p-3 ring-1 ring-primary/20" onClick={(e)=>e.stopPropagation()}>
+                <div className="flex items-center justify-between"><b className="text-sm">အမျိုးအစား ပြင်ရန်</b>
+                <button type="button" aria-label="ပိတ်ရန်" onClick={()=>setEditingCategoryId(null)} className="flex h-9 w-9 items-center justify-center rounded-full bg-ink/5 font-bold">×</button></div>
+                <TextField value={editCategoryName} onChange={setEditCategoryName} placeholder="အမျိုးအစားအမည်" />
+                <label className="block text-sm font-bold">ပုံ အသစ်လဲရန် (JPG/PNG/WebP · 5MB အောက်)
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="mt-2 block min-h-[44px] w-full rounded-xl bg-white p-2 text-sm ring-1 ring-primary/20"
+                  onChange={(e)=>{const f=e.currentTarget.files?.[0];if(!f)return;if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>5*1024*1024){setError("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ");return;}setEditCategoryFile(f);const r=new FileReader();r.onload=()=>setEditCategoryPreview(typeof r.result==="string"?r.result:null);r.readAsDataURL(f);}} /></label>
+                {(editCategoryPreview||category.photoUrl) && <img src={editCategoryPreview??category.photoUrl??""} alt="" className="mx-auto h-24 w-24 rounded-full object-cover ring-2 ring-primary/25" />}
+                <ActionButton disabled={!editCategoryName.trim()||Boolean(busy)} onClick={()=>void runAction(`category-edit-${category.id}`,async()=>{
+                  const up=editCategoryFile?await uploadNeonAdminCategoryImage(editCategoryFile):null;
+                  await updateNeonAdminCategory(category.id,{name:editCategoryName.trim(),...(up?{photoUrl:up.photoUrl}:{})});
+                  setEditingCategoryId(null);await refreshCategories();
+                },"အမျိုးအစား ပြင်ပြီးပါပြီ")}>သိမ်းမည်</ActionButton>
+              </div>}
               <div className="flex items-center gap-2 text-xs text-ink/55">
                 {category.photoUrl ? <img src={category.photoUrl} alt={category.name} loading="lazy" className="h-10 w-10 rounded-full object-cover" /> : <span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: CATEGORY_COLOR_OPTIONS.find((item) => item.key === category.color)?.bg ?? "#fbe3a1" }}><CategoryIcon icon={category.icon} size={24} /></span>}
                 <span>{CATEGORY_ICON_OPTIONS.find((item) => item.key === category.icon)?.label ?? category.icon} · {category.color} · {category.isActive ? "Active" : "Inactive"}</span>
@@ -604,8 +631,9 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "owner" && isAppOwner && (
-        <div className="space-y-3">
-          <Card>
+        <div className="owner-section space-y-3">
+          <AddToggle title="Admin အသစ် ခန့်အပ်ရန်" open={openPanel==="admin"} onToggle={()=>setOpenPanel(openPanel==="admin"?null:"admin")} />
+          {openPanel==="admin" && <Card>
             <h3 className="font-extrabold">App Owner Authority</h3>
             <p className="text-sm text-ink/60">Admin Role တစ်ခုတည်းကိုသာ အသုံးပြုထားပြီး Owner Authority ကို သီးခြား Server မှ စစ်ဆေးထားသည်။ Admin အသစ်ခန့်ရန် Neon Auth Identity ရှိပြီးသား Email ကိုသာ အသုံးပြုပါ။</p>
             <TextField value={newAdminEmail} onChange={setNewAdminEmail} placeholder="admin@example.com" type="email" />
@@ -614,7 +642,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               setNewAdminEmail("");
               await Promise.all([refreshOwnerAdmins(), refreshOwnerAudit()]);
             }, "Admin အသစ် ခန့်အပ်ပြီးပါပြီ")}>Admin ခန့်အပ်မည်</ActionButton>
-          </Card>
+          </Card>}
           <Card>
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-extrabold">Admin စာရင်း</h3>
@@ -659,7 +687,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "settlement" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <Card>
             <h3 className="font-extrabold">နေ့စဉ် ငွေရှင်းစာရင်း</h3>
             <TextField type="date" value={settlementDate} onChange={setSettlementDate} placeholder="ရက်စွဲ" />
