@@ -20,7 +20,7 @@ const shopRow = (over = {}) => ({
 const wardRow = (over = {}) => ({ id: WARD, name: "ရပ်ကွက် ၁", delivery_fee_mmk: "1000", delivery_minutes: 20, sort_order: 0, is_active: true, ...over });
 const catRow = (over = {}) => ({ id: CAT, name: "အစားအစာ", icon: "", color: "", photo_url: null, sort_order: 0, is_active: true, is_visible: true, ...over });
 
-function makePool({ role = "admin", updateRows = null, wardShops = 0, commission = null, adminOrders = null, adminItems = null } = {}) {
+function makePool({ role = "admin", updateRows = null, wardShops = 0, commission = null, adminOrders = null, adminItems = null, settlementEntityExists = true } = {}) {
   const seen = [];
   const client = { query: vi.fn(async (sql, args) => {
     if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql) || sql.includes("set_config")) return { rows: [], rowCount: 0 };
@@ -55,6 +55,7 @@ function makePool({ role = "admin", updateRows = null, wardShops = 0, commission
     if (sql.includes("INTO public.shop_categories") || sql.startsWith("UPDATE public.shop_categories")) return { rows: [catRow({ is_visible: args.includes(false) ? false : true })], rowCount: 1 };
     if (sql.includes("FROM public.shop_categories")) return { rows: [catRow()], rowCount: 1 };
     if (sql.startsWith("DELETE FROM public.shop_categories")) return { rows: [{ id: CAT }], rowCount: 1 };
+    if (sql.includes("SELECT EXISTS") && sql.includes("FROM public.orders")) return { rows: [{ has_delivered_activity: settlementEntityExists }], rowCount: 1 };
     if (sql.includes("FROM public.app_settings")) return { rows: [{ commission_percent: commission }], rowCount: 1 };
     if (sql.includes("GROUP BY o.shop_id")) return { rows: [{ entity_id: SHOP, name: "ဆိုင်", delivered: 2, subtotal: "20000", delivery_fees: "2000", cod: "12000", kbzpay: "10000", wave: null, paid: false }], rowCount: 1 };
     if (sql.includes("GROUP BY o.rider_id")) return { rows: [{ entity_id: RIDER, name: "Rider", delivered: 2, subtotal: "20000", delivery_fees: "2000", cod: "12000", paid: true }], rowCount: 1 };
@@ -154,6 +155,15 @@ describe("settlement", () => {
     expect((await call(pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "shop", entityId: SHOP, paid: true })).status).toBe(200);
     expect((await call(pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "shop", entityId: SHOP, paid: false })).status).toBe(200);
     expect((await call(pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "x", entityId: SHOP, paid: true })).status).toBe(400);
+    const noShopActivity = makePool({ settlementEntityExists: false });
+    const rejectedShopMark = await call(noShopActivity.pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "shop", entityId: SHOP, paid: true });
+    expect(rejectedShopMark).toMatchObject({ status: 409, body: { error: "No delivered activity for settlement date" } });
+    expect(noShopActivity.seen.some(([sql]) => sql.includes("INSERT INTO public.settlement_marks"))).toBe(false);
+    const noRiderActivity = makePool({ settlementEntityExists: false });
+    const rejectedRiderMark = await call(noRiderActivity.pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "rider", entityId: RIDER, paid: true });
+    expect(rejectedRiderMark.status).toBe(409);
+    const validRiderMark = makePool();
+    expect((await call(validRiderMark.pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "rider", entityId: RIDER, paid: true })).status).toBe(200);
   });
   it("commission calculated on subtotal only when set", async () => {
     const res = await call(makePool({ commission: "10.00" }).pool, "GET", "/v1/admin/settlement?date=2026-12-27");
