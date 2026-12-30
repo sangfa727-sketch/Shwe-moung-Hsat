@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { validateMigrationFiles } from "../scripts/validate-migrations.mjs";
+import { rollbackAndRethrow } from "../scripts/run-migrations.mjs";
 
 const migration = (version, name, extra = "") => ({
   name: String(version).padStart(4, "0") + "_" + name + ".sql",
@@ -58,6 +59,28 @@ test("rejects unexpected migration filenames", () => {
   const result = validateMigrationFiles([{ name: "README.sql", sql: "SELECT 1;" }]);
   assert.equal(result.ok, false);
   assert.match(result.errors.join(" "), /Unexpected migration filename/);
+});
+
+test("migration 0015 exposes bounded read-only history through an owner-gated API function", async () => {
+  const sql = await readFile(new URL("../db/migrations/0015_migration_status_read_function.sql", import.meta.url), "utf8");
+  assert.match(sql, /CREATE OR REPLACE FUNCTION private\.get_migration_status\(\)/);
+  assert.match(sql, /LANGUAGE sql\s+STABLE\s+SECURITY DEFINER/);
+  assert.match(sql, /SET search_path = pg_catalog, pg_temp/);
+  assert.doesNotMatch(sql, /SET search_path = [^\\n]*public/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION private\.get_migration_status\(\) FROM PUBLIC/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION private\.get_migration_status\(\) TO smh_api_runtime/);
+  assert.match(sql, /CREATE ROLE smh_migration_status_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS/);
+  assert.match(sql, /GRANT SELECT ON TABLE public\.schema_migrations TO smh_migration_status_reader/);
+  assert.match(sql, /ALTER FUNCTION private\.get_migration_status\(\) OWNER TO smh_migration_status_reader/);
+  assert.match(sql, /REVOKE CREATE ON SCHEMA private FROM smh_migration_status_reader/);
+  assert.match(sql, /GRANT smh_migration_status_reader TO CURRENT_USER/);
+  assert.match(sql, /REVOKE smh_migration_status_reader FROM CURRENT_USER/);
+  assert.ok(sql.indexOf("REVOKE ALL ON FUNCTION") < sql.indexOf("ALTER FUNCTION"));
+  assert.ok(sql.indexOf("GRANT EXECUTE ON FUNCTION") < sql.indexOf("ALTER FUNCTION"));
+  assert.match(sql, /'checksumPresent', checksum_sha256 IS NOT NULL/);
+  assert.doesNotMatch(sql, /'checksum'\s*,\s*checksum_sha256/);
+  assert.doesNotMatch(sql, /\b(?:UPDATE|DELETE)\s+public\.schema_migrations\b/i);
+  assert.doesNotMatch(sql, /GRANT SELECT ON TABLE public\.schema_migrations TO (?:PUBLIC|smh_api_runtime)/i);
 });
 
 test("migration 0004 revokes PUBLIC helper execution without granting runtime in the app migration", async () => {
@@ -161,4 +184,56 @@ test("migration 0013 gates App Owner bootstrap on verified designated identity a
   assert.match(sql, /REVOKE ALL ON FUNCTION private\.bootstrap_primary_owner/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION private\.bootstrap_primary_owner\(uuid, text, text\) TO smh_api_runtime/);
   assert.doesNotMatch(sql, /GRANT INSERT .* TO smh_api_runtime/);
+});
+
+
+test("migration rollback preserves the original error when rollback succeeds", async () => {
+  const original = new Error("migration SQL failed");
+  const calls = [];
+  const client = { query: async (sql) => { calls.push(sql); } };
+  await assert.rejects(
+    rollbackAndRethrow(client, original, "Migration 16"),
+    (error) => {
+      assert.match(error.message, /failed and was rolled back: migration SQL failed/);
+      assert.equal(error.cause, original);
+      return true;
+    },
+  );
+  assert.deepEqual(calls, ["ROLLBACK"]);
+});
+
+test("migration rollback reports both errors and uncertain state when rollback fails", async () => {
+  const original = new Error("migration SQL failed");
+  const rollback = new Error("connection lost during rollback");
+  const client = { query: async () => { throw rollback; } };
+  await assert.rejects(
+    rollbackAndRethrow(client, original, "Migration 16"),
+    (error) => {
+      assert.ok(error instanceof AggregateError);
+      assert.match(error.message, /transaction state is uncertain/);
+      assert.match(error.message, /migration SQL failed/);
+      assert.match(error.message, /connection lost during rollback/);
+      assert.equal(error.cause, original);
+      assert.deepEqual(error.errors, [original, rollback]);
+      return true;
+    },
+  );
+});
+
+test("Owner DB Migration source manifest stays synchronized with SQL migration files", async () => {
+  const component = await readFile(new URL("../components/NeonAdmin.tsx", import.meta.url), "utf8");
+  const files = await readdir(new URL("../db/migrations/", import.meta.url));
+  const entries = await Promise.all(files.filter((name) => name.endsWith(".sql")).map(async (name) => ({
+    name,
+    sql: await readFile(new URL("../db/migrations/" + name, import.meta.url), "utf8"),
+  })));
+  const validation = validateMigrationFiles(entries);
+  assert.equal(validation.ok, true, validation.errors.join("\\n"));
+
+  const manifestMatch = /const SOURCE_MIGRATIONS = \[([\s\S]*?)\] as const;/.exec(component);
+  assert.ok(manifestMatch, "NeonAdmin.tsx must declare SOURCE_MIGRATIONS");
+  const manifest = [...manifestMatch[1].matchAll(/\[(\d+),\s*"([a-z0-9_]+)"\]/g)]
+    .map((match) => [Number(match[1]), match[2]]);
+  const source = validation.migrations.map(({ version, name }) => [version, name]);
+  assert.deepEqual(manifest, source, "Owner UI migration manifest must exactly match db/migrations SQL files");
 });

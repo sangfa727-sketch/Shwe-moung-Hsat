@@ -4,6 +4,14 @@
 // set by .github/workflows/pages.yml) so local dev stays at the root.
 const isGitHubPages = process.env.GITHUB_PAGES === "true";
 const basePath = isGitHubPages ? "/Shwe-moung-Hsat" : "";
+const isOwnerAndroid = process.env.NEXT_PUBLIC_OWNER_ANDROID === "true";
+const appEnvironment = (process.env.NEXT_PUBLIC_APP_ENV ?? "").trim().toLowerCase();
+
+if (isOwnerAndroid && !["development", "production"].includes(appEnvironment)) {
+  throw new Error(
+    "Owner Android builds require NEXT_PUBLIC_APP_ENV to be exactly 'development' or 'production'.",
+  );
+}
 
 const nextConfig = {
   output: "export",

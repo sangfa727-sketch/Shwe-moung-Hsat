@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import type { AppState, MenuItem, Order, Shop, Ward } from "@/lib/types";
 import {
   addToCart, cartTotals, clearCart, etaMinutes, formatMMK,
@@ -19,10 +20,6 @@ import {
 } from "@/lib/order-logic";
 import { riderActiveDeliveries } from "@/lib/rider-logic";
 import { customerVisibleShops, isShopApproved } from "@/lib/shop-registration";
-import { Checkout, CustomerOrders, OwnerOrders } from "./Orders";
-import { Admin } from "./Admin";
-import { Owner } from "./Owner";
-import { AuthScreen, NeonAuthScreen } from "./Auth";
 import { isNeonAuthConfigured, neonAuth } from "@/lib/neon-auth";
 import { fetchNeonProfile } from "@/lib/api-client";
 import {
@@ -35,13 +32,26 @@ import {
   fetchRemoteSlice, getSupabase, mergeRemoteSlice,
   syncStateDiff, visibleTabs, type Profile,
 } from "@/lib/supabase";
-import { RiderView } from "./Rider";
-import { NeonAdmin } from "./NeonAdmin";
 import { CategoryIcon, Chip, ConfirmDialog, EmptyState, LogoMark, PinIcon, PrimaryBtn, Sheet, SplashScreen, Stepper, artClass, inputCls } from "./ui";
 import {
   ALL_CATEGORY_NAME, categoryColor, categoryNamesForShop,
   ensureShopCategories, shopMatchesCategory,
 } from "@/lib/shop-categories";
+
+const viewFallback = () => (
+  <div className="space-y-2 px-3.5 pt-4" aria-label="ဖွင့်နေပါသည်">
+    {[0,1,2].map(i=>(<div key={i} className="skeleton h-24 rounded-[22px]" />))}
+  </div>
+);
+const Checkout = dynamic(() => import("./Orders").then(m => m.Checkout), { ssr: false, loading: viewFallback });
+const CustomerOrders = dynamic(() => import("./Orders").then(m => m.CustomerOrders), { ssr: false, loading: viewFallback });
+const Owner = dynamic(() => import("./Owner").then(m => m.Owner), { ssr: false, loading: viewFallback });
+const Admin = dynamic(() => import("./Admin").then(m => m.Admin), { ssr: false, loading: viewFallback });
+const RiderView = dynamic(() => import("./Rider").then(m => m.RiderView), { ssr: false, loading: viewFallback });
+const AuthScreen = dynamic(() => import("./Auth").then(m => m.AuthScreen), { ssr: false, loading: viewFallback });
+const NeonAuthScreen = dynamic(() => import("./Auth").then(m => m.NeonAuthScreen), { ssr: false, loading: viewFallback });
+const OwnerOrders = dynamic(() => import("./Orders").then(m => m.OwnerOrders), { ssr: false, loading: viewFallback });
+const NeonAdmin = dynamic(() => import("./NeonAdmin").then(m => m.NeonAdmin), { ssr: false, loading: viewFallback });
 
 type View = "home" | "cart" | "checkout" | "orders" | "owner" | "admin" | "rider" | "profile";
 
@@ -420,7 +430,7 @@ export default function App() {
 
   const cartBarVisible = totals.itemCount > 0 && view === "home";
   return (
-    <div className={`app-column mx-auto min-h-dvh w-full max-w-[440px] ${cartBarVisible ? "pb-52" : "pb-28"}`}>
+    <div className={`app-column mx-auto min-h-dvh w-full max-w-[440px] md:max-w-[720px] ${cartBarVisible ? "pb-52" : "pb-28"}`}>
       <header className="glass-header sticky top-0 z-30 text-ink">
         <div className="px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="flex items-center justify-between gap-2">
@@ -567,7 +577,7 @@ export default function App() {
       )}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" aria-label="အဓိက မီနူး">
-        <div className="glass-nav mx-auto grid w-full max-w-[416px] rounded-[30px] px-1.5 py-1.5"
+        <div className="glass-nav mx-auto grid w-full max-w-[416px] md:max-w-[560px] rounded-[30px] px-1.5 py-1.5"
           style={{ gridTemplateColumns: `repeat(${[tabs.home, tabs.cart, tabs.orders, tabs.owner, tabs.admin].filter(Boolean).length}, minmax(0, 1fr))` }}>
           {(([
             ["home", "ဆိုင်များ", "⌂", 0, tabs.home],
@@ -734,7 +744,7 @@ function Home({ state, setState, selectedWard, onOpenShop, showToast }: {
         <Chip testId="fav-only" active={favOnly} onClick={() => setFavOnly(!favOnly)}>♥ အကြိုက်ဆုံးသာ</Chip>
       </div>
 
-      <section aria-label="ဆိုင်စာရင်း" className="space-y-2">
+      <section aria-label="ဆိုင်စာရင်း" className="grid gap-2 md:grid-cols-2">
         {shops.length === 0 && (
           <EmptyState title={favOnly ? "အကြိုက်ဆုံး ဆိုင် မရှိသေးပါ" : "ဆိုင် မတွေ့ပါ"}
             body={favOnly ? "ဆိုင်ကတ်မှာ ♥ ကို နှိပ်ပြီး အကြိုက်ဆုံး ဆိုင် သိမ်းထားလို့ရပါတယ်။" : "ရှာထားတာ သို့မဟုတ် ရွေးထားတဲ့ အမျိုးအစားနဲ့ ကိုက်ညီတဲ့ ဆိုင် မရှိသေးပါ။"} />

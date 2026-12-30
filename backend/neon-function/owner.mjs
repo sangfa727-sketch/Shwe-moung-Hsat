@@ -5,12 +5,32 @@ import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const err = (status, error) => ({ status, body: { error } });
 
+function isValidMigrationStatus(status) {
+  if (!status || typeof status !== "object" || Array.isArray(status)
+    || !Number.isSafeInteger(status.latestVersion) || status.latestVersion < 0
+    || !Array.isArray(status.migrations)) return false;
+
+  let previousVersion = 0;
+  for (const row of status.migrations) {
+    if (!row || typeof row !== "object" || Array.isArray(row)
+      || !Number.isSafeInteger(row.version) || row.version <= previousVersion
+      || typeof row.name !== "string" || !/^[a-z0-9_]{1,100}$/.test(row.name)
+      || typeof row.appliedAt !== "string" || !Number.isFinite(Date.parse(row.appliedAt))
+      || typeof row.checksumPresent !== "boolean") return false;
+    previousVersion = row.version;
+  }
+
+  // Gaps are valid diagnostic data: the UI must be able to display and flag them.
+  return status.latestVersion === previousVersion;
+}
+
 export async function handleOwner({ pool, user, method, url, body }) {
   const path = url.pathname;
   const isAdmins = path === "/v1/owner/admins";
   const isAudit = path === "/v1/owner/audit";
+  const isMigrationStatus = path === "/v1/owner/migrations";
   const adminItem = path.match(/^\/v1\/owner\/admins\/([^/]+)$/);
-  if (!isAdmins && !isAudit && !adminItem) return null;
+  if (!isAdmins && !isAudit && !isMigrationStatus && !adminItem) return null;
   if (!user) return err(401, "Unauthorized");
 
   try {
@@ -20,6 +40,15 @@ export async function handleOwner({ pool, user, method, url, body }) {
         [user.id],
       );
       if (!owner.rowCount) return err(403, "App Owner authority required");
+
+      if (isMigrationStatus && method === "GET") {
+        const result = await client.query("SELECT private.get_migration_status() AS status");
+        const status = result.rows[0]?.status;
+        if (!isValidMigrationStatus(status)) return err(503, "Migration status is unavailable");
+        const environment = process.env.APP_ENV === "development" || process.env.APP_ENV === "production"
+          ? process.env.APP_ENV : "unknown";
+        return { status: 200, body: { ...status, environment } };
+      }
 
       if (isAdmins && method === "GET") {
         const rows = await client.query(

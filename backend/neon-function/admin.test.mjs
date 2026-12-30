@@ -161,3 +161,32 @@ describe("settlement", () => {
     expect(res.body.shops[0].commissionMmk).toBe(2000);
   });
 });
+
+describe("category image upload", () => {
+  it("requires the Admin role and uploads binary content outside the database transaction", async () => {
+    const { pool } = makePool();
+    const bytes = Buffer.from("validated-image-bytes");
+    const uploadImage = vi.fn(async ({ contentType, bytes: received }) => ({
+      photoUrl: "https://storage.example.test/smh-category-images/categories/test.jpg",
+      objectKey: "categories/test.jpg", sizeBytes: received.length, contentType,
+    }));
+    const result = await handleAdmin({
+      pool, user: user(ADMIN), method: "PUT", url: url("/v1/admin/categories/images"),
+      imageBytes: bytes, imageContentType: "image/jpeg", uploadImage,
+    });
+    expect(result.status).toBe(201);
+    expect(result.body.photoUrl).toContain("categories/test.jpg");
+    expect(uploadImage).toHaveBeenCalledWith({ contentType: "image/jpeg", bytes });
+  });
+
+  it("does not upload when the account is not an Admin", async () => {
+    const { pool } = makePool({ role: "customer" });
+    const uploadImage = vi.fn();
+    const result = await handleAdmin({
+      pool, user: user(OTHER), method: "PUT", url: url("/v1/admin/categories/images"),
+      imageBytes: Buffer.from("image"), imageContentType: "image/jpeg", uploadImage,
+    });
+    expect(result.status).toBe(403);
+    expect(uploadImage).not.toHaveBeenCalled();
+  });
+});

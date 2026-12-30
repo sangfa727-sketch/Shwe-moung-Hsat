@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, Order } from "@/lib/types";
 import { formatMMK } from "@/lib/logic";
 import { STATUS_LABELS } from "@/lib/order-logic";
@@ -9,21 +9,55 @@ import {
   deleteNeonAdminCategory, deleteNeonAdminWard, getNeonAdminSettlement,
   listNeonAdminCategories, listNeonAdminRiders, listNeonAdminShops,
   listNeonAdminWards, markNeonAdminSettlement, reviewNeonAdminShop,
-  updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider,
-  listNeonOwnerAdmins, listNeonOwnerAudit, appointNeonAdmin, revokeNeonAdmin,
+  updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider, uploadNeonAdminCategoryImage,
+  listNeonOwnerAdmins, listNeonOwnerAudit, appointNeonAdmin, revokeNeonAdmin, getNeonOwnerMigrationStatus,
   type NeonAdminCategory, type NeonAdminRider, type NeonAdminShop,
-  type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin, type NeonOwnerAuditEvent,
+  type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin, type NeonOwnerAuditEvent, type NeonMigrationStatus,
 } from "@/lib/neon-admin";
 import { listNeonAdminOrders } from "@/lib/neon-orders";
-import { EmptyState } from "./ui";
+import { CategoryIcon, EmptyState } from "./ui";
+import { CATEGORY_ICON_OPTIONS, CATEGORY_COLOR_OPTIONS, type CategoryIconKey } from "@/lib/shop-categories";
+import { clampCategoryPhotoOffset } from "@/lib/category-photo-crop";
+
+async function makeCategoryCrop(dataUrl: string, zoom: number, offset: { x: number; y: number }): Promise<File> {
+  const image = new Image();
+  image.src = dataUrl;
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error("ပုံဖတ်မရပါ"));
+  });
+  const size = 512;
+  const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight) * zoom;
+  const width = image.naturalWidth * scale;
+  const height = image.naturalHeight * scale;
+  const canvas = document.createElement("canvas");
+  canvas.width = size; canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("ပုံပြင်ဆင်၍ မရပါ");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, size, size);
+  const imageAspect = image.naturalWidth / image.naturalHeight;
+  context.drawImage(image, (size - width) / 2 + clampCategoryPhotoOffset(offset.x, zoom, imageAspect, "x") * size,
+    (size - height) / 2 + clampCategoryPhotoOffset(offset.y, zoom, imageAspect, "y") * size, width, height);
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("ပုံထုတ်မရပါ")), "image/jpeg", 0.88));
+  return new File([blob], "category.jpg", { type: "image/jpeg" });
+}
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
-type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner";
+type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner" | "migrations";
 const TABS: [Tab, string][] = [
   ["dashboard", "ပင်မ"], ["orders", "Order"], ["shops", "ဆိုင်"], ["riders", "Rider"],
-  ["wards", "ရပ်ကွက်"], ["categories", "အမျိုးအစား"], ["settlement", "ငွေရှင်း"], ["owner", "Owner / Admin"],
+  ["wards", "ရပ်ကွက်"], ["categories", "အမျိုးအစား"], ["settlement", "ငွေရှင်း"], ["owner", "Owner / Admin"], ["migrations", "DB Migration"],
 ];
 const STATUS_FILTERS = ["all", "pending", "accepted", "preparing", "ready", "assigned", "picked_up", "delivery_failed", "delivered", "rejected", "cancelled"];
+const SOURCE_MIGRATIONS = [
+  [1, "core_schema"], [2, "role_registration_requests"], [3, "single_role_per_account"],
+  [4, "restrict_customer_role_helper"], [5, "migration_checksums"], [6, "signed_customer_bootstrap"],
+  [7, "catalogue_read_grants"], [8, "customer_account_grants"], [9, "order_core_grants"],
+  [10, "rider_api_grants"], [11, "admin_settlement"], [12, "app_owner_authority"],
+  [13, "primary_owner_self_registration"], [14, "shop_owner_management_read_grants"],
+  [15, "migration_status_read_function"],
+] as const;
 
 function todayYangon() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Yangon" });
@@ -32,13 +66,13 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : "လုပ်ဆောင်ချက် မအောင်မြင်ပါ။ ပြန်စစ်ပြီး ထပ်ကြိုးစားပါ။";
 }
 function Card({ children }: { children: React.ReactNode }) {
-  return <section className="card-premium space-y-3 rounded-[16px] p-3.5">{children}</section>;
+  return <section data-card className="card-premium relative isolate space-y-3 overflow-hidden rounded-[20px] p-4">{children}</section>;
 }
 function ActionButton({ children, onClick, disabled = false, danger = false }: {
   children: React.ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean;
 }) {
-  return <button type="button" disabled={disabled} onClick={onClick}
-    className={`min-h-[44px] rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.98] disabled:opacity-45 ${danger ? "bg-danger-soft text-danger ring-danger/25" : "bg-teal text-primary-pale ring-teal/30"}`}>
+  return <button type="button" disabled={disabled} onClick={(e)=>{e.stopPropagation();onClick();}}
+    className={`min-h-[44px] rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.98] disabled:opacity-45 ${danger ? "bg-danger-soft text-danger ring-danger/25" : "btn-sheen bg-teal text-primary-pale ring-teal/30"}`}>
     {children}
   </button>;
 }
@@ -49,6 +83,11 @@ function TextField({ value, onChange, placeholder, type = "text" }: {
     placeholder={placeholder} className="min-h-[46px] w-full rounded-xl bg-white px-3 text-sm text-ink ring-1 ring-primary/20 outline-none focus:ring-2 focus:ring-primary/50" />;
 }
 
+function AddToggle({title,open,onToggle}:{title:string;open:boolean;onToggle:()=>void}){
+  return <button type="button" aria-expanded={open} onClick={(e)=>{e.stopPropagation();onToggle();}}
+    className="flex min-h-[52px] w-full items-center justify-between btn-sheen rounded-2xl bg-teal px-4 text-left text-sm font-extrabold text-primary-pale shadow-primary transition active:scale-[0.99]">
+    <span>{title}</span><span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-lg">{open?"×":"+"}</span></button>;
+}
 export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   state: AppState; setState: SetState; showToast: (message: string) => void; isAppOwner?: boolean;
 }) {
@@ -69,16 +108,30 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [newWardFee, setNewWardFee] = useState("1000");
   const [newWardMinutes, setNewWardMinutes] = useState("20");
   const [newCategoryName, setNewCategoryName] = useState("");
-  const [newCategoryIcon, setNewCategoryIcon] = useState("");
-  const [newCategoryColor, setNewCategoryColor] = useState("");
+  const [newCategoryIcon, setNewCategoryIcon] = useState<CategoryIconKey>("bowl");
+  const [newCategoryColor, setNewCategoryColor] = useState("turmeric");
+  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
+  const [categoryImagePreview, setCategoryImagePreview] = useState<string | null>(null);
+  const [categoryImageReading, setCategoryImageReading] = useState(false);
+  const categoryImageReader = useRef<FileReader | null>(null);
+  const [categoryPhotoZoom, setCategoryPhotoZoom] = useState(1);
+  const [categoryPhotoOffset, setCategoryPhotoOffset] = useState({ x: 0, y: 0 });
+  const categoryPointers = useRef(new Map<number, { x: number; y: number }>());
+  const categoryGesture = useRef<{ mode: "pan" | "pinch"; x: number; y: number; offsetX: number; offsetY: number; distance: number; zoom: number } | null>(null);
   const [settlementDate, setSettlementDate] = useState(todayYangon);
   const [settlement, setSettlement] = useState<NeonSettlementReport | null>(null);
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
   const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
   const [ownerAdmins, setOwnerAdmins] = useState<NeonOwnerAdmin[]>([]);
   const [ownerAudit, setOwnerAudit] = useState<NeonOwnerAuditEvent[]>([]);
+  const [migrationStatus, setMigrationStatus] = useState<NeonMigrationStatus | null>(null);
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [revokeAdminId, setRevokeAdminId] = useState<string | null>(null);
+  const [openPanel, setOpenPanel] = useState<"ward"|"category"|"admin"|null>(null);
+  const [editingCategoryId, setEditingCategoryId] = useState<string|null>(null);
+  const [editCategoryName, setEditCategoryName] = useState("");
+  const [editCategoryFile, setEditCategoryFile] = useState<File|null>(null);
+  const [editCategoryPreview, setEditCategoryPreview] = useState<string|null>(null);
 
   const activeRiders = useMemo(() => riders.filter((rider) => rider.isActive && rider.isOnline), [riders]);
   useEffect(() => {
@@ -116,6 +169,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   async function refreshSettlement(date = settlementDate) { setSettlement(await getNeonAdminSettlement(date)); }
   async function refreshOwnerAdmins() { setOwnerAdmins(await listNeonOwnerAdmins()); }
   async function refreshOwnerAudit() { setOwnerAudit(await listNeonOwnerAudit()); }
+  async function refreshMigrationStatus() { setMigrationStatus(await getNeonOwnerMigrationStatus()); }
 
   useEffect(() => {
     let alive = true;
@@ -181,15 +235,26 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   }
 
   const orderList = ordersStatus === "all" ? state.orders : state.orders.filter((order) => order.status === ordersStatus);
-  const visibleTabs = isAppOwner ? TABS : TABS.filter(([value]) => value !== "owner");
+  const visibleTabs = isAppOwner ? TABS : TABS.filter(([value]) => value !== "owner" && value !== "migrations");
   const tabLabel = visibleTabs.find(([value]) => value === tab)?.[1] ?? "စီမံခန့်ခွဲမှု";
+  const pendingSourceMigrations = SOURCE_MIGRATIONS.filter(([version]) =>
+    !migrationStatus?.migrations.some((row) => row.version === version));
+  const nullChecksumCount = migrationStatus?.migrations.filter((row) => !row.checksumPresent).length ?? 0;
+  const migrationNameDrift = migrationStatus?.migrations.filter((row) => {
+    const source = SOURCE_MIGRATIONS.find(([version]) => version === row.version);
+    return !source || source[1] !== row.name;
+  }) ?? [];
+  const migrationHistoryGaps = migrationStatus
+    ? SOURCE_MIGRATIONS.filter(([version]) => version <= migrationStatus.latestVersion
+      && !migrationStatus.migrations.some((row) => row.version === version))
+    : [];
 
   return (
     <div className="rise space-y-3" data-testid="neon-admin">
-      <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-full bg-teal p-1 shadow-lg" role="tablist" aria-label="Admin အပိုင်းများ">
+      <div className="no-scrollbar flex gap-1 overflow-x-auto glass-owner-nav rounded-full p-1" role="tablist" aria-label="Admin အပိုင်းများ">
         {visibleTabs.map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value}
-            data-testid={`neon-admin-tab-${value}`} onClick={() => setTab(value)}
+            data-testid={`neon-admin-tab-${value}`} onClick={(e) => { e.stopPropagation(); setOpenPanel(null); setEditingCategoryId(null); setTab(value); if (value === "migrations" && isAppOwner && !migrationStatus && !busy) void runAction("migration-status-refresh", refreshMigrationStatus, "Migration အခြေအနေ ဖတ်ပြီးပါပြီ"); }}
             className={`min-h-[44px] shrink-0 rounded-full px-3 text-sm font-extrabold ${tab === value ? "primary-grad text-primary-ink" : "text-white/65"}`}>
             {label}{value === "shops" && pendingShopCount ? ` (${pendingShopCount})` : ""}
           </button>
@@ -202,7 +267,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       {error && <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm font-semibold text-danger">{error}</p>}
 
       {tab === "dashboard" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <Card>
             <h3 className="font-extrabold">လက်ရှိလုပ်ငန်းအခြေအနေ</h3>
             <p className="text-xs text-ink/50">Dashboard Order အရေအတွက်သည် လက်ရှိဖတ်ထားသော Order များအပေါ် အခြေခံသည်။ ငွေရှင်းစာရင်းသည် Server aggregate ဖြစ်သည်။</p>
@@ -225,7 +290,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "orders" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <div className="flex gap-2">
             <select value={ordersStatus} onChange={(event) => setOrdersStatus(event.target.value)} className="min-h-[46px] flex-1 rounded-xl bg-white px-3 text-sm ring-1 ring-primary/20">
               {STATUS_FILTERS.map((value) => <option key={value} value={value}>{value === "all" ? "Order အားလုံး" : STATUS_LABELS[value as keyof typeof STATUS_LABELS] ?? value}</option>)}
@@ -268,7 +333,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "shops" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <select value={shopStatus} onChange={(event) => {
             const value = event.target.value as typeof shopStatus; setShopStatus(value);
             void runAction("shops-refresh", () => refreshShops(value), "ဆိုင်စာရင်း ပြန်ဖတ်ပြီးပါပြီ");
@@ -299,7 +364,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "riders" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <p className="rounded-xl bg-primary-soft p-3 text-sm text-teal">Rider account/resource များကို သီးခြား Admin provisioning ဖြင့်သာ ဖန်တီး/ပြင်ဆင်သည်။ App မှ self-register သို့မဟုတ် role ပြောင်းခြင်း မပြုနိုင်ပါ။</p>
           <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("riders-refresh", refreshRiders, "Rider စာရင်း ပြန်ဖတ်ပြီးပါပြီ")}>Rider စာရင်း ပြန်ဖတ်</ActionButton>
           {riders.length === 0 && <EmptyState title="Rider မရှိသေးပါ" body="Admin က provision လုပ်ထားသော Rider resource မရှိသေးပါ။" />}
@@ -313,9 +378,9 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "wards" && (
-        <div className="space-y-3">
-          <Card>
-            <h3 className="font-extrabold">ရပ်ကွက် အသစ်ထည့်ရန်</h3>
+        <div className="owner-section space-y-3">
+          <AddToggle title="ရပ်ကွက် အသစ်ထည့်ရန်" open={openPanel==="ward"} onToggle={()=>setOpenPanel(openPanel==="ward"?null:"ward")} />
+          {openPanel==="ward" && <Card>
             <TextField value={newWardName} onChange={setNewWardName} placeholder="ရပ်ကွက်အမည်" />
             <div className="grid grid-cols-2 gap-2">
               <TextField type="number" value={newWardFee} onChange={setNewWardFee} placeholder="ပို့ခ (ကျပ်)" />
@@ -325,7 +390,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               await createNeonAdminWard({ name: newWardName.trim(), deliveryFeeMmk: Number(newWardFee), deliveryMinutes: Number(newWardMinutes) });
               setNewWardName(""); await refreshWards();
             }, "ရပ်ကွက် အသစ်ကို သိမ်းပြီးပါပြီ")}>ထည့်မည်</ActionButton>
-          </Card>
+          </Card>}
           {wards.map((ward) => (
             <Card key={ward.id}>
               <div className="flex items-center justify-between gap-2"><b>{ward.name}</b><span className="text-xs text-ink/55">{ward.isActive ? "Active" : "Inactive"}</span></div>
@@ -347,23 +412,167 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "categories" && (
-        <div className="space-y-3">
-          <Card>
-            <h3 className="font-extrabold">အမျိုးအစား အသစ်ထည့်ရန်</h3>
+        <div className="owner-section space-y-3">
+          <AddToggle title="အမျိုးအစား အသစ်ထည့်ရန်" open={openPanel==="category"} onToggle={()=>setOpenPanel(openPanel==="category"?null:"category")} />
+          {openPanel==="category" && <Card>
             <TextField value={newCategoryName} onChange={setNewCategoryName} placeholder="အမျိုးအစားအမည်" />
-            <div className="grid grid-cols-2 gap-2">
-              <TextField value={newCategoryIcon} onChange={setNewCategoryIcon} placeholder="Icon key (optional)" />
-              <TextField value={newCategoryColor} onChange={setNewCategoryColor} placeholder="Color key (optional)" />
+            <div className="space-y-2">
+              <label className="block text-sm font-bold" htmlFor="owner-category-image">အမျိုးအစားပုံ Upload (JPG / PNG / WebP · 5 MB အောက်)</label>
+              <input id="owner-category-image" type="file" accept="image/jpeg,image/png,image/webp"
+                disabled={Boolean(busy) || categoryImageReading} className="block min-h-[44px] w-full rounded-xl bg-white p-2 text-sm ring-1 ring-primary/20"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (!file) return;
+                  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) {
+                    event.currentTarget.value = ""; setError("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ"); return;
+                  }
+                  categoryImageReader.current?.abort();
+                  setCategoryImageFile(file); setCategoryImagePreview(null); setCategoryImageReading(true);
+                  setCategoryPhotoZoom(1); setCategoryPhotoOffset({ x: 0, y: 0 }); setError("");
+                  const reader = new FileReader();
+                  categoryImageReader.current = reader;
+                  reader.onload = () => {
+                    if (categoryImageReader.current !== reader) return;
+                    setCategoryImagePreview(typeof reader.result === "string" ? reader.result : null);
+                    setCategoryImageReading(false); categoryImageReader.current = null;
+                  };
+                  reader.onerror = () => {
+                    if (categoryImageReader.current !== reader) return;
+                    setCategoryImageFile(null); setCategoryImagePreview(null);
+                    setCategoryImageReading(false); categoryImageReader.current = null;
+                    setError("ပုံ Preview ဖတ်မရပါ။ ထပ်ရွေးပါ။");
+                  };
+                  reader.readAsDataURL(file);
+                }} />
+              {categoryImagePreview && (
+                <div className="space-y-2">
+                  <div className="mx-auto h-52 w-52 touch-none overflow-hidden rounded-full border-2 border-primary/20 bg-white"
+                    aria-label="ပုံကို လက်ချောင်းဖြင့် ချုံ့ချဲ့ပြီး နေရာရွှေ့ရန်"
+                    onPointerDown={(event) => {
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      const pointers = categoryPointers.current;
+                      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+                      if (pointers.size === 1) {
+                        categoryGesture.current = { mode: "pan", x: event.clientX, y: event.clientY, offsetX: categoryPhotoOffset.x, offsetY: categoryPhotoOffset.y, distance: 0, zoom: categoryPhotoZoom };
+                      } else if (pointers.size === 2) {
+                        const pair = [...pointers.values()];
+                        categoryGesture.current = { mode: "pinch", x: 0, y: 0, offsetX: categoryPhotoOffset.x, offsetY: categoryPhotoOffset.y,
+                          distance: Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y), zoom: categoryPhotoZoom };
+                      }
+                    }}
+                    onPointerMove={(event) => {
+                      const pointers = categoryPointers.current;
+                      if (!pointers.has(event.pointerId)) return;
+                      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+                      const gesture = categoryGesture.current;
+                      if (!gesture) return;
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      const previewImage = event.currentTarget.querySelector("img");
+                      const imageAspect = previewImage?.naturalHeight ? previewImage.naturalWidth / previewImage.naturalHeight : 1;
+                      if (pointers.size >= 2 && gesture.mode === "pinch") {
+                        const pair = [...pointers.values()];
+                        const distance = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
+                        const next = Math.min(3, Math.max(0.5, gesture.zoom * distance / Math.max(1, gesture.distance)));
+                        setCategoryPhotoZoom(next);
+                        setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(gesture.offsetX, next, imageAspect, "x"), y: clampCategoryPhotoOffset(gesture.offsetY, next, imageAspect, "y") });
+                      } else if (pointers.size === 1 && gesture.mode === "pan") {
+                        const dx = (event.clientX - gesture.x) / rect.width;
+                        const dy = (event.clientY - gesture.y) / rect.height;
+                        setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(gesture.offsetX + dx, categoryPhotoZoom, imageAspect, "x"), y: clampCategoryPhotoOffset(gesture.offsetY + dy, categoryPhotoZoom, imageAspect, "y") });
+                      }
+                    }}
+                    onPointerUp={(event) => {
+                      const pointers = categoryPointers.current;
+                      pointers.delete(event.pointerId);
+                      if (pointers.size === 1) {
+                        const remaining = [...pointers.values()][0];
+                        categoryGesture.current = { mode: "pan", x: remaining.x, y: remaining.y, offsetX: categoryPhotoOffset.x, offsetY: categoryPhotoOffset.y, distance: 0, zoom: categoryPhotoZoom };
+                      } else categoryGesture.current = null;
+                    }}
+                    onPointerCancel={(event) => { categoryPointers.current.delete(event.pointerId); categoryGesture.current = null; }}>
+                    <img src={categoryImagePreview} alt="အမျိုးအစားပုံ Crop Preview" draggable={false}
+                      className="h-full w-full select-none object-contain"
+                      style={{ transform: `translate(${categoryPhotoOffset.x * 100}%, ${categoryPhotoOffset.y * 100}%) scale(${categoryPhotoZoom})` }} />
+                  </div>
+                  <p className="text-center text-xs font-semibold text-ink/65">ပုံပေါ်တွင် လက်ချောင်းနှစ်ချောင်းဖြင့် ချုံ့/ချဲ့၊ တစ်ချောင်းဖြင့် ဆွဲရွှေ့ပါ။</p>
+                </div>
+              )}
+              {categoryImageFile && <div className="flex items-center gap-3 text-xs text-ink/60">
+                <span>{categoryImageFile.name} · {(categoryImageFile.size / 1024).toFixed(0)} KB</span>
+                <button type="button" className="underline" disabled={Boolean(busy)} onClick={() => {
+                  categoryImageReader.current?.abort(); categoryImageReader.current = null;
+                  setCategoryImageReading(false); setCategoryImageFile(null); setCategoryImagePreview(null);
+                  const el = document.getElementById("owner-category-image") as HTMLInputElement | null; if (el) el.value = "";
+                }}>ပုံဖယ်ရှား</button>
+              </div>}
+              <p className="text-xs text-ink/55">ပုံကို Preview ကြည့်ပြီး သိမ်းချိန်တွင် Storage သို့ Upload လုပ်ပါမည်။</p>
             </div>
-            <ActionButton disabled={!newCategoryName.trim() || Boolean(busy)} onClick={() => void runAction("category-create", async () => {
-              await createNeonAdminCategory({ name: newCategoryName.trim(), icon: newCategoryIcon, color: newCategoryColor });
-              setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor(""); await refreshCategories();
+            <div className="flex items-center gap-3 rounded-2xl bg-primary/5 p-3">
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full"
+                style={{ background: CATEGORY_COLOR_OPTIONS.find((item) => item.key === newCategoryColor)?.bg ?? "#fbe3a1" }}>
+                {categoryImagePreview ? <img src={categoryImagePreview} alt="အမျိုးအစားပုံ Preview" className="h-full w-full object-cover" /> : <CategoryIcon icon={newCategoryIcon} size={38} />}
+              </span>
+              <div className="min-w-0"><p className="font-extrabold">{newCategoryName.trim() || "အမျိုးအစား နမူနာ"}</p><p className="text-xs text-ink/55">Customer ဘက်တွင် ပေါ်မည့်ပုံစံ</p></div>
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-bold">ပုံသင်္ကေတ ရွေးရန်</p>
+              <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label="ပုံသင်္ကေတ ရွေးရန်">
+                {CATEGORY_ICON_OPTIONS.map((option) => (
+                  <button key={option.key} type="button" role="radio" aria-checked={newCategoryIcon === option.key}
+                    aria-label={option.label} title={option.label} disabled={Boolean(busy)}
+                    onClick={() => setNewCategoryIcon(option.key)}
+                    className="flex min-h-12 items-center justify-center rounded-xl bg-white ring-1 ring-primary/20"
+                    style={{ boxShadow: newCategoryIcon === option.key ? "0 0 0 2px #0f5e5c" : undefined }}>
+                    <CategoryIcon icon={option.key} size={30} />
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-ink/55">{CATEGORY_ICON_OPTIONS.find((option) => option.key === newCategoryIcon)?.label}</p>
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-bold">အရောင် ရွေးရန်</p>
+              <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="အရောင် ရွေးရန်">
+                {CATEGORY_COLOR_OPTIONS.map((option) => (
+                  <button key={option.key} type="button" role="radio" aria-checked={newCategoryColor === option.key}
+                    aria-label={option.label} title={option.label} disabled={Boolean(busy)}
+                    onClick={() => setNewCategoryColor(option.key)}
+                    className="h-11 w-11 rounded-full ring-1 ring-black/10"
+                    style={{ background: option.bg, boxShadow: newCategoryColor === option.key ? `0 0 0 2.5px ${option.ink}` : undefined }} />
+                ))}
+              </div>
+              <p className="text-xs text-ink/55">{CATEGORY_COLOR_OPTIONS.find((option) => option.key === newCategoryColor)?.label}</p>
+            </div>
+            <ActionButton disabled={!newCategoryName.trim() || Boolean(busy) || categoryImageReading || Boolean(categoryImageFile && !categoryImagePreview)} onClick={() => void runAction("category-create", async () => {
+              const croppedFile = categoryImageFile && categoryImagePreview ? await makeCategoryCrop(categoryImagePreview, categoryPhotoZoom, categoryPhotoOffset) : null;
+              const uploaded = croppedFile ? await uploadNeonAdminCategoryImage(croppedFile) : null;
+              await createNeonAdminCategory({ name: newCategoryName.trim(), icon: newCategoryIcon, color: newCategoryColor, photoUrl: uploaded?.photoUrl ?? null });
+              setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("turmeric"); setCategoryImageFile(null); setCategoryImagePreview(null); setCategoryPhotoZoom(1); setCategoryPhotoOffset({ x: 0, y: 0 }); await refreshCategories();
             }, "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>ထည့်မည်</ActionButton>
-          </Card>
+          </Card>}
           {categories.map((category) => (
             <Card key={category.id}>
-              <div className="flex items-center justify-between gap-2"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
-              <p className="text-xs text-ink/55">{category.icon} · {category.color} · {category.isActive ? "Active" : "Inactive"}</p>
+              <button type="button" aria-label={`${category.name} ပြင်ရန်`} title="ပြင်ရန်"
+                onClick={(e)=>{e.stopPropagation();setEditingCategoryId(editingCategoryId===category.id?null:category.id);setEditCategoryName(category.name);setEditCategoryFile(null);setEditCategoryPreview(null);}}
+                className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-primary-soft text-base shadow ring-1 ring-primary/25 transition active:scale-95">✏️</button>
+              <div className="flex items-center justify-between gap-2 pr-12"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
+              {editingCategoryId===category.id && <div className="space-y-3 rounded-2xl bg-white/80 p-3 ring-1 ring-primary/20" onClick={(e)=>e.stopPropagation()}>
+                <div className="flex items-center justify-between"><b className="text-sm">အမျိုးအစား ပြင်ရန်</b>
+                <button type="button" aria-label="ပိတ်ရန်" onClick={()=>setEditingCategoryId(null)} className="flex h-9 w-9 items-center justify-center rounded-full bg-ink/5 font-bold">×</button></div>
+                <TextField value={editCategoryName} onChange={setEditCategoryName} placeholder="အမျိုးအစားအမည်" />
+                <label className="block text-sm font-bold">ပုံ အသစ်လဲရန် (JPG/PNG/WebP · 5MB အောက်)
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="mt-2 block min-h-[44px] w-full rounded-xl bg-white p-2 text-sm ring-1 ring-primary/20"
+                  onChange={(e)=>{const f=e.currentTarget.files?.[0];if(!f)return;if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>5*1024*1024){setError("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ");return;}setEditCategoryFile(f);const r=new FileReader();r.onload=()=>setEditCategoryPreview(typeof r.result==="string"?r.result:null);r.readAsDataURL(f);}} /></label>
+                {(editCategoryPreview||category.photoUrl) && <img src={editCategoryPreview??category.photoUrl??""} alt="" className="mx-auto h-24 w-24 rounded-full object-cover ring-2 ring-primary/25" />}
+                <ActionButton disabled={!editCategoryName.trim()||Boolean(busy)} onClick={()=>void runAction(`category-edit-${category.id}`,async()=>{
+                  const up=editCategoryFile?await uploadNeonAdminCategoryImage(editCategoryFile):null;
+                  await updateNeonAdminCategory(category.id,{name:editCategoryName.trim(),...(up?{photoUrl:up.photoUrl}:{})});
+                  setEditingCategoryId(null);await refreshCategories();
+                },"အမျိုးအစား ပြင်ပြီးပါပြီ")}>သိမ်းမည်</ActionButton>
+              </div>}
+              <div className="flex items-center gap-2 text-xs text-ink/55">
+                {category.photoUrl ? <img src={category.photoUrl} alt={category.name} loading="lazy" className="h-10 w-10 rounded-full object-cover" /> : <span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: CATEGORY_COLOR_OPTIONS.find((item) => item.key === category.color)?.bg ?? "#fbe3a1" }}><CategoryIcon icon={category.icon} size={24} /></span>}
+                <span>{CATEGORY_ICON_OPTIONS.find((item) => item.key === category.icon)?.label ?? category.icon} · {category.color} · {category.isActive ? "Active" : "Inactive"}</span>
+              </div>
               <div className="flex flex-wrap gap-2">
                 <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`category-${category.id}`, async () => {
                   await updateNeonAdminCategory(category.id, { isVisible: !category.isVisible }); await refreshCategories();
@@ -384,9 +593,47 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
 
-      {tab === "owner" && isAppOwner && (
-        <div className="space-y-3">
+      {tab === "migrations" && isAppOwner && (
+        <div className="space-y-3" data-testid="owner-migration-status">
           <Card>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-extrabold">Database Migration Readiness</h3>
+              <ActionButton disabled={Boolean(busy)} onClick={() => void runAction("migration-status-refresh", refreshMigrationStatus, "Migration အခြေအနေ ပြန်ဖတ်ပြီးပါပြီ")}>ပြန်ဖတ်ရန်</ActionButton>
+            </div>
+            {migrationStatus ? <>
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Environment</p><b>{migrationStatus.environment.toUpperCase()}</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Database Latest</p><b>v{migrationStatus.latestVersion}</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Applied</p><b>{migrationStatus.migrations.length}</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">Source Latest</p><b>v{SOURCE_MIGRATIONS[SOURCE_MIGRATIONS.length - 1][0]}</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">DB Query</p><b className="text-success">Connected</b></div>
+                <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">NULL Checksums</p><b className={nullChecksumCount ? "text-danger" : "text-success"}>{nullChecksumCount}</b></div>
+              </div>
+              <p className="text-xs text-ink/60">ဤစာမျက်နှာသည် Read-only ဖြစ်သည်။ Migration Apply၊ checksum ပြင်ဆင်ခြင်းနှင့် Production deployment မလုပ်နိုင်ပါ။</p>
+              <div className="rounded-xl border border-primary/10 bg-white/70 p-3">
+                <p className="text-xs font-bold text-ink/65">Migration Workflow Status</p>
+                <p className="mt-1 text-xs text-ink/55">Development/Production preflight နှင့် manual apply workflow source များကို PR #38 တွင် ပြင်ဆင်ထားသည်။ GitHub workflow_dispatch သည် default branch (main) ပေါ်တွင် workflow file ရှိမှ run လုပ်နိုင်သဖြင့် PR #38 ကို main သို့ မပေါင်းမီ ဤ workflow များကို မစတင်နိုင်သေးပါ။</p>
+                <a href="https://github.com/sangfa727-sketch/Shwe-moung-HSat/pull/38" target="_blank" rel="noreferrer" className="mt-2 inline-flex rounded-full bg-primary/5 px-3 py-2 text-xs font-bold text-primary underline">PR #38 · Migration workflow source</a>
+              </div>
+              {migrationNameDrift.length > 0 && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">Database migration name/version နှင့် Source မကိုက်ညီပါ။ Source drift စစ်ဆေးရန်လိုသည်။</p>}
+              {migrationHistoryGaps.length > 0 && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">Applied migration history တွင် gap ရှိနေသည်။ Migration Runner သည် Apply ကို ပိတ်ထားသင့်သည်။</p>}
+              {migrationStatus.migrations.map((migration) => (
+                <div key={migration.version} className="flex items-start justify-between gap-3 border-t border-primary/10 py-2 text-sm">
+                  <div className="min-w-0"><b>v{migration.version.toString().padStart(4, "0")} · {migration.name}</b><p className="text-xs text-ink/55">{migration.appliedAt ? new Date(migration.appliedAt).toLocaleString("my-MM", { timeZone: "Asia/Yangon" }) : "Applied time unavailable"}</p></div>
+                  <span className={migration.checksumPresent ? "shrink-0 text-xs font-bold text-success" : "shrink-0 text-xs font-bold text-danger"}>{migration.checksumPresent ? "Checksum ရှိ" : "Checksum NULL"}</span>
+                </div>
+              ))}
+              {pendingSourceMigrations.length > 0 && <div className="rounded-xl bg-warning-soft p-3 text-sm"><b>Pending Source Migrations ({pendingSourceMigrations.length})</b>{pendingSourceMigrations.map(([version, name]) => <p key={version}>v{version.toString().padStart(4, "0")} · {name}</p>)}</div>}
+              <p className="text-xs text-ink/55">Checksum ရှိ/မရှိကိုသာ ဖော်ပြထားသည်။ Source SQL SHA-256 တူညီမှုကို ဤ UI က မအတည်ပြုပါ။ Pending စာရင်းသည် Source manifest အပေါ် အခြေခံသည်။</p>
+            </> : <p className="text-sm text-ink/60">Migration status ကို မဖတ်နိုင်သေးပါ။ ပြန်ဖတ်ရန် နှိပ်ပါ။</p>}
+          </Card>
+        </div>
+      )}
+
+      {tab === "owner" && isAppOwner && (
+        <div className="owner-section space-y-3">
+          <AddToggle title="Admin အသစ် ခန့်အပ်ရန်" open={openPanel==="admin"} onToggle={()=>setOpenPanel(openPanel==="admin"?null:"admin")} />
+          {openPanel==="admin" && <Card>
             <h3 className="font-extrabold">App Owner Authority</h3>
             <p className="text-sm text-ink/60">Admin Role တစ်ခုတည်းကိုသာ အသုံးပြုထားပြီး Owner Authority ကို သီးခြား Server မှ စစ်ဆေးထားသည်။ Admin အသစ်ခန့်ရန် Neon Auth Identity ရှိပြီးသား Email ကိုသာ အသုံးပြုပါ။</p>
             <TextField value={newAdminEmail} onChange={setNewAdminEmail} placeholder="admin@example.com" type="email" />
@@ -395,7 +642,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               setNewAdminEmail("");
               await Promise.all([refreshOwnerAdmins(), refreshOwnerAudit()]);
             }, "Admin အသစ် ခန့်အပ်ပြီးပါပြီ")}>Admin ခန့်အပ်မည်</ActionButton>
-          </Card>
+          </Card>}
           <Card>
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-extrabold">Admin စာရင်း</h3>
@@ -440,7 +687,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       )}
 
       {tab === "settlement" && (
-        <div className="space-y-3">
+        <div className="owner-section space-y-3">
           <Card>
             <h3 className="font-extrabold">နေ့စဉ် ငွေရှင်းစာရင်း</h3>
             <TextField type="date" value={settlementDate} onChange={setSettlementDate} placeholder="ရက်စွဲ" />

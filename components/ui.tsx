@@ -92,7 +92,7 @@ export function PrimaryBtn({ onClick, children, disabled, testId }: { onClick: (
   );
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ title, onClose, children, canClose = true }: { title: string; onClose: () => void; children: React.ReactNode; canClose?: boolean }) {
   // Portal to <body>: sheets render inside animated (.rise) containers,
   // whose stacking context trapped the sheet UNDER the fixed bottom nav
   // (nav floated over form fields). Portalling + z-[80] puts every
@@ -100,26 +100,26 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && canClose) onClose(); };
     document.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prev;
       document.removeEventListener("keydown", onKey);
     };
-  }, [onClose]);
+  }, [onClose, canClose]);
 
   return createPortal(
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-ink/40 backdrop-blur-[2px] sm:items-center sm:p-4"
-      onClick={onClose} role="dialog" aria-modal="true" aria-label={title} data-testid="sheet-backdrop">
+      onClick={canClose ? onClose : undefined} role="dialog" aria-modal="true" aria-label={title} data-testid="sheet-backdrop">
       <div
         data-testid="sheet"
-        className="sheet-up glass-sheet max-h-[92dvh] w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[28px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[28px]"
+        className="sheet-up glass-sheet max-h-[92dvh] w-full max-w-[440px] md:max-w-[560px] overflow-y-auto overscroll-contain rounded-t-[28px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-primary/40 sm:hidden" aria-hidden />
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-[15px] font-extrabold tracking-tight">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="ပိတ်ရန်" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal text-xl text-primary-pale shadow active:scale-95">
+          <button type="button" onClick={onClose} disabled={!canClose} aria-label="ပိတ်ရန်" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal text-xl text-primary-pale shadow active:scale-95 disabled:cursor-not-allowed disabled:opacity-40">
             ×
           </button>
         </div>
@@ -490,7 +490,7 @@ export function CategoryIcon({ category, icon, photoDataUrl, size = 34 }: {
  *  this fades straight into the app without artificial delay. */
 export function SplashScreen() {
   return (
-    <main className="app-column splash-in mx-auto flex min-h-dvh w-full max-w-[440px] flex-col items-center justify-center px-6" data-testid="splash">
+    <main className="app-column splash-in mx-auto flex min-h-dvh w-full max-w-[440px] md:max-w-[720px] flex-col items-center justify-center px-6" data-testid="splash">
       <div className="glass-chip flex h-28 w-28 items-center justify-center rounded-[32px]" aria-hidden>
         <LogoMark size={84} />
       </div>

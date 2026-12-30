@@ -2,7 +2,8 @@ import { createRemoteJWKSet } from "jose";
 import { createAuthenticator } from "./auth-utils.mjs";
 import { createCustomerBootstrapSignerFromEnv } from "./customer-bootstrap-signer.mjs";
 import pg from "pg";
-import { readJsonLimited } from "./http-utils.mjs";
+import { readBytesLimited, readJsonLimited } from "./http-utils.mjs";
+import { CATEGORY_IMAGE_MAX_BYTES } from "./category-image-storage.mjs";
 import { inAuthenticatedTransaction } from "./authenticated-context.mjs";
 import { isValidMyanmarPhone, normalizePhone } from "./phone-utils.mjs";
 import { assertRuntimeIdentity } from "./runtime-utils.mjs";
@@ -24,6 +25,8 @@ const allowedOrigins = new Set([
 if (process.env.APP_ENV === "development") {
   allowedOrigins.add("http://localhost:3000");
   allowedOrigins.add("http://localhost:5173");
+  // Android WebView uses this secure origin; keep it Development-only.
+  allowedOrigins.add("https://localhost");
 }
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10000 });
 let runtimeIdentityCheck;
@@ -58,7 +61,7 @@ function corsHeaders(request) {
   const origin = request.headers.get("origin");
   const headers = new Headers({
     "Vary": "Origin",
-    "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "Access-Control-Allow-Headers": "Authorization,Content-Type,Idempotency-Key",
     "Access-Control-Expose-Headers": "Retry-After,X-RateLimit-Limit,X-RateLimit-Remaining,X-Request-Id",
     "Access-Control-Max-Age": "600",
@@ -362,7 +365,14 @@ export default {
       const limited = await rateLimitResponse(request, user, policy, id);
       if (limited) return limited;
       let body;
-      if (request.method === "POST" || request.method === "PATCH") {
+      let imageBytes;
+      let imageContentType;
+      if (url.pathname === "/v1/admin/categories/images" && request.method === "PUT") {
+        const parsed = await readBytesLimited(request, CATEGORY_IMAGE_MAX_BYTES);
+        if (parsed.error) return json(request, { error: parsed.error === "Request too large" ? "Image is too large" : "Invalid image body", requestId: id }, parsed.status, id);
+        imageBytes = parsed.value;
+        imageContentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      } else if (request.method === "POST" || request.method === "PATCH") {
         const parsed = await readJsonLimited(request, 4000);
         if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
         body = parsed.value;
@@ -371,7 +381,7 @@ export default {
       if (owner) return json(request, { ...owner.body, requestId: id }, owner.status, id);
       const rider = await handleRider({ pool, user, method: request.method, url, body });
       if (rider) return json(request, { ...rider.body, requestId: id }, rider.status, id);
-      const admin = await handleAdmin({ pool, user, method: request.method, url, body });
+      const admin = await handleAdmin({ pool, user, method: request.method, url, body, imageBytes, imageContentType });
       if (admin) return json(request, { ...admin.body, requestId: id }, admin.status, id);
     }
     if (request.method === "GET" && url.pathname.startsWith("/v1/catalogue/")) {

@@ -1,6 +1,7 @@
 "use client";
 import React, { useMemo, useRef, useState } from "react";
 import type { AppState, Shop, ShopCategory, Ward } from "@/lib/types";
+import { clampCategoryPhotoOffset } from "@/lib/category-photo-crop";
 import { deleteWard, formatMMK, shopOpenState, uid, upsertShop, upsertWard } from "@/lib/logic";
 import {
   adminDashboard, adminSalesByDay, deleteShop, exportStateJson, moveWard,
@@ -469,9 +470,12 @@ function AdminShops({ state, setState, showToast, now }: {
  *  colour. Customer category row and shop forms read this same list.
  *  Deleting moves its shops to the fallback category (never orphan). */
 
-/** Centre-crop an uploaded category photo to a small square data URL,
- *  so it fills the customer category circle and localStorage stays light. */
-async function categoryPhotoToDataUrl(file: File): Promise<string> {
+/** Load an uploaded category photo as a data URL (downscaled to max
+ *  1024px) so the user can drag/zoom it inside the circle preview.
+ *  On save the framing is baked into a 256px square photoDataUrl —
+ *  same stored format as before, so existing data stays compatible
+ *  and the customer circle shows exactly the chosen framing. */
+async function categoryPhotoSource(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -480,21 +484,38 @@ async function categoryPhotoToDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error("bad image"));
       img.src = url;
     });
-    const side = Math.min(img.width, img.height);
+    const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
     const canvas = document.createElement("canvas");
-    canvas.width = 256;
-    canvas.height = 256;
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("canvas unavailable");
-    ctx.drawImage(
-      img,
-      (img.width - side) / 2, (img.height - side) / 2, side, side,
-      0, 0, 256, 256,
-    );
-    return canvas.toDataURL("image/jpeg", 0.82);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.88);
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Bake drag offset (fraction of circle) + zoom into the final square. */
+async function bakeCategoryPhoto(src: string, zoom: number, ox: number, oy: number): Promise<string> {
+  const img = new Image();
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error("bad image"));
+    img.src = src;
+  });
+  const side = Math.min(img.width, img.height) / zoom;
+  const cx = img.width / 2 - ox * side;
+  const cy = img.height / 2 - oy * side;
+  const sx = Math.min(Math.max(cx - side / 2, 0), img.width - side);
+  const sy = Math.min(Math.max(cy - side / 2, 0), img.height - side);
+  const canvas = document.createElement("canvas");
+  canvas.width = 256; canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("canvas unavailable");
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, 256, 256);
+  return canvas.toDataURL("image/jpeg", 0.82);
 }
 
 function AdminCategories({ state, setState, showToast }: {
@@ -503,6 +524,7 @@ function AdminCategories({ state, setState, showToast }: {
   const categories = ensureShopCategories(state.shopCategories, state.shops, state.items);
   const [editing, setEditing] = useState<ShopCategory | "new" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ShopCategory | null>(null);
+  const [categoryFormBusy, setCategoryFormBusy] = useState(false);
   const fallback = deleteTarget ? categoryDeleteFallback(categories, deleteTarget.id) : null;
   const deleteCount = deleteTarget ? shopCountForCategory(state.shops, deleteTarget.name) : 0;
   const deleteItemCount = deleteTarget ? itemCountForCategory(state.items, deleteTarget.name) : 0;
@@ -565,10 +587,11 @@ function AdminCategories({ state, setState, showToast }: {
       })}
 
       {editing && (
-        <Sheet title={editing === "new" ? "အမျိုးအစား အသစ် ထည့်ရန်" : "အမျိုးအစား ပြင်ရန်"} onClose={() => setEditing(null)}>
+        <Sheet title={editing === "new" ? "အမျိုးအစား အသစ် ထည့်ရန်" : "အမျိုးအစား ပြင်ရန်"} onClose={() => setEditing(null)} canClose={!categoryFormBusy}>
           <CategoryFormSheet
             initial={editing === "new" ? null : editing}
             onClose={() => setEditing(null)}
+            onBusyChange={setCategoryFormBusy}
             onSubmit={(draft) => {
               if (editing === "new") {
                 const r = addShopCategory(categories, draft, uid("cat"));
@@ -604,16 +627,22 @@ function AdminCategories({ state, setState, showToast }: {
   );
 }
 
-function CategoryFormSheet({ initial, onClose, onSubmit }: {
+function CategoryFormSheet({ initial, onClose, onSubmit, onBusyChange }: {
   initial: ShopCategory | null;
   onClose: () => void;
   onSubmit: (draft: CategoryDraft) => boolean;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [icon, setIcon] = useState<CategoryIconKey>((initial?.icon as CategoryIconKey) ?? "bowl");
   const [color, setColor] = useState(initial?.color ?? "turmeric");
   const [photoDataUrl, setPhotoDataUrl] = useState(initial?.photoDataUrl ?? "");
+  const [photoSrc, setPhotoSrc] = useState(initial?.photoDataUrl ?? "");
+  const [zoom, setZoom] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const dragRef = useRef<{ px: number; py: number; ox: number; oy: number } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -621,21 +650,38 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
     if (!file) return;
     if (!file.type.startsWith("image/")) { setError("ဓာတ်ပုံဖိုင်ပဲ ရွေးပေးပါ"); return; }
     setPhotoBusy(true);
+    onBusyChange(true);
     try {
-      setPhotoDataUrl(await categoryPhotoToDataUrl(file));
+      const src = await categoryPhotoSource(file);
+      setPhotoSrc(src); setZoom(1); setOffset({ x: 0, y: 0 });
+      setPhotoDataUrl(await bakeCategoryPhoto(src, 1, 0, 0));
       setError("");
     } catch {
       setError("ပုံ ဖတ်လို့မရပါ — တခြားပုံ ရွေးပေးပါ");
     } finally {
       setPhotoBusy(false);
+      onBusyChange(false);
     }
   }
   const col = categoryColor(color);
 
-  function submit() {
+  async function submit() {
+    if (photoBusy || saving) return;
     if (!name.trim()) { setError("အမျိုးအစား နာမည် ထည့်ပေးပါ"); return; }
-    if (onSubmit({ name, icon, color, photoDataUrl: photoDataUrl || undefined })) setError("");
-    else setError("သိမ်းလို့မရပါ — နာမည် ထပ်နေလား စစ်ပေးပါ");
+    setSaving(true);
+    onBusyChange(true);
+    try {
+      const finalPhoto = photoSrc
+        ? await bakeCategoryPhoto(photoSrc, zoom, offset.x, offset.y)
+        : (photoDataUrl || undefined);
+      if (onSubmit({ name, icon, color, photoDataUrl: finalPhoto })) setError("");
+      else setError("သိမ်းလို့မရပါ — နာမည် ထပ်နေလား စစ်ပေးပါ");
+    } catch {
+      setError("ပုံ ပြင်လို့မရပါ — တခြားပုံ ရွေးပေးပါ");
+    } finally {
+      setSaving(false);
+      onBusyChange(false);
+    }
   }
 
   return (
@@ -667,7 +713,7 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
           </button>
           {photoDataUrl && (
             <button type="button" data-testid="category-photo-remove" disabled={photoBusy}
-              onClick={() => setPhotoDataUrl("")}
+              onClick={() => { setPhotoDataUrl(""); setPhotoSrc(""); }}
               className="min-h-[46px] rounded-full bg-white px-4 text-sm font-extrabold text-danger ring-1 ring-danger/25 transition active:scale-[0.98] disabled:opacity-50">
               ပုံ ဖယ်ပြီး ပုံသင်္ကေတ သုံးရန်
             </button>
@@ -676,6 +722,32 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
         <p className="mt-1.5 text-[13px] leading-relaxed text-ink/55">
           ဓာတ်ပုံ ထည့်ထားရင် အဝိုင်းထဲမှာ ပုံ ပေါ်ပါမယ်။ ပုံ ဖယ်လိုက်ရင် အောက်က ပုံသင်္ကေတ ပြန်ပေါ်ပါမယ်။
         </p>
+        {photoSrc && (
+          <div className="mt-3 flex flex-col items-center gap-2.5">
+            <div data-testid="category-photo-crop" role="img" aria-label="ပုံနေရာ ညှိရန် — ဆွဲရွှေ့ပါ"
+              className="relative h-[180px] w-[180px] touch-none select-none overflow-hidden rounded-full ring-2 ring-primary/50"
+              style={{ cursor: "grab" }}
+              onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); dragRef.current = { px: e.clientX, py: e.clientY, ox: offset.x, oy: offset.y }; }}
+              onPointerMove={(e) => {
+                const d = dragRef.current; if (!d) return;
+                setOffset({
+                  x: clampCategoryPhotoOffset(d.ox + (e.clientX - d.px) / 180, zoom),
+                  y: clampCategoryPhotoOffset(d.oy + (e.clientY - d.py) / 180, zoom),
+                });
+              }}
+              onPointerUp={() => { dragRef.current = null; }}
+              onPointerCancel={() => { dragRef.current = null; }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={photoSrc} alt="" draggable={false}
+                className="pointer-events-none absolute left-1/2 top-1/2 h-full w-full object-cover"
+                style={{ transform: `translate(calc(-50% + ${offset.x * 180}px), calc(-50% + ${offset.y * 180}px)) scale(${zoom})` }} />
+            </div>
+            <p className="text-[13px] font-semibold text-ink/55">ပုံကို ဆွဲပြီး နေရာညှိပါ · အောက်က အချောင်းနဲ့ ချဲ့/ချုံ့ပါ</p>
+            <input data-testid="category-photo-zoom" type="range" min={1} max={3} step={0.01} value={zoom}
+              aria-label="ပုံ ချဲ့ရန်" className="w-full max-w-[260px] accent-[#b97a08]"
+              onChange={(e) => setZoom(Number(e.target.value))} />
+          </div>
+        )}
       </div>
 
       <div>
@@ -712,10 +784,12 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
       </div>
       {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
       <div className="grid grid-cols-2 gap-3">
-        <button type="button" onClick={onClose} className="glass-chip min-h-[50px] rounded-full font-bold active:scale-[0.98]">
+        <button type="button" onClick={onClose} disabled={photoBusy || saving} className="glass-chip min-h-[50px] rounded-full font-bold active:scale-[0.98] disabled:opacity-50">
           မလုပ်တော့ပါ
         </button>
-        <PrimaryBtn testId="category-save" onClick={submit}>{initial ? "သိမ်းရန်" : "ထည့်ရန်"}</PrimaryBtn>
+        <PrimaryBtn testId="category-save" disabled={photoBusy || saving} onClick={submit}>
+          {photoBusy ? "ပုံ ပြင်နေပါသည်…" : saving ? "သိမ်းနေပါသည်…" : initial ? "သိမ်းရန်" : "ထည့်ရန်"}
+        </PrimaryBtn>
       </div>
     </div>
   );
