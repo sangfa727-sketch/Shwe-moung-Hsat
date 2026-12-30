@@ -121,7 +121,10 @@ describe("Neon Function fetch integration", () => {
       if (sql.includes("FROM public.shops WHERE owner_user_id")) return { rows: state.shops };
       if (sql.includes("FROM public.riders WHERE user_id")) return { rows: state.rider ? [state.rider] : [], rowCount: state.rider ? 1 : 0 };
       if (sql.includes("SELECT user_id FROM public.app_owner_authorities")) return { rows: state.appOwner ? [{ user_id: state.authUser.id }] : [], rowCount: state.appOwner ? 1 : 0 };
-      if (sql.includes("SELECT role FROM public.user_roles")) return { rows: (Array.isArray(state.activeRole) ? state.activeRole : state.activeRole ? [state.activeRole] : []).map((role) => ({ role })) };
+      if (sql.includes("SELECT role FROM public.user_roles")) {
+        const roles = (Array.isArray(state.activeRole) ? state.activeRole : state.activeRole ? [state.activeRole] : []).map((role) => ({ role }));
+        return { rows: roles, rowCount: roles.length };
+      }
       throw new Error("Unexpected client query: " + sql);
     });
     fetchHandler = (await import("./index.mjs")).default.fetch;
