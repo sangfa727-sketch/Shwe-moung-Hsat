@@ -152,9 +152,11 @@ describe("settlement", () => {
     expect(res.body.riders[0]).toMatchObject({ codCollectedMmk: 12000, deliveryFeesMmk: 2000, paid: true });
     expect(seen.some(([s]) => s.includes("Asia/Yangon"))).toBe(true);
     expect((await call(pool, "GET", "/v1/admin/settlement?date=27-12-2026")).status).toBe(400);
+    expect((await call(pool, "GET", "/v1/admin/settlement?date=2026-02-30")).status).toBe(400);
     expect((await call(pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "shop", entityId: SHOP, paid: true })).status).toBe(200);
     expect((await call(pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "shop", entityId: SHOP, paid: false })).status).toBe(200);
     expect((await call(pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "x", entityId: SHOP, paid: true })).status).toBe(400);
+    expect((await call(pool, "POST", "/v1/admin/settlement/marks", { date: "2026-02-30", entityKind: "shop", entityId: SHOP, paid: true })).status).toBe(400);
     const noShopActivity = makePool({ settlementEntityExists: false });
     const rejectedShopMark = await call(noShopActivity.pool, "POST", "/v1/admin/settlement/marks", { date: "2026-12-27", entityKind: "shop", entityId: SHOP, paid: true });
     expect(rejectedShopMark).toMatchObject({ status: 409, body: { error: "No delivered activity for settlement date" } });
