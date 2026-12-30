@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, Order } from "@/lib/types";
 import { formatMMK } from "@/lib/logic";
 import { STATUS_LABELS } from "@/lib/order-logic";
@@ -17,6 +17,28 @@ import {
 import { listNeonAdminOrders } from "@/lib/neon-orders";
 import { CategoryIcon, EmptyState } from "./ui";
 import { CATEGORY_ICON_OPTIONS, CATEGORY_COLOR_OPTIONS, type CategoryIconKey } from "@/lib/shop-categories";
+import { clampCategoryPhotoOffset } from "@/lib/category-photo-crop";
+
+async function makeCategoryCrop(dataUrl: string, zoom: number, offset: { x: number; y: number }): Promise<File> {
+  const image = new Image();
+  image.src = dataUrl;
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error("ပုံဖတ်မရပါ"));
+  });
+  const size = 512;
+  const scale = Math.max(size / image.naturalWidth, size / image.naturalHeight) * zoom;
+  const width = image.naturalWidth * scale;
+  const height = image.naturalHeight * scale;
+  const canvas = document.createElement("canvas");
+  canvas.width = size; canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("ပုံပြင်ဆင်၍ မရပါ");
+  context.drawImage(image, (size - width) / 2 + clampCategoryPhotoOffset(offset.x, zoom) * size,
+    (size - height) / 2 + clampCategoryPhotoOffset(offset.y, zoom) * size, width, height);
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("ပုံထုတ်မရပါ")), "image/jpeg", 0.88));
+  return new File([blob], "category.jpg", { type: "image/jpeg" });
+}
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner" | "migrations";
@@ -82,6 +104,9 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [newCategoryColor, setNewCategoryColor] = useState("turmeric");
   const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
   const [categoryImagePreview, setCategoryImagePreview] = useState<string | null>(null);
+  const [categoryPhotoZoom, setCategoryPhotoZoom] = useState(1);
+  const [categoryPhotoOffset, setCategoryPhotoOffset] = useState({ x: 0, y: 0 });
+  const categoryDrag = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
   const [settlementDate, setSettlementDate] = useState(todayYangon);
   const [settlement, setSettlement] = useState<NeonSettlementReport | null>(null);
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
@@ -385,12 +410,30 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) {
                     event.currentTarget.value = ""; setError("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ"); return;
                   }
-                  setCategoryImageFile(file); setError("");
+                  setCategoryImageFile(file); setCategoryPhotoZoom(1); setCategoryPhotoOffset({ x: 0, y: 0 }); setError("");
                   const reader = new FileReader();
                   reader.onload = () => setCategoryImagePreview(typeof reader.result === "string" ? reader.result : null);
                   reader.onerror = () => { setCategoryImageFile(null); setCategoryImagePreview(null); setError("ပုံ Preview ဖတ်မရပါ။ ထပ်ရွေးပါ။"); };
                   reader.readAsDataURL(file);
                 }} />
+              {categoryImagePreview && (
+                <div className="space-y-2">
+                  <div className="mx-auto h-44 w-44 touch-none overflow-hidden rounded-full border-2 border-primary/20 bg-white"
+                    onPointerDown={(event) => { if (categoryPhotoZoom <= 1) return; event.currentTarget.setPointerCapture(event.pointerId); categoryDrag.current = { x: event.clientX, y: event.clientY, offsetX: categoryPhotoOffset.x, offsetY: categoryPhotoOffset.y }; }}
+                    onPointerMove={(event) => { const drag = categoryDrag.current; if (!drag) return; const rect = event.currentTarget.getBoundingClientRect(); const dx = (event.clientX - drag.x) / rect.width; const dy = (event.clientY - drag.y) / rect.height; setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(drag.offsetX + dx, categoryPhotoZoom), y: clampCategoryPhotoOffset(drag.offsetY + dy, categoryPhotoZoom) }); }}
+                    onPointerUp={() => { categoryDrag.current = null; }} onPointerCancel={() => { categoryDrag.current = null; }}>
+                    <img src={categoryImagePreview} alt="အမျိုးအစားပုံ Crop Preview" draggable={false}
+                      className="h-full w-full select-none object-cover"
+                      style={{ transform: `translate(${categoryPhotoOffset.x * 100}%, ${categoryPhotoOffset.y * 100}%) scale(${categoryPhotoZoom})` }} />
+                  </div>
+                  <label className="block text-xs font-semibold">ပုံအတိုးအချဲ့ · {categoryPhotoZoom.toFixed(1)}×
+                    <input aria-label="ပုံအတိုးအချဲ့" type="range" min="1" max="3" step="0.1" value={categoryPhotoZoom}
+                      onChange={(event) => { const next = Number(event.target.value); setCategoryPhotoZoom(next); setCategoryPhotoOffset((current) => ({ x: clampCategoryPhotoOffset(current.x, next), y: clampCategoryPhotoOffset(current.y, next) })); }}
+                      className="mt-1 w-full" />
+                  </label>
+                  <p className="text-center text-xs text-ink/55">ပုံကို ဖိဆွဲ၍ နေရာရွှေ့နိုင်သည်။</p>
+                </div>
+              )}
               {categoryImageFile && <div className="flex items-center gap-3 text-xs text-ink/60">
                 <span>{categoryImageFile.name} · {(categoryImageFile.size / 1024).toFixed(0)} KB</span>
                 <button type="button" className="underline" disabled={Boolean(busy)} onClick={() => { setCategoryImageFile(null); setCategoryImagePreview(null); const el = document.getElementById("owner-category-image") as HTMLInputElement | null; if (el) el.value = ""; }}>ပုံဖယ်ရှား</button>
@@ -433,9 +476,10 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               <p className="text-xs text-ink/55">{CATEGORY_COLOR_OPTIONS.find((option) => option.key === newCategoryColor)?.label}</p>
             </div>
             <ActionButton disabled={!newCategoryName.trim() || Boolean(busy)} onClick={() => void runAction("category-create", async () => {
-              const uploaded = categoryImageFile ? await uploadNeonAdminCategoryImage(categoryImageFile) : null;
+              const croppedFile = categoryImageFile && categoryImagePreview ? await makeCategoryCrop(categoryImagePreview, categoryPhotoZoom, categoryPhotoOffset) : null;
+              const uploaded = croppedFile ? await uploadNeonAdminCategoryImage(croppedFile) : null;
               await createNeonAdminCategory({ name: newCategoryName.trim(), icon: newCategoryIcon, color: newCategoryColor, photoUrl: uploaded?.photoUrl ?? null });
-              setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("turmeric"); setCategoryImageFile(null); setCategoryImagePreview(null); await refreshCategories();
+              setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("turmeric"); setCategoryImageFile(null); setCategoryImagePreview(null); setCategoryPhotoZoom(1); setCategoryPhotoOffset({ x: 0, y: 0 }); await refreshCategories();
             }, "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>ထည့်မည်</ActionButton>
           </Card>
           {categories.map((category) => (
