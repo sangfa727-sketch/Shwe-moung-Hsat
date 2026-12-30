@@ -1,0 +1,179 @@
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import {
+  planMigrations,
+  validateDatabaseTargetIdentity,
+  verifyAppliedChecksums,
+} from "./run-migrations.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const MIGRATIONS_DIR = path.join(ROOT, "db", "migrations");
+const REQUIRED_ROLES = [
+  { name: "smh_api_runtime", login: true },
+  { name: "smh_admin_authority_owner", login: false },
+  { name: "smh_customer_bootstrap_owner", login: false },
+];
+const STATUS_READER_ROLE = "smh_migration_status_reader";
+
+export function buildPreflightReport({ source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles, statusFunctionExists, statusReaderRoleExists, ownerAuthorityExists, bootstrapPrerequisitesOk, statusFunctionSecurityOk }) {
+  const findings = [];
+  const target = validateDatabaseTargetIdentity(identity, expected);
+  findings.push({ check: "target_identity", ok: target.ok, severity: "BLOCKER", detail: target.ok ? "Exact Neon project, branch and database match." : target.error });
+
+  const plan = planMigrations(source, historyExists ? history : []);
+  findings.push({ check: "migration_history", ok: historyExists && plan.ok, severity: "BLOCKER", detail: !historyExists ? "public.schema_migrations is missing." : plan.ok ? "Applied history is contiguous and matches source version/name." : plan.errors.join("; ") });
+
+  if (!checksumColumnExists) {
+    findings.push({ check: "checksums", ok: false, severity: "BLOCKER", detail: "checksum_sha256 column is missing; legacy checksum state requires separate review." });
+  } else {
+    const nullRows = history.filter((row) => row.checksum_sha256 == null);
+    const verified = verifyAppliedChecksums(source, history.filter((row) => row.checksum_sha256 != null));
+    findings.push({ check: "checksums", ok: nullRows.length === 0 && verified.ok, severity: "BLOCKER", detail: [
+      nullRows.length ? `NULL checksums: versions ${nullRows.map((row) => row.version).join(", ")}.` : "No NULL checksums.",
+      ...verified.errors,
+    ].join(" ") });
+  }
+
+  findings.push({ check: "neon_auth", ok: authUserExists, severity: "BLOCKER", detail: authUserExists ? "Neon Managed Auth user table exists." : 'neon_auth."user" is missing.' });
+  findings.push({ check: "app_owner_authority", ok: ownerAuthorityExists, severity: "BLOCKER", detail: ownerAuthorityExists ? "Exact primary_owner authority is provisioned for the designated identity." : "Designated App Owner identity with authority_key=primary_owner is not provisioned." });
+  findings.push({ check: "owner_bootstrap_prerequisites", ok: bootstrapPrerequisitesOk, severity: "BLOCKER", detail: bootstrapPrerequisitesOk ? "Profiles, user_roles, single-role constraint and Owner singleton index are present." : "Migration 0012/0013 prerequisites are incomplete." });
+
+  for (const required of REQUIRED_ROLES) {
+    const role = roles.find((item) => item.rolname === required.name);
+    const safe = Boolean(role)
+      && role.rolcanlogin === required.login
+      && !role.rolsuper && !role.rolcreatedb && !role.rolcreaterole
+      && !role.rolreplication && !role.rolbypassrls
+      && (required.login || !role.rolinherit);
+    findings.push({ check: `role:${required.name}`, ok: safe, severity: "BLOCKER", detail: !role ? "Required role is missing." : safe ? "Role exists with expected login and restricted attributes." : "Role attributes do not match the least-privilege expectation." });
+  }
+
+  const statusRole = roles.find((item) => item.rolname === STATUS_READER_ROLE);
+  const statusRoleSafe = Boolean(statusRole) && !statusRole.rolcanlogin && !statusRole.rolsuper
+    && !statusRole.rolcreatedb && !statusRole.rolcreaterole && !statusRole.rolreplication
+    && !statusRole.rolbypassrls && !statusRole.rolinherit;
+  findings.push({ check: "migration_status_reader", ok: statusReaderRoleExists && statusRoleSafe && statusFunctionExists, severity: "READINESS", detail: statusReaderRoleExists && statusRoleSafe && statusFunctionExists ? "Migration status reader and function are installed." : "Migration 0015 status reader/function is not yet installed or has unsafe role attributes." });
+  findings.push({ check: "migration_status_function_security", ok: statusFunctionSecurityOk === true, severity: "READINESS", detail: statusFunctionSecurityOk === true ? "Function owner, SECURITY DEFINER, fixed search_path, ACL, table/schema grants and role membership match least privilege." : "Migration status function security configuration is missing or does not match least-privilege expectations." });
+
+  const latestSourceVersion = source.length ? source[source.length - 1].version : 0;
+  const appliedVersions = history.map((row) => Number(row.version));
+  const latestAppliedVersion = appliedVersions.length ? Math.max(...appliedVersions) : 0;
+  findings.push({ check: "source_head", ok: latestAppliedVersion === latestSourceVersion, severity: "READINESS", detail: `Source latest v${latestSourceVersion}; database latest v${latestAppliedVersion}; pending source migrations: ${Math.max(0, latestSourceVersion - latestAppliedVersion)}.` });
+
+  const blockers = findings.filter((item) => !item.ok && item.severity === "BLOCKER");
+  const readiness = findings.filter((item) => !item.ok && item.severity === "READINESS");
+  return { ok: blockers.length === 0 && readiness.length === 0, blockerCount: blockers.length, readinessCount: readiness.length, latestSourceVersion, latestAppliedVersion, findings };
+}
+
+async function loadSource() {
+  const files = (await readdir(MIGRATIONS_DIR)).filter((name) => name.endsWith(".sql")).sort();
+  return Promise.all(files.map(async (filename) => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, filename), "utf8");
+    const match = /^(\d{4})_([a-z0-9_]+)\.sql$/.exec(filename);
+    if (!match) throw new Error(`Invalid migration filename: ${filename}`);
+    return { version: Number(match[1]), name: match[2], filename, sql, checksum_sha256: createHash("sha256").update(sql, "utf8").digest("hex") };
+  }));
+}
+
+async function main() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("DATABASE_URL is required for Development preflight.");
+  const source = await loadSource();
+  const require = createRequire(path.join(ROOT, "backend", "neon-function", "package.json"));
+  const { Client } = require("pg");
+  const client = new Client({ connectionString, application_name: "smh-read-only-migration-preflight" });
+  await client.connect();
+  let transactionOpen = false;
+  try {
+    await client.query("BEGIN READ ONLY");
+    transactionOpen = true;
+    const targetResult = await client.query(`SELECT current_setting('neon.project_id', true) AS project_id, current_setting('neon.branch_id', true) AS branch_id, current_database() AS database_name`);
+    const identity = { projectId: targetResult.rows[0]?.project_id, branchId: targetResult.rows[0]?.branch_id, databaseName: targetResult.rows[0]?.database_name };
+    const expected = {
+      projectId: process.env.SMH_EXPECTED_NEON_PROJECT_ID,
+      branchId: process.env.SMH_EXPECTED_NEON_BRANCH_ID,
+      databaseName: process.env.SMH_EXPECTED_DATABASE_NAME,
+    };
+    const targetCheck = validateDatabaseTargetIdentity(identity, expected);
+    if (!targetCheck.ok) throw new Error(`Preflight target identity check failed: ${targetCheck.error}`);
+    const objects = await client.query(`SELECT to_regclass('neon_auth."user"') AS auth_user, to_regclass('public.schema_migrations') AS history, to_regclass('public.app_owner_authorities') AS owner_authorities, to_regclass('public.profiles') AS profiles, to_regclass('public.user_roles') AS user_roles, to_regprocedure('private.get_migration_status()') AS status_function`);
+    const authUserExists = Boolean(objects.rows[0].auth_user);
+    const historyExists = Boolean(objects.rows[0].history);
+    const ownerTableExists = Boolean(objects.rows[0].owner_authorities);
+    const requiredTablesExist = Boolean(objects.rows[0].profiles && objects.rows[0].user_roles && ownerTableExists);
+    const bootstrapChecks = requiredTablesExist ? await client.query("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.user_roles'::regclass AND conname = 'user_roles_one_role_per_user' AND contype = 'u') AS single_role_constraint, EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'app_owner_authorities' AND indexname = 'app_owner_singleton_idx') AS owner_singleton_index") : { rows: [{ single_role_constraint: false, owner_singleton_index: false }] };
+    const bootstrapPrerequisitesOk = requiredTablesExist && bootstrapChecks.rows[0]?.single_role_constraint === true && bootstrapChecks.rows[0]?.owner_singleton_index === true;
+    const checksumColumnExists = historyExists && (await client.query(`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='schema_migrations' AND column_name='checksum_sha256'`)).rowCount === 1;
+    const history = historyExists ? (await client.query(checksumColumnExists
+      ? "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version"
+      : "SELECT version, name FROM public.schema_migrations ORDER BY version")).rows : [];
+    const roles = (await client.query("SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit FROM pg_roles WHERE rolname = ANY($1::text[])", [[...REQUIRED_ROLES.map((role) => role.name), STATUS_READER_ROLE]])).rows;
+    let ownerAuthorityExists = false;
+    if (authUserExists && ownerTableExists) {
+      const owner = await client.query(`SELECT EXISTS (SELECT 1 FROM neon_auth."user" u JOIN public.app_owner_authorities a ON a.user_id = u.id WHERE lower(u.email) = lower('sangfa727@gmail.com') AND a.authority_key = 'primary_owner') AS present`);
+      ownerAuthorityExists = owner.rows[0]?.present === true;
+    }
+    let statusFunctionSecurityOk = false;
+    if (objects.rows[0].status_function) {
+      const security = await client.query(`
+        SELECT
+          owner.rolname = 'smh_migration_status_reader' AS owner_is_reader,
+          p.prosecdef AS security_definer,
+          COALESCE(p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'], false) AS fixed_search_path,
+          NOT EXISTS (
+            SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+            WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+          ) AS public_execute_revoked,
+          EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl WHERE acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'smh_api_runtime') AND acl.privilege_type = 'EXECUTE') AS runtime_execute,
+          NOT EXISTS (
+            SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+            WHERE acl.privilege_type = 'EXECUTE'
+              AND acl.grantee NOT IN (p.proowner, COALESCE((SELECT oid FROM pg_roles WHERE rolname = 'smh_api_runtime'), -1))
+          ) AS no_unexpected_execute_grants,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN has_schema_privilege('smh_migration_status_reader', 'private', 'USAGE') ELSE false END AS reader_schema_usage,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN NOT has_schema_privilege('smh_migration_status_reader', 'private', 'CREATE') ELSE false END AS reader_schema_create_revoked,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'SELECT') ELSE false END AS reader_history_select,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN NOT (
+            has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'INSERT')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'UPDATE')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'DELETE')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'TRUNCATE')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'REFERENCES')
+            OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'TRIGGER')
+          ) ELSE false END AS reader_no_write_privileges,
+          NOT EXISTS (
+            SELECT 1 FROM pg_auth_members m
+            WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
+               OR m.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
+          ) AS reader_has_no_role_memberships
+        FROM pg_proc p
+        JOIN pg_roles owner ON owner.oid = p.proowner
+        WHERE p.oid = 'private.get_migration_status()'::regprocedure
+      `);
+      const s = security.rows[0];
+      statusFunctionSecurityOk = Boolean(s) && Object.values(s).every((value) => value === true);
+    }
+    const report = buildPreflightReport({
+      source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles,
+      statusFunctionExists: Boolean(objects.rows[0].status_function),
+      statusReaderRoleExists: roles.some((role) => role.rolname === STATUS_READER_ROLE),
+      ownerAuthorityExists, bootstrapPrerequisitesOk, statusFunctionSecurityOk,
+    });
+    await client.query("COMMIT");
+    transactionOpen = false;
+    console.log(JSON.stringify({ mode: "READ_ONLY", target: { projectId: identity.projectId, branchId: identity.branchId, databaseName: identity.databaseName }, ...report }, null, 2));
+    if (!report.ok) process.exitCode = 2;
+  } catch (error) {
+    if (transactionOpen) await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => { console.error(error.message); process.exitCode = 1; });
+}
