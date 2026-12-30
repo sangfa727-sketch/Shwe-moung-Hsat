@@ -71,6 +71,10 @@ jobs:
         env:
           SMH_TEST_DATABASE_URL: ${{ env.SMH_TEST_DATABASE_URL }}
         run: node tests/postgres-auth-context.integration.mjs
+      - name: JWT authentication to PostgreSQL integration test
+        env:
+          SMH_TEST_DATABASE_URL: ${{ env.SMH_TEST_DATABASE_URL }}
+        run: node backend/neon-function/auth-postgres.integration.mjs
       - name: Bundle Neon Function for Node 24
         if: hashFiles('backend/neon-function/package.json') != ''
         run: |
