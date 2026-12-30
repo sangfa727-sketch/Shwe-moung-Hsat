@@ -784,7 +784,7 @@ function CategoryFormSheet({ initial, onClose, onSubmit, onBusyChange }: {
       </div>
       {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
       <div className="grid grid-cols-2 gap-3">
-        <button type="button" onClick={onClose} disabled={saving} className="glass-chip min-h-[50px] rounded-full font-bold active:scale-[0.98] disabled:opacity-50">
+        <button type="button" onClick={onClose} disabled={photoBusy || saving} className="glass-chip min-h-[50px] rounded-full font-bold active:scale-[0.98] disabled:opacity-50">
           မလုပ်တော့ပါ
         </button>
         <PrimaryBtn testId="category-save" disabled={photoBusy || saving} onClick={submit}>
