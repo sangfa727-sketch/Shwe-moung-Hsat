@@ -1,0 +1,59 @@
+name: Neon Development Migration Preflight (Read Only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neon-development-migration-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/port-pr37-ui-to-development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: development-readonly
+    steps:
+      - name: Require successful pull request CI for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=pull_request&status=success&per_page=100" --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .conclusion == \"success\")] | length")"
+          if [ "$count" -lt 1 ]; then
+            echo "No successful pull_request CI run exists for exact SHA $GITHUB_SHA"
+            exit 1
+          fi
+          echo "Exact-SHA CI verification passed: $GITHUB_SHA"
+      - name: Checkout exact selected commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install root dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Install Neon Function dependencies (pg client)
+        run: npm ci --prefix backend/neon-function
+      - name: Validate read-only Development configuration
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          : "${DATABASE_URL:?Missing environment secret NEON_DEVELOPMENT_DATABASE_URL}"
+          echo "Development database credential is configured; value is not displayed."
+      - name: Run read-only Neon Development migration preflight
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_DATABASE_URL }}
+          SMH_EXPECTED_NEON_PROJECT_ID: steep-hill-42532956
+          SMH_EXPECTED_NEON_BRANCH_ID: br-cool-grass-bid0kcxw
+          SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
+        run: npm run migrations:preflight
