@@ -9,7 +9,7 @@ import {
   deleteNeonAdminCategory, deleteNeonAdminWard, getNeonAdminSettlement,
   listNeonAdminCategories, listNeonAdminRiders, listNeonAdminShops,
   listNeonAdminWards, markNeonAdminSettlement, reviewNeonAdminShop,
-  updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider,
+  updateNeonAdminCategory, updateNeonAdminWard, unassignNeonAdminRider, uploadNeonAdminCategoryImage,
   listNeonOwnerAdmins, listNeonOwnerAudit, appointNeonAdmin, revokeNeonAdmin, getNeonOwnerMigrationStatus,
   type NeonAdminCategory, type NeonAdminRider, type NeonAdminShop,
   type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin, type NeonOwnerAuditEvent, type NeonMigrationStatus,
@@ -80,6 +80,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryIcon, setNewCategoryIcon] = useState<CategoryIconKey>("bowl");
   const [newCategoryColor, setNewCategoryColor] = useState("turmeric");
+  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
+  const [categoryImagePreview, setCategoryImagePreview] = useState<string | null>(null);
   const [settlementDate, setSettlementDate] = useState(todayYangon);
   const [settlement, setSettlement] = useState<NeonSettlementReport | null>(null);
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
@@ -373,10 +375,32 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
           <Card>
             <h3 className="font-extrabold">အမျိုးအစား အသစ်ထည့်ရန်</h3>
             <TextField value={newCategoryName} onChange={setNewCategoryName} placeholder="အမျိုးအစားအမည်" />
+            <div className="space-y-2">
+              <label className="block text-sm font-bold" htmlFor="owner-category-image">အမျိုးအစားပုံ Upload (JPG / PNG / WebP · 5 MB အောက်)</label>
+              <input id="owner-category-image" type="file" accept="image/jpeg,image/png,image/webp"
+                disabled={Boolean(busy)} className="block min-h-[44px] w-full rounded-xl bg-white p-2 text-sm ring-1 ring-primary/20"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (!file) return;
+                  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) {
+                    event.currentTarget.value = ""; setError("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ"); return;
+                  }
+                  setCategoryImageFile(file); setError("");
+                  const reader = new FileReader();
+                  reader.onload = () => setCategoryImagePreview(typeof reader.result === "string" ? reader.result : null);
+                  reader.onerror = () => { setCategoryImageFile(null); setCategoryImagePreview(null); setError("ပုံ Preview ဖတ်မရပါ။ ထပ်ရွေးပါ။"); };
+                  reader.readAsDataURL(file);
+                }} />
+              {categoryImageFile && <div className="flex items-center gap-3 text-xs text-ink/60">
+                <span>{categoryImageFile.name} · {(categoryImageFile.size / 1024).toFixed(0)} KB</span>
+                <button type="button" className="underline" disabled={Boolean(busy)} onClick={() => { setCategoryImageFile(null); setCategoryImagePreview(null); const el = document.getElementById("owner-category-image") as HTMLInputElement | null; if (el) el.value = ""; }}>ပုံဖယ်ရှား</button>
+              </div>}
+              <p className="text-xs text-ink/55">ပုံကို Preview ကြည့်ပြီး သိမ်းချိန်တွင် Storage သို့ Upload လုပ်ပါမည်။</p>
+            </div>
             <div className="flex items-center gap-3 rounded-2xl bg-primary/5 p-3">
               <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full"
                 style={{ background: CATEGORY_COLOR_OPTIONS.find((item) => item.key === newCategoryColor)?.bg ?? "#fbe3a1" }}>
-                <CategoryIcon icon={newCategoryIcon} size={38} />
+                {categoryImagePreview ? <img src={categoryImagePreview} alt="အမျိုးအစားပုံ Preview" className="h-full w-full object-cover" /> : <CategoryIcon icon={newCategoryIcon} size={38} />}
               </span>
               <div className="min-w-0"><p className="font-extrabold">{newCategoryName.trim() || "အမျိုးအစား နမူနာ"}</p><p className="text-xs text-ink/55">Customer ဘက်တွင် ပေါ်မည့်ပုံစံ</p></div>
             </div>
@@ -409,14 +433,18 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               <p className="text-xs text-ink/55">{CATEGORY_COLOR_OPTIONS.find((option) => option.key === newCategoryColor)?.label}</p>
             </div>
             <ActionButton disabled={!newCategoryName.trim() || Boolean(busy)} onClick={() => void runAction("category-create", async () => {
-              await createNeonAdminCategory({ name: newCategoryName.trim(), icon: newCategoryIcon, color: newCategoryColor });
-              setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("turmeric"); await refreshCategories();
+              const uploaded = categoryImageFile ? await uploadNeonAdminCategoryImage(categoryImageFile) : null;
+              await createNeonAdminCategory({ name: newCategoryName.trim(), icon: newCategoryIcon, color: newCategoryColor, photoUrl: uploaded?.photoUrl ?? null });
+              setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("turmeric"); setCategoryImageFile(null); setCategoryImagePreview(null); await refreshCategories();
             }, "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>ထည့်မည်</ActionButton>
           </Card>
           {categories.map((category) => (
             <Card key={category.id}>
               <div className="flex items-center justify-between gap-2"><b>{category.name}</b><span className="text-xs text-ink/55">{category.isVisible ? "Visible" : "Hidden"}</span></div>
-              <p className="text-xs text-ink/55">{category.icon} · {category.color} · {category.isActive ? "Active" : "Inactive"}</p>
+              <div className="flex items-center gap-2 text-xs text-ink/55">
+                {category.photoUrl ? <img src={category.photoUrl} alt={category.name} loading="lazy" className="h-10 w-10 rounded-full object-cover" /> : <span className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: CATEGORY_COLOR_OPTIONS.find((item) => item.key === category.color)?.bg ?? "#fbe3a1" }}><CategoryIcon icon={category.icon} size={24} /></span>}
+                <span>{CATEGORY_ICON_OPTIONS.find((item) => item.key === category.icon)?.label ?? category.icon} · {category.color} · {category.isActive ? "Active" : "Inactive"}</span>
+              </div>
               <div className="flex flex-wrap gap-2">
                 <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`category-${category.id}`, async () => {
                   await updateNeonAdminCategory(category.id, { isVisible: !category.isVisible }); await refreshCategories();
