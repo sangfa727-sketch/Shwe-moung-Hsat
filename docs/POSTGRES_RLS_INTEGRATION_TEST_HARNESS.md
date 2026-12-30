@@ -31,6 +31,9 @@ The test creates its own schema and four NOLOGIN roles in the ephemeral CI datab
 13. `request.jwt.claims` is transaction-local and does not leak after commit or rollback.
 14. User A → User B context switching works on the same physical backend with a pool size of one.
 15. Expired JWT claims and missing `exp` are rejected before a database callback runs.
+16. Real EdDSA JWTs are signed in CI and verified by the production `createAuthenticator` code before reaching PostgreSQL.
+17. Wrong signing key, wrong issuer, wrong audience, missing `exp`, and non-UUID subject are rejected.
+18. Only the minimal verified claims (`sub`, `iss`, `aud`, `exp`) are propagated to the transaction-local database context.
 
 ## What this test does not prove
 
