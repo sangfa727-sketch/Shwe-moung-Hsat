@@ -116,10 +116,13 @@ try {
     const result = await client.query(`SELECT id FROM ${schema}.tenant_records`);
     assert.equal(result.rowCount, 0);
 
+    await client.query("BEGIN");
+    await client.query("SET LOCAL row_security = off");
     await assert.rejects(
-      client.query(`SET row_security = off; SELECT id FROM ${schema}.tenant_records`),
+      client.query(`SELECT id FROM ${schema}.tenant_records`),
       (error) => error.code === "42501",
     );
+    await client.query("ROLLBACK");
   });
 
   // The same physical backend is deliberately reused across A -> B -> A.
