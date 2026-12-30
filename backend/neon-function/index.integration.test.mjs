@@ -396,6 +396,40 @@ describe("Neon Function fetch integration", () => {
     expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
   });
 
+  it("routes bounded binary category image requests through the Admin handler", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111", name: "Admin",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    state.activeRole = "admin";
+    const invalidImage = new Uint8Array(16).fill(0);
+    const response = await fetchHandler(new Request("https://api.example.test/v1/admin/categories/images", {
+      method: "PUT",
+      headers: { "content-type": "image/jpeg" },
+      body: invalidImage,
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "Unsupported or invalid image" });
+    expect(state.clientQuery).toHaveBeenCalledWith("BEGIN");
+    expect(state.clientQuery).toHaveBeenCalledWith("COMMIT");
+    expect(state.release).toHaveBeenCalledOnce();
+  });
+
+  it("rejects oversized category image bodies before entering the Admin handler", async () => {
+    state.authUser = {
+      id: "11111111-1111-4111-8111-111111111111", name: "Admin",
+      jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 },
+    };
+    const response = await fetchHandler(new Request("https://api.example.test/v1/admin/categories/images", {
+      method: "PUT",
+      headers: { "content-type": "image/jpeg" },
+      body: new Uint8Array(5 * 1024 * 1024 + 1),
+    }));
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: "Image is too large" });
+    expect(state.clientQuery).not.toHaveBeenCalled();
+  });
+
   it("returns Admin identity only for an exact provisioned Admin role", async () => {
     state.authUser = { id: "11111111-1111-4111-8111-111111111111", name: "Admin", jwtClaims: { sub: "11111111-1111-4111-8111-111111111111", iss: "https://auth.example.test", aud: "https://auth.example.test", exp: 4102444800 } };
     state.activeRole = "admin";
