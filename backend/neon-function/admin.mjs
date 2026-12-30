@@ -326,6 +326,21 @@ export async function handleAdmin({ pool, user, method, url, body, imageBytes, i
           return err(400, "Invalid settlement mark");
         }
         if (paid) {
+          // settlement_marks is polymorphic and intentionally has no FK to both
+          // shops and riders. Only allow a mark for an entity with delivered
+          // activity on the selected Myanmar business date.
+          const entityColumn = entityKind === "shop" ? "shop_id" : "rider_id";
+          const eligible = await client.query(
+            `SELECT EXISTS (
+               SELECT 1 FROM public.orders
+               WHERE ${entityColumn} = $2::uuid
+                 AND status = 'delivered'
+                 AND (delivered_at AT TIME ZONE 'Asia/Yangon')::date = $1::date
+             ) AS has_delivered_activity`,
+            [date, entityId]);
+          if (!eligible.rows[0]?.has_delivered_activity) {
+            return err(409, "No delivered activity for settlement date");
+          }
           await client.query(
             `INSERT INTO public.settlement_marks (settlement_date, entity_kind, entity_id, marked_by)
              VALUES ($1::date, $2, $3::uuid, $4::uuid)
