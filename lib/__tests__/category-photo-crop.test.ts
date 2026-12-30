@@ -3,6 +3,7 @@ import { clampCategoryPhotoOffset, maxCategoryPhotoOffset } from "../category-ph
 
 describe("category photo crop drag bounds", () => {
   it.each([
+    [0.5, 0],
     [1, 0],
     [1.5, 0.25],
     [2, 0.5],
@@ -27,6 +28,8 @@ describe("category photo crop drag bounds", () => {
     expect(maxCategoryPhotoOffset(Number.POSITIVE_INFINITY)).toBe(0);
     expect(maxCategoryPhotoOffset(0)).toBe(0);
     expect(maxCategoryPhotoOffset(10)).toBe(1);
+    expect(maxCategoryPhotoOffset(0.1)).toBe(0);
     expect(clampCategoryPhotoOffset(Number.NaN, 3)).toBe(0);
+    expect(clampCategoryPhotoOffset(1, 0.5)).toBe(0);
   });
 });
