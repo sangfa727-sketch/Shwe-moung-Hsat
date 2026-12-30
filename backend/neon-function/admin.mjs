@@ -8,6 +8,11 @@ import { uploadCategoryImage } from "./category-image-storage.mjs";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isValidDate = (value) => {
+  if (!DATE_RE.test(value) || Number(value.slice(0, 4)) < 1) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
 const err = (status, error) => ({ status, body: { error } });
 const money = (v) => { const n = Number(v); return Number.isSafeInteger(n) ? n : v; };
 const str = (v, max) => (typeof v === "string" && v.trim() && v.trim().length <= max ? v.trim() : null);
@@ -274,7 +279,7 @@ export async function handleAdmin({ pool, user, method, url, body, imageBytes, i
       if (isSettlement) {
         if (method !== "GET") return err(405, "Method not allowed");
         const date = url.searchParams.get("date") || "";
-        if (!DATE_RE.test(date)) return err(400, "Invalid date");
+        if (!isValidDate(date)) return err(400, "Invalid date");
         const settings = await client.query(
           "SELECT commission_percent FROM public.app_settings WHERE id = true");
         const percent = settings.rows[0]?.commission_percent ?? null;
@@ -321,11 +326,26 @@ export async function handleAdmin({ pool, user, method, url, body, imageBytes, i
       if (isMarks) {
         if (method !== "POST") return err(405, "Method not allowed");
         const { date, entityKind, entityId, paid } = body || {};
-        if (!DATE_RE.test(date || "") || !["shop", "rider"].includes(entityKind)
+        if (!isValidDate(date || "") || !["shop", "rider"].includes(entityKind)
           || !UUID_RE.test(entityId || "") || typeof paid !== "boolean") {
           return err(400, "Invalid settlement mark");
         }
         if (paid) {
+          // settlement_marks is polymorphic and intentionally has no FK to both
+          // shops and riders. Only allow a mark for an entity with delivered
+          // activity on the selected Myanmar business date.
+          const entityColumn = entityKind === "shop" ? "shop_id" : "rider_id";
+          const eligible = await client.query(
+            `SELECT EXISTS (
+               SELECT 1 FROM public.orders
+               WHERE ${entityColumn} = $2::uuid
+                 AND status = 'delivered'
+                 AND (delivered_at AT TIME ZONE 'Asia/Yangon')::date = $1::date
+             ) AS has_delivered_activity`,
+            [date, entityId]);
+          if (!eligible.rows[0]?.has_delivered_activity) {
+            return err(409, "No delivered activity for settlement date");
+          }
           await client.query(
             `INSERT INTO public.settlement_marks (settlement_date, entity_kind, entity_id, marked_by)
              VALUES ($1::date, $2, $3::uuid, $4::uuid)
