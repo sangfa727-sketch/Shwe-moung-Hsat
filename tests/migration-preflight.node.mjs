@@ -142,7 +142,7 @@ test("Production preflight allows migration-created Owner tables and roles when 
     statusFunctionSecurityOk: false,
   }));
   assert.equal(report.canApply, true);
-  assert.ok(report.findings.some((item) => item.check === "role:smh_customer_bootstrap_owner" && !item.ok && item.severity === "READINESS"));
+  assert.ok(report.findings.some((item) => item.check === "role:smh_customer_bootstrap_owner" && item.ok && item.detail.includes("will create")));
   assert.ok(report.findings.some((item) => item.check === "app_owner_authority_table" && item.ok));
 });
 
