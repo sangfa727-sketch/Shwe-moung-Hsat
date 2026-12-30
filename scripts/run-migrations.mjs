@@ -9,6 +9,43 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = path.join(ROOT, "db", "migrations");
 const LOCK_KEY = "731946205";
 
+export async function rollbackAndRethrow(client, originalError, operation) {
+  try {
+    await client.query("ROLLBACK");
+  } catch (rollbackError) {
+    const originalMessage = originalError instanceof Error ? originalError.message : String(originalError);
+    const rollbackMessage = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+    throw new AggregateError(
+      [originalError, rollbackError],
+      `${operation} failed and ROLLBACK also failed; transaction state is uncertain. Original error: ${originalMessage}. Rollback error: ${rollbackMessage}`,
+      { cause: originalError },
+    );
+  }
+  const message = originalError instanceof Error ? originalError.message : String(originalError);
+  throw new Error(`${operation} failed and was rolled back: ${message}`, { cause: originalError });
+}
+
+export function validateDatabaseTargetIdentity(actual, expected) {
+  const fields = ["projectId", "branchId", "databaseName"];
+  const envNames = {
+    projectId: "SMH_EXPECTED_NEON_PROJECT_ID",
+    branchId: "SMH_EXPECTED_NEON_BRANCH_ID",
+    databaseName: "SMH_EXPECTED_DATABASE_NAME",
+  };
+  for (const field of fields) {
+    if (typeof expected?.[field] !== "string" || expected[field].trim() === "") {
+      return { ok: false, error: `Missing required target guard ${envNames[field]}.` };
+    }
+    if (typeof actual?.[field] !== "string" || actual[field].trim() === "") {
+      return { ok: false, error: `Connected database did not report ${field}; refusing to continue.` };
+    }
+    if (actual[field] !== expected[field]) {
+      return { ok: false, error: `Database target mismatch for ${field}: expected "${expected[field]}", connected "${actual[field]}".` };
+    }
+  }
+  return { ok: true, error: null };
+}
+
 export function sha256(sql) {
   return createHash("sha256").update(sql, "utf8").digest("hex");
 }
@@ -31,6 +68,65 @@ export function verifyAppliedChecksums(source, appliedRows) {
     }
   }
   return { ok: errors.length === 0, errors };
+}
+
+export function validateChecksumAdoptionFlags(apply, adoptChecksums, adoptNullChecksums) {
+  if (adoptChecksums && adoptNullChecksums) {
+    return { ok: false, error: "Choose only one checksum adoption mode." };
+  }
+  if (adoptChecksums && !apply) {
+    return { ok: false, error: "--adopt-checksums is valid only together with --apply" };
+  }
+  if (adoptNullChecksums && !apply) {
+    return { ok: false, error: "--adopt-null-checksums is valid only together with --apply" };
+  }
+  return { ok: true, error: null };
+}
+
+export function validateNullChecksumAdoptionAvailability(checksumColumnExists, appliedRows, requested) {
+  if (!requested) return { ok: true, error: null };
+  if (!checksumColumnExists) {
+    return { ok: false, error: "--adopt-null-checksums requires public.schema_migrations.checksum_sha256 to exist." };
+  }
+  if (appliedRows.length === 0) {
+    return { ok: false, error: "--adopt-null-checksums requires existing applied migration history." };
+  }
+  return { ok: true, error: null };
+}
+
+export function checksumBackfillMigrations(migrationVersion, source) {
+  return migrationVersion === 5
+    ? source.filter((migration) => migration.version <= 5)
+    : source.filter((migration) => migration.version === migrationVersion);
+}
+
+export function validateNullChecksumAdoptionTarget(targetVersion, requested) {
+  if (requested && targetVersion !== null) {
+    return { ok: false, error: "--adopt-null-checksums cannot be combined with --target-version; adoption must cover the complete source manifest." };
+  }
+  return { ok: true, error: null };
+}
+
+export function validateNullChecksumAdoption(source, appliedRows, plan, adoptChecksums) {
+  const missing = appliedRows.filter((row) => row.checksum_sha256 == null);
+  if (missing.length === 0) {
+    return adoptChecksums
+      ? { ok: false, rows: [], deferred: false, error: "No NULL checksums are available for adoption." }
+      : { ok: true, rows: [], deferred: false, error: null };
+  }
+  if (!adoptChecksums) {
+    return { ok: false, rows: [], deferred: false, error: "Applied migrations have NULL checksums; review historical SQL, then rerun with --apply --adopt-null-checksums." };
+  }
+  const sourceByVersion = new Map(source.map((migration) => [migration.version, migration]));
+  const rows = [];
+  for (const row of missing) {
+    const migration = sourceByVersion.get(Number(row.version));
+    if (!migration || migration.name !== String(row.name)) {
+      return { ok: false, rows: [], deferred: false, error: `Cannot adopt checksum for migration ${row.version}: matching source is missing or name differs.` };
+    }
+    rows.push({ version: migration.version, checksum_sha256: migration.checksum_sha256 ?? sha256(migration.sql) });
+  }
+  return { ok: true, rows, deferred: plan.pending.length > 0, error: null };
 }
 
 export function validateLegacyChecksumAdoption(plan, adoptChecksums) {
@@ -136,11 +232,18 @@ async function loadSource() {
 async function main() {
   const apply = process.argv.includes("--apply");
   const adoptChecksums = process.argv.includes("--adopt-checksums");
+  const adoptNullChecksums = process.argv.includes("--adopt-null-checksums");
   const targetVersion = parseTargetVersion(process.argv.slice(2));
+  const nullAdoptionTarget = validateNullChecksumAdoptionTarget(targetVersion, adoptNullChecksums);
+  if (!nullAdoptionTarget.ok) throw new Error(nullAdoptionTarget.error);
   if (!apply) console.log("DRY RUN — pass --apply to execute pending migrations.");
-  if (adoptChecksums && !apply) throw new Error("--adopt-checksums is valid only together with --apply");
+  const adoptionFlags = validateChecksumAdoptionFlags(apply, adoptChecksums, adoptNullChecksums);
+  if (!adoptionFlags.ok) throw new Error(adoptionFlags.error);
   const connectionString = process.env.DATABASE_URL;
   if (apply && !connectionString) throw new Error("DATABASE_URL is required with --apply");
+  if (adoptNullChecksums && !connectionString) {
+    throw new Error("--adopt-null-checksums requires DATABASE_URL so applied migration history can be inspected.");
+  }
   const source = await loadSource();
   if (!connectionString) {
     const sourcePlan = planSourceListing(source, targetVersion);
@@ -156,6 +259,25 @@ async function main() {
   await client.connect();
   let locked = false;
   try {
+    const targetIdentity = await client.query(
+      `SELECT
+        current_setting('neon.project_id', true) AS project_id,
+        current_setting('neon.branch_id', true) AS branch_id,
+        current_database() AS database_name`,
+    );
+    const expectedTarget = {
+      projectId: process.env.SMH_EXPECTED_NEON_PROJECT_ID,
+      branchId: process.env.SMH_EXPECTED_NEON_BRANCH_ID,
+      databaseName: process.env.SMH_EXPECTED_DATABASE_NAME,
+    };
+    const actualTarget = {
+      projectId: targetIdentity.rows[0]?.project_id,
+      branchId: targetIdentity.rows[0]?.branch_id,
+      databaseName: targetIdentity.rows[0]?.database_name,
+    };
+    const targetValidation = validateDatabaseTargetIdentity(actualTarget, expectedTarget);
+    if (!targetValidation.ok) throw new Error(`Migration target identity check failed: ${targetValidation.error}`);
+    console.log(`Verified Neon target: project=${actualTarget.projectId}, branch=${actualTarget.branchId}, database=${actualTarget.databaseName}`);
     await client.query("SELECT pg_advisory_lock($1::bigint)", [LOCK_KEY]);
     locked = true;
     const prerequisites = await client.query(
@@ -173,12 +295,41 @@ async function main() {
         ? "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version"
         : "SELECT version, name FROM public.schema_migrations ORDER BY version")
       : { rows: [] };
+    const nullAdoptionAvailability = validateNullChecksumAdoptionAvailability(checksumsEnabled, history.rows, adoptNullChecksums);
+    if (!nullAdoptionAvailability.ok) throw new Error(nullAdoptionAvailability.error);
     const plan = planMigrations(source, history.rows, targetVersion);
     if (!plan.ok) throw new Error("Migration history drift detected:\n" + plan.errors.join("\n"));
 
+    let deferredNullAdoption = [];
     if (checksumsEnabled) {
-      const verified = verifyAppliedChecksums(source, history.rows);
+      const nullAdoption = validateNullChecksumAdoption(source, history.rows, plan, adoptNullChecksums);
+      if (!nullAdoption.ok) throw new Error(nullAdoption.error);
+      const verified = verifyAppliedChecksums(source, history.rows.filter((row) => row.checksum_sha256 != null));
       if (!verified.ok) throw new Error("Migration checksum verification failed:\n" + verified.errors.join("\n"));
+      if (nullAdoption.rows.length > 0) {
+        console.log(`NULL checksums eligible for explicit adoption: ${nullAdoption.rows.map((row) => row.version).join(", ")}`);
+        if (nullAdoption.deferred) {
+          deferredNullAdoption = nullAdoption.rows;
+          console.log("Checksum adoption deferred until every pending source migration commits.");
+        } else if (apply) {
+          await client.query("BEGIN");
+          try {
+            for (const row of nullAdoption.rows) {
+              const updated = await client.query(
+                "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL RETURNING version, checksum_sha256",
+                [row.version, row.checksum_sha256],
+              );
+              if (updated.rowCount !== 1 || updated.rows[0]?.checksum_sha256 !== row.checksum_sha256) {
+                throw new Error(`Checksum adoption postcondition failed for migration ${row.version}`);
+              }
+            }
+            await client.query("COMMIT");
+            console.log(`ADOPTED NULL checksums for ${nullAdoption.rows.length} applied migration(s).`);
+          } catch (error) {
+            await rollbackAndRethrow(client, error, "NULL checksum adoption");
+          }
+        }
+      }
     } else if (history.rows.length > 0) {
       const adoption = validateLegacyChecksumAdoption(plan, adoptChecksums);
       if (!adoption.ok) throw new Error(adoption.error);
@@ -198,12 +349,22 @@ async function main() {
           `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'schema_migrations' AND column_name = 'checksum_sha256'`,
         );
         if (columnCheck.rows.length === 1) {
-          // Baseline every historical file exactly once when migration 0005 introduces the column.
-          for (const applied of source.filter((item) => item.version <= migration.version)) {
-            await client.query(
-              "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL",
-              [applied.version, applied.checksum_sha256],
-            );
+          if (migration.version === 5) {
+            // Migration 0005 introduces the checksum column; baseline history through v5.
+            for (const applied of checksumBackfillMigrations(migration.version, source)) {
+              await client.query(
+                "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL",
+                [applied.version, applied.checksum_sha256],
+              );
+            }
+          } else {
+            // Later migrations must not silently adopt NULL checksums from earlier versions.
+            for (const applied of checksumBackfillMigrations(migration.version, source)) {
+              await client.query(
+                "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL",
+                [applied.version, applied.checksum_sha256],
+              );
+            }
           }
         }
         const verify = await client.query(
@@ -219,8 +380,43 @@ async function main() {
         await client.query("COMMIT");
         console.log(`APPLIED ${migration.version}: ${migration.filename}`);
       } catch (error) {
-        await client.query("ROLLBACK");
-        throw new Error(`Migration ${migration.version} failed and was rolled back: ${error.message}`);
+        await rollbackAndRethrow(client, error, `Migration ${migration.version}`);
+      }
+    }
+
+    if (deferredNullAdoption.length > 0) {
+      await client.query("BEGIN");
+      try {
+        // Lock and re-read the complete history inside the adoption transaction
+        // so an out-of-band writer cannot race the final preconditions.
+        const finalHistory = await client.query(
+          "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version FOR UPDATE",
+        );
+        const finalPlan = planMigrations(source, finalHistory.rows);
+        if (!finalPlan.ok || finalPlan.pending.length > 0) {
+          throw new Error("Deferred NULL checksum adoption aborted: complete source migration history is not present and contiguous.");
+        }
+        const finalVerified = verifyAppliedChecksums(source, finalHistory.rows.filter((row) => row.checksum_sha256 != null));
+        if (!finalVerified.ok) throw new Error("Deferred checksum verification failed:\n" + finalVerified.errors.join("\n"));
+        const finalMissing = finalHistory.rows.filter((row) => row.checksum_sha256 == null);
+        const expectedVersions = new Set(deferredNullAdoption.map((row) => row.version));
+        if (finalMissing.length !== expectedVersions.size
+          || finalMissing.some((row) => !expectedVersions.has(Number(row.version)))) {
+          throw new Error("Deferred NULL checksum adoption aborted: NULL checksum rows changed during migration execution.");
+        }
+        for (const row of deferredNullAdoption) {
+          const updated = await client.query(
+            "UPDATE public.schema_migrations SET checksum_sha256 = $2 WHERE version = $1 AND checksum_sha256 IS NULL RETURNING version, checksum_sha256",
+            [row.version, row.checksum_sha256],
+          );
+          if (updated.rowCount !== 1 || updated.rows[0]?.checksum_sha256 !== row.checksum_sha256) {
+            throw new Error(`Deferred checksum adoption postcondition failed for migration ${row.version}`);
+          }
+        }
+        await client.query("COMMIT");
+        console.log(`ADOPTED NULL checksums for ${deferredNullAdoption.length} applied migration(s) after all source migrations.`);
+      } catch (error) {
+        await rollbackAndRethrow(client, error, "Deferred NULL checksum adoption");
       }
     }
   } finally {
