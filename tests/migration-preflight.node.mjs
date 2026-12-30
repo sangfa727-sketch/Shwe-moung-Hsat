@@ -137,6 +137,9 @@ test("Production preflight allows migration-created Owner tables and roles when 
     ownerAuthorityTableExists: false,
     ownerAuthorityExists: false,
     roles: [roles[0]],
+    statusReaderRoleExists: false,
+    statusFunctionExists: false,
+    statusFunctionSecurityOk: false,
   }));
   assert.equal(report.canApply, true);
   assert.ok(report.findings.some((item) => item.check === "role:smh_customer_bootstrap_owner" && !item.ok && item.severity === "READINESS"));
@@ -150,6 +153,9 @@ test("Production preflight blocks until runtime role and designated Owner Auth i
     ownerAuthorityTableExists: false,
     ownerAuthorityExists: false,
     roles: [],
+    statusReaderRoleExists: false,
+    statusFunctionExists: false,
+    statusFunctionSecurityOk: false,
   }));
   assert.equal(report.canApply, false);
   assert.ok(report.findings.some((item) => item.check === "app_owner_identity" && !item.ok));
