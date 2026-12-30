@@ -246,3 +246,54 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid rgba(15,94,92,.65);outline-offset:2px}
 [data-card]{contain:layout paint}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* ---- App Owner liquid glass restore (2026-12-30) ----
+   Glass on chrome only: owner header, tab nav, auth card, sheets,
+   toast, selected tab. Content cards stay solid readable; blur is
+   capped (12-14px) and never on scrolling list items. */
+.glass-owner-header{
+  background:linear-gradient(135deg,rgba(15,94,92,.88),rgba(12,74,72,.92) 55%,rgba(7,46,44,.94));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -1px 0 rgba(255,255,255,.12),0 18px 36px -20px rgba(7,46,44,.65);
+  border:1px solid rgba(255,255,255,.22);position:relative;overflow:hidden}
+.glass-owner-header::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,.22),transparent 42%),radial-gradient(60% 90% at 92% 0%,rgba(245,190,60,.28),transparent 60%)}
+.glass-owner-header>*{position:relative;z-index:1}
+.glass-owner-nav{
+  background:linear-gradient(160deg,rgba(15,94,92,.86),rgba(7,46,44,.9));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 16px 32px -18px rgba(7,46,44,.6);
+  border:1px solid rgba(255,255,255,.2)}
+.glass-owner-nav [role="tab"]{transition:transform .18s cubic-bezier(.22,.8,.3,1),opacity .18s ease}
+.glass-owner-nav [role="tab"]:active{transform:scale(.96)}
+.glass-owner-nav [role="tab"][aria-selected="true"]{box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 8px 18px -8px rgba(221,148,18,.8)}
+.glass-auth{
+  background:linear-gradient(170deg,rgba(255,255,255,.88),rgba(255,246,227,.82));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 24px 48px -24px rgba(90,64,16,.5);
+  border:1px solid rgba(255,255,255,.85)}
+.owner-section{
+  background:linear-gradient(165deg,rgba(255,255,255,.62),rgba(255,243,214,.42));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 14px 32px -24px rgba(120,84,20,.5)}
+.card-premium{box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 6px rgba(120,84,20,.05),0 14px 28px -18px rgba(120,84,20,.35);
+  transition:transform .18s cubic-bezier(.22,.8,.3,1),opacity .18s ease}
+.pressable:active{transform:scale(.985)}
+.btn-sheen{position:relative;overflow:hidden}
+.btn-sheen::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,.32),transparent 45%)}
+button:active{transform:scale(.97)}
+button:disabled:active{transform:none}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .glass-owner-header,.glass-owner-nav{backdrop-filter:blur(14px) saturate(1.45);-webkit-backdrop-filter:blur(14px) saturate(1.45)}
+  .glass-auth{backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4)}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .glass-owner-header,.glass-owner-nav{background:linear-gradient(135deg,#0f5e5c,#073f3d)}
+  .glass-auth{background:#fffdf6}
+}
+@media (prefers-reduced-transparency:reduce){
+  .glass-owner-header,.glass-owner-nav{background:linear-gradient(135deg,#0f5e5c,#073f3d);backdrop-filter:none;-webkit-backdrop-filter:none}
+  .glass-auth{background:#fffdf6;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .owner-section{background:#fff7e6}
+}
+@media (prefers-reduced-motion:reduce){
+  button:active,.pressable:active,.glass-owner-nav [role="tab"]:active{transform:none}
+  .card-premium,.glass-owner-nav [role="tab"]{transition:none}
+}

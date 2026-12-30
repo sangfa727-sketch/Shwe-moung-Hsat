@@ -139,11 +139,11 @@ export default function OwnerApp() {
   }
 
   return <main className="mx-auto min-h-dvh w-full max-w-5xl space-y-4 p-3 pb-10 sm:p-5 lg:p-8">
-    <header className="flex items-center justify-between gap-3 rounded-[24px] bg-gradient-to-br from-teal to-[#073f3d] p-5 text-white shadow-xl ring-1 ring-white/20">
+    <header className="flex items-center justify-between gap-3 glass-owner-header rounded-[24px] p-5 text-white">
       <div><p className="text-xs opacity-75">SHWE MONG HSAT · {process.env.NEXT_PUBLIC_APP_ENV?.toUpperCase()}</p><h1 className="text-lg font-black">App Owner Console</h1><p className="text-xs opacity-80">{profile.name || "App Owner"} · Verified Owner</p></div>
-      <button type="button" onClick={() => void signOut()} className="min-h-10 rounded-full border border-white/40 px-3 text-xs font-bold">ထွက်ရန်</button>
+      <button type="button" onClick={() => void signOut()} className="min-h-10 btn-sheen rounded-full border border-white/40 bg-white/10 px-3 text-xs font-bold">ထွက်ရန်</button>
     </header>
     <NeonAdmin state={state} setState={setState} showToast={showToast} isAppOwner />
-    {toast && <p role="status" className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-md rounded-xl bg-teal p-3 text-center text-sm font-bold text-white shadow-xl">{toast}</p>}
+    {toast && <p role="status" className="fixed bottom-4 left-4 right-4 z-50 mx-auto max-w-md glass-toast toast-in rounded-2xl p-3 text-center text-sm font-bold text-white">{toast}</p>}
   </main>;
 }

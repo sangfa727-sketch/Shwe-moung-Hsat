@@ -72,7 +72,7 @@ function ActionButton({ children, onClick, disabled = false, danger = false }: {
   children: React.ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean;
 }) {
   return <button type="button" disabled={disabled} onClick={(e)=>{e.stopPropagation();onClick();}}
-    className={`min-h-[44px] rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.98] disabled:opacity-45 ${danger ? "bg-danger-soft text-danger ring-danger/25" : "bg-teal text-primary-pale ring-teal/30"}`}>
+    className={`min-h-[44px] rounded-full px-4 text-sm font-extrabold ring-1 transition active:scale-[0.98] disabled:opacity-45 ${danger ? "bg-danger-soft text-danger ring-danger/25" : "btn-sheen bg-teal text-primary-pale ring-teal/30"}`}>
     {children}
   </button>;
 }
@@ -85,7 +85,7 @@ function TextField({ value, onChange, placeholder, type = "text" }: {
 
 function AddToggle({title,open,onToggle}:{title:string;open:boolean;onToggle:()=>void}){
   return <button type="button" aria-expanded={open} onClick={(e)=>{e.stopPropagation();onToggle();}}
-    className="flex min-h-[52px] w-full items-center justify-between rounded-2xl bg-teal px-4 text-left text-sm font-extrabold text-primary-pale shadow-primary transition active:scale-[0.99]">
+    className="flex min-h-[52px] w-full items-center justify-between btn-sheen rounded-2xl bg-teal px-4 text-left text-sm font-extrabold text-primary-pale shadow-primary transition active:scale-[0.99]">
     <span>{title}</span><span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-lg">{open?"×":"+"}</span></button>;
 }
 export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
@@ -251,7 +251,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
 
   return (
     <div className="rise space-y-3" data-testid="neon-admin">
-      <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-full bg-teal p-1 shadow-lg" role="tablist" aria-label="Admin အပိုင်းများ">
+      <div className="no-scrollbar flex gap-1 overflow-x-auto glass-owner-nav rounded-full p-1" role="tablist" aria-label="Admin အပိုင်းများ">
         {visibleTabs.map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value}
             data-testid={`neon-admin-tab-${value}`} onClick={(e) => { e.stopPropagation(); setOpenPanel(null); setEditingCategoryId(null); setTab(value); if (value === "migrations" && isAppOwner && !migrationStatus && !busy) void runAction("migration-status-refresh", refreshMigrationStatus, "Migration အခြေအနေ ဖတ်ပြီးပါပြီ"); }}

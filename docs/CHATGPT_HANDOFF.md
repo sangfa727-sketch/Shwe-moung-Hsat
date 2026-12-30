@@ -274,3 +274,9 @@ NOT connected/done by Muse: database migrations/deploy (Neon), workflow file cas
 photo field existed via ChatGPT upload endpoint (reused, not changed), APK rebuild/device test,
 merge of PR #38. ChatGPT: please fix workflow case, verify category edit save on device,
 rebuild APK from this branch, then merge decision with user.
+
+## 2026-12-30 Glassmorphism restore (Muse)
+- Liquid glass restored on App Owner chrome only: `glass-owner-header`, `glass-owner-nav` (selected tab sheen/shadow), `glass-auth` login card, existing `glass-sheet`/`glass-toast`; content cards solid readable, blur capped 12–14px, never on scrolling list items (performance).
+- Premium motion: button press scale .97, tab .96, `.pressable` cards .985, transform/opacity only, `btn-sheen` specular on primary/action buttons; `prefers-reduced-motion` and `prefers-reduced-transparency` fallbacks included.
+- Structure fixes (collapsed add panels, compartments, tap isolation, category pencil) preserved; auth/backend untouched.
+- Verified: typecheck, full tests, Pages build pass; headless login mobile/tablet + owner glass harness screenshots. Not device-verified; PR #38 not merged.

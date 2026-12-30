@@ -68,7 +68,7 @@ export function AuthScreen({ sb, onDone, onGuest, showToast }: {
         <p className="mt-1.5 text-sm text-ink/60">မိုင်းဆတ် · အစားအစာ ပို့ဆောင်မှု</p>
       </div>
 
-      <div className="card-premium space-y-3.5 rounded-[18px] p-4" data-testid="auth-card">
+      <div className="glass-auth space-y-3.5 rounded-[22px] p-4" data-testid="auth-card">
         <div className="grid grid-cols-2 gap-1 rounded-full bg-teal p-1 shadow-[0_14px_28px_-18px_rgba(7,46,44,0.8)]" role="tablist" aria-label="ဝင်ရန် ရွေးချယ်မှု">
           {([["login", "အကောင့်ဝင်ရန်"], ["signup", "အကောင့်ဖွင့်ရန်"]] as const).map(([value, label]) => (
             <button key={value} type="button" role="tab" aria-selected={mode === value}
@@ -354,7 +354,7 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast, allowG
         <h1 className="text-[26px] font-black leading-tight tracking-[0.14em]"><span className="text-ink">BIG</span> <span className="text-primary">BIG</span></h1>
         <p className="mt-1.5 text-sm text-ink/60">မိုင်းဆတ် · အစားအစာ ပို့ဆောင်မှု</p>
       </div>
-      <div className="card-premium space-y-3.5 rounded-[18px] p-4" data-testid="neon-auth-card">
+      <div className="glass-auth space-y-3.5 rounded-[22px] p-4" data-testid="neon-auth-card">
         {forgotPassword ? (
           <>
             <h2 className="text-lg font-extrabold">Password ပြန်လည်သတ်မှတ်ရန်</h2>
