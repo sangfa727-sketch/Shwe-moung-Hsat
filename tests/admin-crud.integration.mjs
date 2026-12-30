@@ -81,8 +81,8 @@ async function setup() {
       reviewed_at timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
-    INSERT INTO public.user_roles(user_id, role) VALUES ($1, 'admin'), ($2, 'customer');
-  `, [adminId, otherId]);
+  `);
+  await pool.query("INSERT INTO public.user_roles(user_id, role) VALUES ($1, 'admin'), ($2, 'customer')", [adminId, otherId]);
 }
 
 async function run() {
