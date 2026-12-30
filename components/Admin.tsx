@@ -524,6 +524,7 @@ function AdminCategories({ state, setState, showToast }: {
   const categories = ensureShopCategories(state.shopCategories, state.shops, state.items);
   const [editing, setEditing] = useState<ShopCategory | "new" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ShopCategory | null>(null);
+  const [categoryFormBusy, setCategoryFormBusy] = useState(false);
   const fallback = deleteTarget ? categoryDeleteFallback(categories, deleteTarget.id) : null;
   const deleteCount = deleteTarget ? shopCountForCategory(state.shops, deleteTarget.name) : 0;
   const deleteItemCount = deleteTarget ? itemCountForCategory(state.items, deleteTarget.name) : 0;
@@ -586,10 +587,11 @@ function AdminCategories({ state, setState, showToast }: {
       })}
 
       {editing && (
-        <Sheet title={editing === "new" ? "အမျိုးအစား အသစ် ထည့်ရန်" : "အမျိုးအစား ပြင်ရန်"} onClose={() => setEditing(null)}>
+        <Sheet title={editing === "new" ? "အမျိုးအစား အသစ် ထည့်ရန်" : "အမျိုးအစား ပြင်ရန်"} onClose={() => setEditing(null)} canClose={!categoryFormBusy}>
           <CategoryFormSheet
             initial={editing === "new" ? null : editing}
             onClose={() => setEditing(null)}
+            onBusyChange={setCategoryFormBusy}
             onSubmit={(draft) => {
               if (editing === "new") {
                 const r = addShopCategory(categories, draft, uid("cat"));
@@ -625,10 +627,11 @@ function AdminCategories({ state, setState, showToast }: {
   );
 }
 
-function CategoryFormSheet({ initial, onClose, onSubmit }: {
+function CategoryFormSheet({ initial, onClose, onSubmit, onBusyChange }: {
   initial: ShopCategory | null;
   onClose: () => void;
   onSubmit: (draft: CategoryDraft) => boolean;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [icon, setIcon] = useState<CategoryIconKey>((initial?.icon as CategoryIconKey) ?? "bowl");
@@ -647,6 +650,7 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
     if (!file) return;
     if (!file.type.startsWith("image/")) { setError("ဓာတ်ပုံဖိုင်ပဲ ရွေးပေးပါ"); return; }
     setPhotoBusy(true);
+    onBusyChange(true);
     try {
       const src = await categoryPhotoSource(file);
       setPhotoSrc(src); setZoom(1); setOffset({ x: 0, y: 0 });
@@ -656,6 +660,7 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
       setError("ပုံ ဖတ်လို့မရပါ — တခြားပုံ ရွေးပေးပါ");
     } finally {
       setPhotoBusy(false);
+      onBusyChange(false);
     }
   }
   const col = categoryColor(color);
@@ -664,6 +669,7 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
     if (photoBusy || saving) return;
     if (!name.trim()) { setError("အမျိုးအစား နာမည် ထည့်ပေးပါ"); return; }
     setSaving(true);
+    onBusyChange(true);
     try {
       const finalPhoto = photoSrc
         ? await bakeCategoryPhoto(photoSrc, zoom, offset.x, offset.y)
@@ -674,6 +680,7 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
       setError("ပုံ ပြင်လို့မရပါ — တခြားပုံ ရွေးပေးပါ");
     } finally {
       setSaving(false);
+      onBusyChange(false);
     }
   }
 
