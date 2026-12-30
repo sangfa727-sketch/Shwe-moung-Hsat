@@ -639,6 +639,7 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ px: number; py: number; ox: number; oy: number } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -660,14 +661,20 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
   const col = categoryColor(color);
 
   async function submit() {
+    if (photoBusy || saving) return;
     if (!name.trim()) { setError("အမျိုးအစား နာမည် ထည့်ပေးပါ"); return; }
-    let finalPhoto = photoDataUrl || undefined;
-    if (photoSrc) {
-      try { finalPhoto = await bakeCategoryPhoto(photoSrc, zoom, offset.x, offset.y); }
-      catch { setError("ပုံ ပြင်လို့မရပါ — တခြားပုံ ရွေးပေးပါ"); return; }
+    setSaving(true);
+    try {
+      const finalPhoto = photoSrc
+        ? await bakeCategoryPhoto(photoSrc, zoom, offset.x, offset.y)
+        : (photoDataUrl || undefined);
+      if (onSubmit({ name, icon, color, photoDataUrl: finalPhoto })) setError("");
+      else setError("သိမ်းလို့မရပါ — နာမည် ထပ်နေလား စစ်ပေးပါ");
+    } catch {
+      setError("ပုံ ပြင်လို့မရပါ — တခြားပုံ ရွေးပေးပါ");
+    } finally {
+      setSaving(false);
     }
-    if (onSubmit({ name, icon, color, photoDataUrl: finalPhoto })) setError("");
-    else setError("သိမ်းလို့မရပါ — နာမည် ထပ်နေလား စစ်ပေးပါ");
   }
 
   return (
@@ -770,10 +777,12 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
       </div>
       {error && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 font-medium text-danger">{error}</p>}
       <div className="grid grid-cols-2 gap-3">
-        <button type="button" onClick={onClose} className="glass-chip min-h-[50px] rounded-full font-bold active:scale-[0.98]">
+        <button type="button" onClick={onClose} disabled={saving} className="glass-chip min-h-[50px] rounded-full font-bold active:scale-[0.98] disabled:opacity-50">
           မလုပ်တော့ပါ
         </button>
-        <PrimaryBtn testId="category-save" onClick={submit}>{initial ? "သိမ်းရန်" : "ထည့်ရန်"}</PrimaryBtn>
+        <PrimaryBtn testId="category-save" disabled={photoBusy || saving} onClick={submit}>
+          {photoBusy ? "ပုံ ပြင်နေပါသည်…" : saving ? "သိမ်းနေပါသည်…" : initial ? "သိမ်းရန်" : "ထည့်ရန်"}
+        </PrimaryBtn>
       </div>
     </div>
   );
