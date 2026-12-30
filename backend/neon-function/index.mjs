@@ -59,7 +59,7 @@ function corsHeaders(request) {
   const origin = request.headers.get("origin");
   const headers = new Headers({
     "Vary": "Origin",
-    "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
+    "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "Access-Control-Allow-Headers": "Authorization,Content-Type,Idempotency-Key",
     "Access-Control-Expose-Headers": "Retry-After,X-RateLimit-Limit,X-RateLimit-Remaining,X-Request-Id",
     "Access-Control-Max-Age": "600",
