@@ -1,7 +1,7 @@
 "use client";
 import React, { useMemo, useRef, useState } from "react";
 import type { AppState, Shop, ShopCategory, Ward } from "@/lib/types";
-import { clampCategoryPhotoOffset, maxCategoryPhotoOffset } from "@/lib/category-photo-crop";
+import { clampCategoryPhotoOffset } from "@/lib/category-photo-crop";
 import { deleteWard, formatMMK, shopOpenState, uid, upsertShop, upsertWard } from "@/lib/logic";
 import {
   adminDashboard, adminSalesByDay, deleteShop, exportStateJson, moveWard,
