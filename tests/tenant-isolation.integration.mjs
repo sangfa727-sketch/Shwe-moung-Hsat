@@ -75,7 +75,7 @@ async function setup() {
       ready_at timestamptz, rider_id uuid REFERENCES public.riders(id),
       rider_name_snapshot text, rider_phone_snapshot text, assigned_at timestamptz,
       picked_up_at timestamptz, delivered_at timestamptz, cod_collected_mmk bigint NOT NULL DEFAULT 0,
-      cod_note text, delivery_fail_reason text, failed_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now()
+      cod_note text, delivery_fail_reason text, failed_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE public.order_items (
       id uuid PRIMARY KEY, order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
