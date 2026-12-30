@@ -132,11 +132,12 @@ export function AuthScreen({ sb, onDone, onGuest, showToast }: {
  * Neon Auth login/register UI. Kept separate from the legacy Supabase screen
  * until App.tsx completes the verified Neon profile/data-flow cutover.
  */
-export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
+export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast, allowGuest = true }: {
   onDone: () => void;
   onOwnerDone: () => void;
   onGuest: () => void;
   showToast: (message: string) => void;
+  allowGuest?: boolean;
 }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [forgotPassword, setForgotPassword] = useState(false);
@@ -451,7 +452,7 @@ export function NeonAuthScreen({ onDone, onOwnerDone, onGuest, showToast }: {
           </>
         )}
       </div>
-      <button type="button" onClick={onGuest} className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-teal ring-1 ring-primary/40">ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်</button>
+      {allowGuest && <button type="button" onClick={onGuest} className="mx-auto mt-4 min-h-[48px] rounded-full px-5 text-sm font-extrabold text-teal ring-1 ring-primary/40">ဧည့်သည်အဖြစ် ဆိုင်များ ကြည့်မယ်</button>}
     </div>
   );
 }
