@@ -4,8 +4,30 @@ import pg from "pg";
 
 const { Pool } = pg;
 const sourceDatabaseUrl = process.env.SMH_TEST_DATABASE_URL;
-const enabled = Boolean(sourceDatabaseUrl) && process.env.CI === "true";
 const TEST_DATABASE = "smh_owner_bootstrap_test";
+const enabled = Boolean(sourceDatabaseUrl) && process.env.CI === "true";
+
+// This test drops and recreates a dedicated database. Fail closed before any
+// connection or destructive SQL unless the source is the CI-local PostgreSQL
+// service database. The test database itself is created separately below.
+if (enabled) {
+  let target;
+  try {
+    target = new URL(sourceDatabaseUrl);
+  } catch {
+    throw new Error("Refusing destructive owner-bootstrap test: invalid SMH_TEST_DATABASE_URL");
+  }
+  const allowedHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+  if (
+    !allowedHosts.has(target.hostname) ||
+    target.pathname !== "/shwe_mong_hsat_test" ||
+    (target.port !== "" && target.port !== "5432")
+  ) {
+    throw new Error(
+      "Refusing destructive owner-bootstrap test: expected localhost PostgreSQL database /shwe_mong_hsat_test on port 5432",
+    );
+  }
+}
 const OWNER_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_ID = "22222222-2222-4222-8222-222222222222";
 const NULL_EMAIL_ID = "33333333-3333-4333-8333-333333333333";
