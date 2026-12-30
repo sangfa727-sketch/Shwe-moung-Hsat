@@ -716,7 +716,6 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
               onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); dragRef.current = { px: e.clientX, py: e.clientY, ox: offset.x, oy: offset.y }; }}
               onPointerMove={(e) => {
                 const d = dragRef.current; if (!d) return;
-                const max = maxCategoryPhotoOffset(zoom);
                 setOffset({
                   x: clampCategoryPhotoOffset(d.ox + (e.clientX - d.px) / 180, zoom),
                   y: clampCategoryPhotoOffset(d.oy + (e.clientY - d.py) / 180, zoom),
