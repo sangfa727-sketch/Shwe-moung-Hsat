@@ -10,6 +10,6 @@ export function maxCategoryPhotoOffset(zoom: number): number {
 
 export function clampCategoryPhotoOffset(offset: number, zoom: number): number {
   const max = maxCategoryPhotoOffset(zoom);
-  if (!Number.isFinite(offset)) return 0;
+  if (!Number.isFinite(offset) || max === 0) return 0;
   return Math.min(max, Math.max(-max, offset));
 }
