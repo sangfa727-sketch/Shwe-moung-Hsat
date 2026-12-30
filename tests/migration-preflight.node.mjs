@@ -75,3 +75,22 @@ test("preflight blocks an installed migration status function with unsafe owner 
   assert.equal(report.ok, false);
   assert.ok(report.findings.some((item) => item.check === "migration_status_function_security" && !item.ok));
 });
+
+
+test("apply preflight permits pending readiness only when no hard blocker exists", () => {
+  const report = buildPreflightReport(input({
+    history: [{ version: 1, name: "initial", checksum_sha256: "a".repeat(64) }],
+    statusFunctionExists: false,
+    statusReaderRoleExists: false,
+    statusFunctionSecurityOk: false,
+  }));
+  assert.equal(report.ok, false);
+  assert.equal(report.canApply, true);
+  assert.ok(report.readinessCount > 0);
+});
+
+test("apply preflight still blocks target, authority, role and checksum blockers", () => {
+  const report = buildPreflightReport(input({ ownerAuthorityExists: false }));
+  assert.equal(report.canApply, false);
+  assert.ok(report.blockerCount > 0);
+});
