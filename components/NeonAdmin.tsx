@@ -34,6 +34,8 @@ async function makeCategoryCrop(dataUrl: string, zoom: number, offset: { x: numb
   canvas.width = size; canvas.height = size;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("ပုံပြင်ဆင်၍ မရပါ");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, size, size);
   context.drawImage(image, (size - width) / 2 + clampCategoryPhotoOffset(offset.x, zoom) * size,
     (size - height) / 2 + clampCategoryPhotoOffset(offset.y, zoom) * size, width, height);
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("ပုံထုတ်မရပါ")), "image/jpeg", 0.88));
