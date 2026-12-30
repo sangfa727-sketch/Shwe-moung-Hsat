@@ -7,6 +7,7 @@ import {
   planMigrations,
   validateDatabaseTargetIdentity,
   verifyAppliedChecksums,
+  validateNullChecksumAdoption,
 } from "./run-migrations.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,7 +19,7 @@ const REQUIRED_ROLES = [
 ];
 const STATUS_READER_ROLE = "smh_migration_status_reader";
 
-export function buildPreflightReport({ source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles, statusFunctionExists, statusReaderRoleExists, ownerAuthorityExists, bootstrapPrerequisitesOk, statusFunctionSecurityOk }) {
+export function buildPreflightReport({ source, identity, expected, authUserExists, historyExists, checksumColumnExists, history, roles, statusFunctionExists, statusReaderRoleExists, ownerAuthorityExists, bootstrapPrerequisitesOk, statusFunctionSecurityOk, allowNullChecksumAdoption = false }) {
   const findings = [];
   const target = validateDatabaseTargetIdentity(identity, expected);
   findings.push({ check: "target_identity", ok: target.ok, severity: "BLOCKER", detail: target.ok ? "Exact Neon project, branch and database match." : target.error });
@@ -31,10 +32,22 @@ export function buildPreflightReport({ source, identity, expected, authUserExist
   } else {
     const nullRows = history.filter((row) => row.checksum_sha256 == null);
     const verified = verifyAppliedChecksums(source, history.filter((row) => row.checksum_sha256 != null));
-    findings.push({ check: "checksums", ok: nullRows.length === 0 && verified.ok, severity: "BLOCKER", detail: [
-      nullRows.length ? `NULL checksums: versions ${nullRows.map((row) => row.version).join(", ")}.` : "No NULL checksums.",
-      ...verified.errors,
-    ].join(" ") });
+    const adoption = nullRows.length > 0 && allowNullChecksumAdoption
+      ? validateNullChecksumAdoption(source, history, plan, true)
+      : null;
+    const checksumsOk = verified.ok && (nullRows.length === 0 || adoption?.ok === true);
+    const adoptionNeedsApply = nullRows.length > 0 && adoption?.ok === true;
+    findings.push({
+      check: "checksums",
+      ok: checksumsOk && !adoptionNeedsApply,
+      severity: adoptionNeedsApply ? "READINESS" : "BLOCKER",
+      detail: [
+        nullRows.length ? `NULL checksums: versions ${nullRows.map((row) => row.version).join(", ")}.` : "No NULL checksums.",
+        adoptionNeedsApply ? "Explicit --adopt-null-checksums is required; the runner will defer checksum writes until all pending migrations commit." : "",
+        adoption && !adoption.ok ? adoption.error : "",
+        ...verified.errors,
+      ].filter(Boolean).join(" "),
+    });
   }
 
   findings.push({ check: "neon_auth", ok: authUserExists, severity: "BLOCKER", detail: authUserExists ? "Neon Managed Auth user table exists." : 'neon_auth."user" is missing.' });
@@ -161,6 +174,7 @@ async function main() {
       statusFunctionExists: Boolean(objects.rows[0].status_function),
       statusReaderRoleExists: roles.some((role) => role.rolname === STATUS_READER_ROLE),
       ownerAuthorityExists, bootstrapPrerequisitesOk, statusFunctionSecurityOk,
+      allowNullChecksumAdoption: process.argv.includes("--allow-null-checksum-adoption"),
     });
     await client.query("COMMIT");
     transactionOpen = false;
