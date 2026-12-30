@@ -36,8 +36,9 @@ async function makeCategoryCrop(dataUrl: string, zoom: number, offset: { x: numb
   if (!context) throw new Error("ပုံပြင်ဆင်၍ မရပါ");
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, size, size);
-  context.drawImage(image, (size - width) / 2 + clampCategoryPhotoOffset(offset.x, zoom) * size,
-    (size - height) / 2 + clampCategoryPhotoOffset(offset.y, zoom) * size, width, height);
+  const imageAspect = image.naturalWidth / image.naturalHeight;
+  context.drawImage(image, (size - width) / 2 + clampCategoryPhotoOffset(offset.x, zoom, imageAspect, "x") * size,
+    (size - height) / 2 + clampCategoryPhotoOffset(offset.y, zoom, imageAspect, "y") * size, width, height);
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("ပုံထုတ်မရပါ")), "image/jpeg", 0.88));
   return new File([blob], "category.jpg", { type: "image/jpeg" });
 }
@@ -456,16 +457,18 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                       const gesture = categoryGesture.current;
                       if (!gesture) return;
                       const rect = event.currentTarget.getBoundingClientRect();
+                      const previewImage = event.currentTarget.querySelector("img");
+                      const imageAspect = previewImage?.naturalHeight ? previewImage.naturalWidth / previewImage.naturalHeight : 1;
                       if (pointers.size >= 2 && gesture.mode === "pinch") {
                         const pair = [...pointers.values()];
                         const distance = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
                         const next = Math.min(3, Math.max(0.5, gesture.zoom * distance / Math.max(1, gesture.distance)));
                         setCategoryPhotoZoom(next);
-                        setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(gesture.offsetX, next), y: clampCategoryPhotoOffset(gesture.offsetY, next) });
+                        setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(gesture.offsetX, next, imageAspect, "x"), y: clampCategoryPhotoOffset(gesture.offsetY, next, imageAspect, "y") });
                       } else if (pointers.size === 1 && gesture.mode === "pan") {
                         const dx = (event.clientX - gesture.x) / rect.width;
                         const dy = (event.clientY - gesture.y) / rect.height;
-                        setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(gesture.offsetX + dx, categoryPhotoZoom), y: clampCategoryPhotoOffset(gesture.offsetY + dy, categoryPhotoZoom) });
+                        setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(gesture.offsetX + dx, categoryPhotoZoom, imageAspect, "x"), y: clampCategoryPhotoOffset(gesture.offsetY + dy, categoryPhotoZoom, imageAspect, "y") });
                       }
                     }}
                     onPointerUp={(event) => {
