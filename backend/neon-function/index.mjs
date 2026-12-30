@@ -25,6 +25,8 @@ const allowedOrigins = new Set([
 if (process.env.APP_ENV === "development") {
   allowedOrigins.add("http://localhost:3000");
   allowedOrigins.add("http://localhost:5173");
+  // Android WebView uses this secure origin; keep it Development-only.
+  allowedOrigins.add("https://localhost");
 }
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10000 });
 let runtimeIdentityCheck;
