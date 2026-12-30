@@ -84,6 +84,7 @@ jobs:
           unzip -t backend/neon-function/function.zip
 
       - name: Deploy only to Neon Development
+        id: deploy
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         shell: bash
@@ -96,13 +97,40 @@ jobs:
             -F 'runtime=nodejs24')"
           deployment_id="$(echo "$response" | jq -r '.deployment.id // .id // empty')"
           test -n "$deployment_id" || { echo "::error::Neon did not return a deployment ID"; exit 1; }
+          echo "deployment_id=$deployment_id" >> "$GITHUB_OUTPUT"
           echo "Neon accepted Development deployment ID: $deployment_id"
+
+      - name: Wait for the exact deployment to complete
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          EXPECTED_DEPLOYMENT_ID: ${{ steps.deploy.outputs.deployment_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            response="$(curl --fail --silent --show-error \
+              -H "Authorization: Bearer $NEON_API_KEY" \
+              -H "Accept: application/json" \
+              "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$NEON_BRANCH_ID/functions/$FUNCTION_SLUG")"
+            status="$(echo "$response" | jq -r --arg id "$EXPECTED_DEPLOYMENT_ID" \
+              '([.current_deployment, .active_deployment] | map(select(. != null and (.id|tostring)==$id)) | .[0].status) // empty')"
+            if [ "$status" = "completed" ]; then
+              echo "Exact deployment $EXPECTED_DEPLOYMENT_ID completed."
+              exit 0
+            fi
+            if [ "$status" = "failed" ]; then
+              echo "::error::Exact Neon deployment failed"
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "::error::Timed out waiting for exact Neon deployment ID $EXPECTED_DEPLOYMENT_ID"
+          exit 1
 
       - name: Verify deployed Development API
         shell: bash
         run: |
           set -euo pipefail
-          # Allow the new version to become active before exercising the endpoint.
           for attempt in $(seq 1 12); do
             if curl --silent --show-error --fail "$NEON_API_URL/health" -o /tmp/health.json; then
               if node -e 'const v=require("/tmp/health.json");process.exit(v.ok===true&&v.database==="connected"?0:1)'; then
