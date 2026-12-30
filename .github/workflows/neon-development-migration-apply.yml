@@ -10,6 +10,13 @@ on:
         options:
           - DO_NOT_APPLY
           - APPROVE_DEVELOPMENT_MIGRATION_APPLY
+      checksum_adoption:
+        description: Explicitly approve adopting NULL checksums only after exact source-name validation
+        required: true
+        type: choice
+        options:
+          - NO_ADOPTION
+          - APPROVE_EXACT_NULL_CHECKSUM_ADOPTION
 
 permissions:
   contents: read
@@ -65,14 +72,24 @@ jobs:
           SMH_EXPECTED_NEON_PROJECT_ID: steep-hill-42532956
           SMH_EXPECTED_NEON_BRANCH_ID: br-cool-grass-bid0kcxw
           SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
-        run: npm run migrations:preflight -- --for-apply
+        run: |
+          if [ "${{ inputs.checksum_adoption }}" = "APPROVE_EXACT_NULL_CHECKSUM_ADOPTION" ]; then
+            npm run migrations:preflight -- --for-apply --allow-null-checksum-adoption
+          else
+            npm run migrations:preflight -- --for-apply
+          fi
       - name: Apply pending Development migrations
         env:
           DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_MIGRATION_DATABASE_URL }}
           SMH_EXPECTED_NEON_PROJECT_ID: steep-hill-42532956
           SMH_EXPECTED_NEON_BRANCH_ID: br-cool-grass-bid0kcxw
           SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
-        run: npm run migrations:plan -- --apply
+        run: |
+          if [ "${{ inputs.checksum_adoption }}" = "APPROVE_EXACT_NULL_CHECKSUM_ADOPTION" ]; then
+            npm run migrations:plan -- --apply --adopt-null-checksums
+          else
+            npm run migrations:plan -- --apply
+          fi
       - name: Verify post-apply Development readiness (read only)
         env:
           DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_MIGRATION_DATABASE_URL }}
