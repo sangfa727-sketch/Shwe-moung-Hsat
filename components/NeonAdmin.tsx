@@ -27,7 +27,7 @@ async function makeCategoryCrop(dataUrl: string, zoom: number, offset: { x: numb
     image.onerror = () => reject(new Error("ပုံဖတ်မရပါ"));
   });
   const size = 512;
-  const scale = Math.max(size / image.naturalWidth, size / image.naturalHeight) * zoom;
+  const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight) * zoom;
   const width = image.naturalWidth * scale;
   const height = image.naturalHeight * scale;
   const canvas = document.createElement("canvas");
@@ -108,7 +108,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const categoryImageReader = useRef<FileReader | null>(null);
   const [categoryPhotoZoom, setCategoryPhotoZoom] = useState(1);
   const [categoryPhotoOffset, setCategoryPhotoOffset] = useState({ x: 0, y: 0 });
-  const categoryDrag = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
+  const categoryPointers = useRef(new Map<number, { x: number; y: number }>());
+  const categoryGesture = useRef<{ mode: "pan" | "pinch"; x: number; y: number; offsetX: number; offsetY: number; distance: number; zoom: number } | null>(null);
   const [settlementDate, setSettlementDate] = useState(todayYangon);
   const [settlement, setSettlement] = useState<NeonSettlementReport | null>(null);
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
@@ -432,20 +433,53 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 }} />
               {categoryImagePreview && (
                 <div className="space-y-2">
-                  <div className="mx-auto h-44 w-44 touch-none overflow-hidden rounded-full border-2 border-primary/20 bg-white"
-                    onPointerDown={(event) => { if (categoryPhotoZoom <= 1) return; event.currentTarget.setPointerCapture(event.pointerId); categoryDrag.current = { x: event.clientX, y: event.clientY, offsetX: categoryPhotoOffset.x, offsetY: categoryPhotoOffset.y }; }}
-                    onPointerMove={(event) => { const drag = categoryDrag.current; if (!drag) return; const rect = event.currentTarget.getBoundingClientRect(); const dx = (event.clientX - drag.x) / rect.width; const dy = (event.clientY - drag.y) / rect.height; setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(drag.offsetX + dx, categoryPhotoZoom), y: clampCategoryPhotoOffset(drag.offsetY + dy, categoryPhotoZoom) }); }}
-                    onPointerUp={() => { categoryDrag.current = null; }} onPointerCancel={() => { categoryDrag.current = null; }}>
+                  <div className="mx-auto h-52 w-52 touch-none overflow-hidden rounded-full border-2 border-primary/20 bg-white"
+                    aria-label="ပုံကို လက်ချောင်းဖြင့် ချုံ့ချဲ့ပြီး နေရာရွှေ့ရန်"
+                    onPointerDown={(event) => {
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      const pointers = categoryPointers.current;
+                      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+                      if (pointers.size === 1) {
+                        categoryGesture.current = { mode: "pan", x: event.clientX, y: event.clientY, offsetX: categoryPhotoOffset.x, offsetY: categoryPhotoOffset.y, distance: 0, zoom: categoryPhotoZoom };
+                      } else if (pointers.size === 2) {
+                        const pair = [...pointers.values()];
+                        categoryGesture.current = { mode: "pinch", x: 0, y: 0, offsetX: categoryPhotoOffset.x, offsetY: categoryPhotoOffset.y,
+                          distance: Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y), zoom: categoryPhotoZoom };
+                      }
+                    }}
+                    onPointerMove={(event) => {
+                      const pointers = categoryPointers.current;
+                      if (!pointers.has(event.pointerId)) return;
+                      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+                      const gesture = categoryGesture.current;
+                      if (!gesture) return;
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      if (pointers.size >= 2 && gesture.mode === "pinch") {
+                        const pair = [...pointers.values()];
+                        const distance = Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
+                        const next = Math.min(3, Math.max(0.5, gesture.zoom * distance / Math.max(1, gesture.distance)));
+                        setCategoryPhotoZoom(next);
+                        setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(gesture.offsetX, next), y: clampCategoryPhotoOffset(gesture.offsetY, next) });
+                      } else if (pointers.size === 1 && gesture.mode === "pan") {
+                        const dx = (event.clientX - gesture.x) / rect.width;
+                        const dy = (event.clientY - gesture.y) / rect.height;
+                        setCategoryPhotoOffset({ x: clampCategoryPhotoOffset(gesture.offsetX + dx, categoryPhotoZoom), y: clampCategoryPhotoOffset(gesture.offsetY + dy, categoryPhotoZoom) });
+                      }
+                    }}
+                    onPointerUp={(event) => {
+                      const pointers = categoryPointers.current;
+                      pointers.delete(event.pointerId);
+                      if (pointers.size === 1) {
+                        const remaining = [...pointers.values()][0];
+                        categoryGesture.current = { mode: "pan", x: remaining.x, y: remaining.y, offsetX: categoryPhotoOffset.x, offsetY: categoryPhotoOffset.y, distance: 0, zoom: categoryPhotoZoom };
+                      } else categoryGesture.current = null;
+                    }}
+                    onPointerCancel={(event) => { categoryPointers.current.delete(event.pointerId); categoryGesture.current = null; }}>
                     <img src={categoryImagePreview} alt="အမျိုးအစားပုံ Crop Preview" draggable={false}
-                      className="h-full w-full select-none object-cover"
+                      className="h-full w-full select-none object-contain"
                       style={{ transform: `translate(${categoryPhotoOffset.x * 100}%, ${categoryPhotoOffset.y * 100}%) scale(${categoryPhotoZoom})` }} />
                   </div>
-                  <label className="block text-xs font-semibold">ပုံအတိုးအချဲ့ · {categoryPhotoZoom.toFixed(1)}×
-                    <input aria-label="ပုံအတိုးအချဲ့" type="range" min="1" max="3" step="0.1" value={categoryPhotoZoom}
-                      onChange={(event) => { const next = Number(event.target.value); setCategoryPhotoZoom(next); setCategoryPhotoOffset((current) => ({ x: clampCategoryPhotoOffset(current.x, next), y: clampCategoryPhotoOffset(current.y, next) })); }}
-                      className="mt-1 w-full" />
-                  </label>
-                  <p className="text-center text-xs text-ink/55">ပုံကို ဖိဆွဲ၍ နေရာရွှေ့နိုင်သည်။</p>
+                  <p className="text-center text-xs font-semibold text-ink/65">ပုံပေါ်တွင် လက်ချောင်းနှစ်ချောင်းဖြင့် ချုံ့/ချဲ့၊ တစ်ချောင်းဖြင့် ဆွဲရွှေ့ပါ။</p>
                 </div>
               )}
               {categoryImageFile && <div className="flex items-center gap-3 text-xs text-ink/60">
