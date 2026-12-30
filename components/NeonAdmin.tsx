@@ -15,7 +15,8 @@ import {
   type NeonAdminWard, type NeonSettlementReport, type NeonOwnerAdmin, type NeonOwnerAuditEvent, type NeonMigrationStatus,
 } from "@/lib/neon-admin";
 import { listNeonAdminOrders } from "@/lib/neon-orders";
-import { EmptyState } from "./ui";
+import { CategoryIcon, EmptyState } from "./ui";
+import { CATEGORY_ICON_OPTIONS, CATEGORY_COLOR_OPTIONS, type CategoryIconKey } from "@/lib/shop-categories";
 
 type SetState = React.Dispatch<React.SetStateAction<AppState | null>>;
 type Tab = "dashboard" | "orders" | "shops" | "riders" | "wards" | "categories" | "settlement" | "owner" | "migrations";
@@ -77,8 +78,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [newWardFee, setNewWardFee] = useState("1000");
   const [newWardMinutes, setNewWardMinutes] = useState("20");
   const [newCategoryName, setNewCategoryName] = useState("");
-  const [newCategoryIcon, setNewCategoryIcon] = useState("");
-  const [newCategoryColor, setNewCategoryColor] = useState("");
+  const [newCategoryIcon, setNewCategoryIcon] = useState<CategoryIconKey>("bowl");
+  const [newCategoryColor, setNewCategoryColor] = useState("turmeric");
   const [settlementDate, setSettlementDate] = useState(todayYangon);
   const [settlement, setSettlement] = useState<NeonSettlementReport | null>(null);
   const [deleteWardId, setDeleteWardId] = useState<string | null>(null);
@@ -372,13 +373,44 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
           <Card>
             <h3 className="font-extrabold">အမျိုးအစား အသစ်ထည့်ရန်</h3>
             <TextField value={newCategoryName} onChange={setNewCategoryName} placeholder="အမျိုးအစားအမည်" />
-            <div className="grid grid-cols-2 gap-2">
-              <TextField value={newCategoryIcon} onChange={setNewCategoryIcon} placeholder="Icon key (optional)" />
-              <TextField value={newCategoryColor} onChange={setNewCategoryColor} placeholder="Color key (optional)" />
+            <div className="flex items-center gap-3 rounded-2xl bg-primary/5 p-3">
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full"
+                style={{ background: CATEGORY_COLOR_OPTIONS.find((item) => item.key === newCategoryColor)?.bg ?? "#fbe3a1" }}>
+                <CategoryIcon icon={newCategoryIcon} size={38} />
+              </span>
+              <div className="min-w-0"><p className="font-extrabold">{newCategoryName.trim() || "အမျိုးအစား နမူနာ"}</p><p className="text-xs text-ink/55">Customer ဘက်တွင် ပေါ်မည့်ပုံစံ</p></div>
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-bold">ပုံသင်္ကေတ ရွေးရန်</p>
+              <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label="ပုံသင်္ကေတ ရွေးရန်">
+                {CATEGORY_ICON_OPTIONS.map((option) => (
+                  <button key={option.key} type="button" role="radio" aria-checked={newCategoryIcon === option.key}
+                    aria-label={option.label} title={option.label} disabled={Boolean(busy)}
+                    onClick={() => setNewCategoryIcon(option.key)}
+                    className="flex min-h-12 items-center justify-center rounded-xl bg-white ring-1 ring-primary/20"
+                    style={{ boxShadow: newCategoryIcon === option.key ? "0 0 0 2px #0f5e5c" : undefined }}>
+                    <CategoryIcon icon={option.key} size={30} />
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-ink/55">{CATEGORY_ICON_OPTIONS.find((option) => option.key === newCategoryIcon)?.label}</p>
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-bold">အရောင် ရွေးရန်</p>
+              <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="အရောင် ရွေးရန်">
+                {CATEGORY_COLOR_OPTIONS.map((option) => (
+                  <button key={option.key} type="button" role="radio" aria-checked={newCategoryColor === option.key}
+                    aria-label={option.label} title={option.label} disabled={Boolean(busy)}
+                    onClick={() => setNewCategoryColor(option.key)}
+                    className="h-11 w-11 rounded-full ring-1 ring-black/10"
+                    style={{ background: option.bg, boxShadow: newCategoryColor === option.key ? `0 0 0 2.5px ${option.ink}` : undefined }} />
+                ))}
+              </div>
+              <p className="text-xs text-ink/55">{CATEGORY_COLOR_OPTIONS.find((option) => option.key === newCategoryColor)?.label}</p>
             </div>
             <ActionButton disabled={!newCategoryName.trim() || Boolean(busy)} onClick={() => void runAction("category-create", async () => {
               await createNeonAdminCategory({ name: newCategoryName.trim(), icon: newCategoryIcon, color: newCategoryColor });
-              setNewCategoryName(""); setNewCategoryIcon(""); setNewCategoryColor(""); await refreshCategories();
+              setNewCategoryName(""); setNewCategoryIcon("bowl"); setNewCategoryColor("turmeric"); await refreshCategories();
             }, "အမျိုးအစား အသစ်ကို သိမ်းပြီးပါပြီ")}>ထည့်မည်</ActionButton>
           </Card>
           {categories.map((category) => (
