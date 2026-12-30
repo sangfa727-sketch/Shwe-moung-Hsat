@@ -59,6 +59,10 @@ jobs:
       - name: Neon Function dependency security audit (fail on vulnerabilities)
         if: hashFiles('backend/neon-function/package.json') != ''
         run: npm audit --prefix backend/neon-function --audit-level=low
+      - name: PostgreSQL migration 0015 integration test
+        env:
+          SMH_TEST_DATABASE_URL: ${{ env.SMH_TEST_DATABASE_URL }}
+        run: node tests/migration-status.integration.mjs
       - name: Bundle Neon Function for Node 24
         if: hashFiles('backend/neon-function/package.json') != ''
         run: |
