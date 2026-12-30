@@ -4,8 +4,8 @@
  * width of total travel (half a viewport in either direction).
  */
 export function maxCategoryPhotoOffset(zoom: number): number {
-  const safeZoom = Number.isFinite(zoom) ? Math.min(3, Math.max(1, zoom)) : 1;
-  return (safeZoom - 1) / 2;
+  const safeZoom = Number.isFinite(zoom) ? Math.min(3, Math.max(0.5, zoom)) : 0.5;
+  return Math.max(0, (safeZoom - 1) / 2);
 }
 
 export function clampCategoryPhotoOffset(offset: number, zoom: number): number {
