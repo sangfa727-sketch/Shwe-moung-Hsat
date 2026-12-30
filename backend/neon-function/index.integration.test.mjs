@@ -176,6 +176,18 @@ describe("Neon Function fetch integration", () => {
     expect(state.query).not.toHaveBeenCalled();
   });
 
+  it("allows the Android WebView secure origin only in Development", async () => {
+    process.env.APP_ENV = "development";
+    vi.resetModules();
+    fetchHandler = (await import("./index.mjs")).default.fetch;
+    const response = await fetchHandler(new Request("https://api.example.test/v1/me", {
+      method: "OPTIONS", headers: { Origin: "https://localhost" },
+    }));
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://localhost");
+    expect(state.query).not.toHaveBeenCalled();
+  });
+
   it("rejects a disallowed request origin before runtime identity lookup", async () => {
     const response = await fetchHandler(new Request("https://api.example.test/health", {
       headers: { Origin: "https://attacker.example" },
