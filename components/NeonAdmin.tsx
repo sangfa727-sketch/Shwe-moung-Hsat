@@ -210,7 +210,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
       <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-full bg-teal p-1 shadow-lg" role="tablist" aria-label="Admin အပိုင်းများ">
         {visibleTabs.map(([value, label]) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value}
-            data-testid={`neon-admin-tab-${value}`} onClick={() => setTab(value)}
+            data-testid={`neon-admin-tab-${value}`} onClick={() => { setTab(value); if (value === "migrations" && isAppOwner && !migrationStatus && !busy) void runAction("migration-status-refresh", refreshMigrationStatus, "Migration အခြေအနေ ဖတ်ပြီးပါပြီ"); }}
             className={`min-h-[44px] shrink-0 rounded-full px-3 text-sm font-extrabold ${tab === value ? "primary-grad text-primary-ink" : "text-white/65"}`}>
             {label}{value === "shops" && pendingShopCount ? ` (${pendingShopCount})` : ""}
           </button>
