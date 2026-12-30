@@ -1,6 +1,7 @@
 "use client";
 import React, { useMemo, useRef, useState } from "react";
 import type { AppState, Shop, ShopCategory, Ward } from "@/lib/types";
+import { clampCategoryPhotoOffset, maxCategoryPhotoOffset } from "@/lib/category-photo-crop";
 import { deleteWard, formatMMK, shopOpenState, uid, upsertShop, upsertWard } from "@/lib/logic";
 import {
   adminDashboard, adminSalesByDay, deleteShop, exportStateJson, moveWard,
@@ -715,10 +716,10 @@ function CategoryFormSheet({ initial, onClose, onSubmit }: {
               onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); dragRef.current = { px: e.clientX, py: e.clientY, ox: offset.x, oy: offset.y }; }}
               onPointerMove={(e) => {
                 const d = dragRef.current; if (!d) return;
-                const max = 0.5 - 0.5 / zoom + 0.5;
+                const max = maxCategoryPhotoOffset(zoom);
                 setOffset({
-                  x: Math.min(max, Math.max(-max, d.ox + (e.clientX - d.px) / 180)),
-                  y: Math.min(max, Math.max(-max, d.oy + (e.clientY - d.py) / 180)),
+                  x: clampCategoryPhotoOffset(d.ox + (e.clientX - d.px) / 180, zoom),
+                  y: clampCategoryPhotoOffset(d.oy + (e.clientY - d.py) / 180, zoom),
                 });
               }}
               onPointerUp={() => { dragRef.current = null; }}
