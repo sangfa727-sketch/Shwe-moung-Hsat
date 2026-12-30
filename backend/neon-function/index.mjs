@@ -333,14 +333,7 @@ export default {
       const limited = await rateLimitResponse(request, user, policy, id);
       if (limited) return limited;
       let body;
-      let imageBytes;
-      let imageContentType;
-      if (url.pathname === "/v1/admin/categories/images" && request.method === "PUT") {
-        const parsed = await readBytesLimited(request, CATEGORY_IMAGE_MAX_BYTES);
-        if (parsed.error) return json(request, { error: parsed.error === "Request too large" ? "Image is too large" : "Invalid image body", requestId: id }, parsed.status, id);
-        imageBytes = parsed.value;
-        imageContentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      } else if (request.method === "POST" || request.method === "PATCH") {
+      if (request.method === "POST" || request.method === "PATCH") {
         const parsed = await readJsonLimited(request, 4000);
         if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
         body = parsed.value;
@@ -370,7 +363,14 @@ export default {
       const limited = await rateLimitResponse(request, user, policy, id);
       if (limited) return limited;
       let body;
-      if (request.method === "POST" || request.method === "PATCH") {
+      let imageBytes;
+      let imageContentType;
+      if (url.pathname === "/v1/admin/categories/images" && request.method === "PUT") {
+        const parsed = await readBytesLimited(request, CATEGORY_IMAGE_MAX_BYTES);
+        if (parsed.error) return json(request, { error: parsed.error === "Request too large" ? "Image is too large" : "Invalid image body", requestId: id }, parsed.status, id);
+        imageBytes = parsed.value;
+        imageContentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      } else if (request.method === "POST" || request.method === "PATCH") {
         const parsed = await readJsonLimited(request, 4000);
         if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
         body = parsed.value;
