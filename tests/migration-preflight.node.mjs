@@ -94,3 +94,29 @@ test("apply preflight still blocks target, authority, role and checksum blockers
   assert.equal(report.canApply, false);
   assert.ok(report.blockerCount > 0);
 });
+
+
+test("apply preflight permits only source-matched NULL checksum adoption when explicitly requested", () => {
+  const report = buildPreflightReport(input({
+    history: [
+      { version: 1, name: "initial", checksum_sha256: null },
+      { version: 2, name: "next", checksum_sha256: null },
+    ],
+    allowNullChecksumAdoption: true,
+  }));
+  assert.equal(report.canApply, true);
+  assert.equal(report.ok, false);
+  assert.ok(report.findings.some((item) => item.check === "checksums" && item.severity === "READINESS" && !item.ok));
+});
+
+test("NULL checksum adoption remains blocked when source migration names drift", () => {
+  const report = buildPreflightReport(input({
+    history: [
+      { version: 1, name: "wrong_name", checksum_sha256: null },
+      { version: 2, name: "next", checksum_sha256: null },
+    ],
+    allowNullChecksumAdoption: true,
+  }));
+  assert.equal(report.canApply, false);
+  assert.ok(report.findings.some((item) => item.check === "migration_history" && !item.ok));
+});
