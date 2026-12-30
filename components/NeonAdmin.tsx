@@ -196,6 +196,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   }, [isAppOwner]);
 
   async function runAction(key: string, action: () => Promise<void>, successMessage: string) {
+    // Keep actions serialized, but only mark the originating control as busy.
+    if (busy) return;
     setBusy(key);
     setError("");
     try {
@@ -563,7 +565,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 <input type="file" accept="image/jpeg,image/png,image/webp" className="mt-2 block min-h-[44px] w-full rounded-xl bg-white p-2 text-sm ring-1 ring-primary/20"
                   onChange={(e)=>{const f=e.currentTarget.files?.[0];if(!f)return;if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>5*1024*1024){setError("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ");return;}setEditCategoryFile(f);const r=new FileReader();r.onload=()=>setEditCategoryPreview(typeof r.result==="string"?r.result:null);r.readAsDataURL(f);}} /></label>
                 {(editCategoryPreview||category.photoUrl) && <img src={editCategoryPreview??category.photoUrl??""} alt="" className="mx-auto h-24 w-24 rounded-full object-cover ring-2 ring-primary/25" />}
-                <ActionButton disabled={!editCategoryName.trim()||Boolean(busy)} onClick={()=>void runAction(`category-edit-${category.id}`,async()=>{
+                <ActionButton disabled={!editCategoryName.trim()||busy===`category-edit-${category.id}`} onClick={()=>void runAction(`category-edit-${category.id}`,async()=>{
                   const up=editCategoryFile?await uploadNeonAdminCategoryImage(editCategoryFile):null;
                   await updateNeonAdminCategory(category.id,{name:editCategoryName.trim(),...(up?{photoUrl:up.photoUrl}:{})});
                   setEditingCategoryId(null);await refreshCategories();
@@ -574,14 +576,14 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 <span>{CATEGORY_ICON_OPTIONS.find((item) => item.key === category.icon)?.label ?? category.icon} · {category.color} · {category.isActive ? "Active" : "Inactive"}</span>
               </div>
               <div className="flex flex-wrap gap-2">
-                <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`category-${category.id}`, async () => {
+                <ActionButton disabled={busy===`category-${category.id}`} onClick={() => void runAction(`category-${category.id}`, async () => {
                   await updateNeonAdminCategory(category.id, { isVisible: !category.isVisible }); await refreshCategories();
                 }, "အမျိုးအစား မြင်နိုင်မှု ပြောင်းပြီးပါပြီ")}>{category.isVisible ? "ဖျောက်မည်" : "ပြမည်"}</ActionButton>
-                <ActionButton disabled={Boolean(busy)} onClick={() => void runAction(`category-active-${category.id}`, async () => {
+                <ActionButton disabled={busy===`category-active-${category.id}`} onClick={() => void runAction(`category-active-${category.id}`, async () => {
                   await updateNeonAdminCategory(category.id, { isActive: !category.isActive }); await refreshCategories();
                 }, "အမျိုးအစား Active အခြေအနေ ပြောင်းပြီးပါပြီ")}>{category.isActive ? "ပိတ်မည်" : "ဖွင့်မည်"}</ActionButton>
                 {deleteCategoryId === category.id ? <>
-                  <ActionButton danger disabled={Boolean(busy)} onClick={() => void runAction(`category-delete-${category.id}`, async () => {
+                  <ActionButton danger disabled={busy===`category-delete-${category.id}`} onClick={() => void runAction(`category-delete-${category.id}`, async () => {
                     await deleteNeonAdminCategory(category.id); setDeleteCategoryId(null); await refreshCategories();
                   }, "အမျိုးအစား ဖျက်ပြီးပါပြီ")}>ဖျက်ရန် အတည်ပြု</ActionButton>
                   <ActionButton onClick={() => setDeleteCategoryId(null)}>မဖျက်တော့</ActionButton>
