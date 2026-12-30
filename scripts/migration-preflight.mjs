@@ -65,7 +65,7 @@ export function buildPreflightReport({ source, identity, expected, authUserExist
 
   const blockers = findings.filter((item) => !item.ok && item.severity === "BLOCKER");
   const readiness = findings.filter((item) => !item.ok && item.severity === "READINESS");
-  return { ok: blockers.length === 0 && readiness.length === 0, blockerCount: blockers.length, readinessCount: readiness.length, latestSourceVersion, latestAppliedVersion, findings };
+  return { ok: blockers.length === 0 && readiness.length === 0, canApply: blockers.length === 0, blockerCount: blockers.length, readinessCount: readiness.length, latestSourceVersion, latestAppliedVersion, findings };
 }
 
 async function loadSource() {
@@ -165,7 +165,8 @@ async function main() {
     await client.query("COMMIT");
     transactionOpen = false;
     console.log(JSON.stringify({ mode: "READ_ONLY", target: { projectId: identity.projectId, branchId: identity.branchId, databaseName: identity.databaseName }, ...report }, null, 2));
-    if (!report.ok) process.exitCode = 2;
+    const applyGate = process.argv.includes("--for-apply");
+    if (applyGate ? !report.canApply : !report.ok) process.exitCode = 2;
   } catch (error) {
     if (transactionOpen) await client.query("ROLLBACK").catch(() => {});
     throw error;
