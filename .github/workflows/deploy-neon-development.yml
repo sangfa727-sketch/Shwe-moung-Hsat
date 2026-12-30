@@ -1,72 +1,125 @@
 name: Deploy Neon Development Function
 
 on:
-  # Deployment is deliberately manual. Merging code must never deploy a Function implicitly.
+  # Manual only: no push, pull_request, or merge can trigger a deployment.
   workflow_dispatch:
+    inputs:
+      target_sha:
+        description: "Exact successful PR #38 source commit SHA"
+        required: true
+        type: string
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: neon-development-deploy
+  group: neon-development-smhapi-deploy
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  deploy-development:
+    name: Verify and deploy Development smhapi
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TARGET_SHA: ${{ inputs.target_sha }}
+      SOURCE_BRANCH: port-pr37-ui-to-development
+      NEON_PROJECT_ID: steep-hill-42532956
+      NEON_BRANCH_ID: br-cool-grass-bid0kcxw
+      FUNCTION_SLUG: smhapi
+      NEON_API_URL: https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech
     steps:
-      - name: Require successful CI for this exact commit
+      - name: Validate target and deployment secret
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         run: |
           set -euo pipefail
-          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=100" --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .conclusion == \"success\")] | length")"
-          if [ "$count" -lt 1 ]; then
-            echo "No successful push CI run exists for exact SHA $GITHUB_SHA"
-            exit 1
-          fi
-          echo "Exact-SHA CI verification passed: $GITHUB_SHA"
-      - name: Checkout the exact manually selected commit
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::target_sha must be a full 40-character SHA"; exit 1; }
+          test -n "$NEON_API_KEY" || { echo "::error::NEON_API_KEY repository secret is missing"; exit 1; }
+
+      - name: Verify PR source branch points to exact target SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/heads/$SOURCE_BRANCH" | awk '{print $1}')"
+          test "$actual" = "$TARGET_SHA" || { echo "::error::Target SHA is not the current PR source branch HEAD"; exit 1; }
+
+      - name: Require successful completed PR CI for exact SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$TARGET_SHA&per_page=100")"
+          echo "$runs" | jq -e --arg sha "$TARGET_SHA" \
+            '[.workflow_runs[] | select(.head_sha == $sha and .event == "pull_request" and .status == "completed" and .conclusion == "success")] | length > 0' >/dev/null \
+            || { echo "::error::No successful completed PR CI run for exact SHA $TARGET_SHA"; exit 1; }
+
+      - name: Checkout exact source commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.target_sha }}
           persist-credentials: false
-      - name: Set up Node
+
+      - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+
       - name: Install locked Neon Function dependencies
         run: npm ci --prefix backend/neon-function
+
       - name: Bundle Neon Function for Node 24
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p backend/neon-function/dist
-          npx --prefix backend/neon-function esbuild backend/neon-function/index.mjs --bundle --platform=node --target=node24 --format=esm --banner:js="import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);" --outfile=backend/neon-function/dist/index.mjs
-      - name: Deploy to Neon Development branch
+          npx --prefix backend/neon-function esbuild backend/neon-function/index.mjs \
+            --bundle --platform=node --target=node24 --format=esm \
+            --banner:js="import{createRequire as ___cr}from'module';import{fileURLToPath as ___f}from'url';import{dirname as ___d}from'path';const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);" \
+            --outfile=backend/neon-function/dist/index.mjs
+          (cd backend/neon-function/dist && zip -j ../function.zip index.mjs)
+          unzip -t backend/neon-function/function.zip
+
+      - name: Deploy only to Neon Development
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
-          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        shell: bash
         run: |
           set -euo pipefail
-          test -n "$NEON_API_KEY"
-          test -n "$UPSTASH_REDIS_REST_URL"
-          test -n "$UPSTASH_REDIS_REST_TOKEN"
-          npx --yes neon@9.22.2 functions deploy smhapi --src backend/neon-function/dist/index.mjs --no-bundle --project-id steep-hill-42532956 --branch br-cool-grass-bid0kcxw --env "UPSTASH_REDIS_REST_URL=$UPSTASH_REDIS_REST_URL" --env "UPSTASH_REDIS_REST_TOKEN=$UPSTASH_REDIS_REST_TOKEN" --wait
-      - name: Verify deployed API
-        env:
-          NEON_API_URL: https://br-cool-grass-bid0kcxw-smhapi.compute.c-5.ap-southeast-1.aws.neon.tech
+          response="$(curl --fail --silent --show-error \
+            -X POST "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$NEON_BRANCH_ID/functions/$FUNCTION_SLUG/deployments" \
+            -H "Authorization: Bearer $NEON_API_KEY" \
+            -F "zip=@backend/neon-function/function.zip;type=application/zip" \
+            -F 'runtime=nodejs24')"
+          deployment_id="$(echo "$response" | jq -r '.deployment.id // .id // empty')"
+          test -n "$deployment_id" || { echo "::error::Neon did not return a deployment ID"; exit 1; }
+          echo "Neon accepted Development deployment ID: $deployment_id"
+
+      - name: Verify deployed Development API
+        shell: bash
         run: |
           set -euo pipefail
-          health="$(curl --silent --show-error --fail "$NEON_API_URL/health")"
-          printf '%s' "$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);if(v.ok!==true||v.database!=="connected")process.exit(1);console.log("health: ok; database: connected")})'
-          unauth_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$NEON_API_URL/v1/me")"
-          test "$unauth_status" = "401"
-          invalid_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Authorization: Bearer invalid-token' "$NEON_API_URL/v1/me")"
-          test "$invalid_status" = "401"
-          denied_origin_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X OPTIONS -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: GET' "$NEON_API_URL/v1/me")"
-          test "$denied_origin_status" = "403"
-          catalogue_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$NEON_API_URL/v1/catalogue/wards")"
-          test "$catalogue_status" = "200"
-          echo "unauthenticated: 401; malformed JWT: 401; disallowed CORS origin: 403; catalogue wards: 200"
+          # Allow the new version to become active before exercising the endpoint.
+          for attempt in $(seq 1 12); do
+            if curl --silent --show-error --fail "$NEON_API_URL/health" -o /tmp/health.json; then
+              if node -e 'const v=require("/tmp/health.json");process.exit(v.ok===true&&v.database==="connected"?0:1)'; then
+                break
+              fi
+            fi
+            sleep 5
+          done
+          node -e 'const v=require("/tmp/health.json");if(v.ok!==true||v.database!=="connected")process.exit(1);console.log("health/database: PASS")'
+          unauth="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$NEON_API_URL/v1/me")"
+          test "$unauth" = "401"
+          invalid="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Authorization: Bearer invalid-token' "$NEON_API_URL/v1/me")"
+          test "$invalid" = "401"
+          cors="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X OPTIONS -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: GET' "$NEON_API_URL/v1/me")"
+          test "$cors" = "403"
+          android_preflight="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X OPTIONS -H 'Origin: https://localhost' -H 'Access-Control-Request-Method: GET' "$NEON_API_URL/v1/me")"
+          test "$android_preflight" = "204"
+          wards="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$NEON_API_URL/v1/catalogue/wards")"
+          test "$wards" = "200"
+          echo "unauthenticated=401; invalid_jwt=401; denied_cors=403; Android_preflight=204; wards=200"
