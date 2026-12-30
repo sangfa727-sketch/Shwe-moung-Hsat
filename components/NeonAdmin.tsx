@@ -104,6 +104,8 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
   const [newCategoryColor, setNewCategoryColor] = useState("turmeric");
   const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
   const [categoryImagePreview, setCategoryImagePreview] = useState<string | null>(null);
+  const [categoryImageReading, setCategoryImageReading] = useState(false);
+  const categoryImageReader = useRef<FileReader | null>(null);
   const [categoryPhotoZoom, setCategoryPhotoZoom] = useState(1);
   const [categoryPhotoOffset, setCategoryPhotoOffset] = useState({ x: 0, y: 0 });
   const categoryDrag = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
@@ -403,17 +405,29 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
             <div className="space-y-2">
               <label className="block text-sm font-bold" htmlFor="owner-category-image">အမျိုးအစားပုံ Upload (JPG / PNG / WebP · 5 MB အောက်)</label>
               <input id="owner-category-image" type="file" accept="image/jpeg,image/png,image/webp"
-                disabled={Boolean(busy)} className="block min-h-[44px] w-full rounded-xl bg-white p-2 text-sm ring-1 ring-primary/20"
+                disabled={Boolean(busy) || categoryImageReading} className="block min-h-[44px] w-full rounded-xl bg-white p-2 text-sm ring-1 ring-primary/20"
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   if (!file) return;
                   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) {
                     event.currentTarget.value = ""; setError("JPG, PNG သို့မဟုတ် WebP ပုံ 5 MB အောက်သာ ရွေးပါ"); return;
                   }
-                  setCategoryImageFile(file); setCategoryPhotoZoom(1); setCategoryPhotoOffset({ x: 0, y: 0 }); setError("");
+                  categoryImageReader.current?.abort();
+                  setCategoryImageFile(file); setCategoryImagePreview(null); setCategoryImageReading(true);
+                  setCategoryPhotoZoom(1); setCategoryPhotoOffset({ x: 0, y: 0 }); setError("");
                   const reader = new FileReader();
-                  reader.onload = () => setCategoryImagePreview(typeof reader.result === "string" ? reader.result : null);
-                  reader.onerror = () => { setCategoryImageFile(null); setCategoryImagePreview(null); setError("ပုံ Preview ဖတ်မရပါ။ ထပ်ရွေးပါ။"); };
+                  categoryImageReader.current = reader;
+                  reader.onload = () => {
+                    if (categoryImageReader.current !== reader) return;
+                    setCategoryImagePreview(typeof reader.result === "string" ? reader.result : null);
+                    setCategoryImageReading(false); categoryImageReader.current = null;
+                  };
+                  reader.onerror = () => {
+                    if (categoryImageReader.current !== reader) return;
+                    setCategoryImageFile(null); setCategoryImagePreview(null);
+                    setCategoryImageReading(false); categoryImageReader.current = null;
+                    setError("ပုံ Preview ဖတ်မရပါ။ ထပ်ရွေးပါ။");
+                  };
                   reader.readAsDataURL(file);
                 }} />
               {categoryImagePreview && (
@@ -436,7 +450,11 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               )}
               {categoryImageFile && <div className="flex items-center gap-3 text-xs text-ink/60">
                 <span>{categoryImageFile.name} · {(categoryImageFile.size / 1024).toFixed(0)} KB</span>
-                <button type="button" className="underline" disabled={Boolean(busy)} onClick={() => { setCategoryImageFile(null); setCategoryImagePreview(null); const el = document.getElementById("owner-category-image") as HTMLInputElement | null; if (el) el.value = ""; }}>ပုံဖယ်ရှား</button>
+                <button type="button" className="underline" disabled={Boolean(busy)} onClick={() => {
+                  categoryImageReader.current?.abort(); categoryImageReader.current = null;
+                  setCategoryImageReading(false); setCategoryImageFile(null); setCategoryImagePreview(null);
+                  const el = document.getElementById("owner-category-image") as HTMLInputElement | null; if (el) el.value = "";
+                }}>ပုံဖယ်ရှား</button>
               </div>}
               <p className="text-xs text-ink/55">ပုံကို Preview ကြည့်ပြီး သိမ်းချိန်တွင် Storage သို့ Upload လုပ်ပါမည်။</p>
             </div>
@@ -475,7 +493,7 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
               </div>
               <p className="text-xs text-ink/55">{CATEGORY_COLOR_OPTIONS.find((option) => option.key === newCategoryColor)?.label}</p>
             </div>
-            <ActionButton disabled={!newCategoryName.trim() || Boolean(busy)} onClick={() => void runAction("category-create", async () => {
+            <ActionButton disabled={!newCategoryName.trim() || Boolean(busy) || categoryImageReading || Boolean(categoryImageFile && !categoryImagePreview)} onClick={() => void runAction("category-create", async () => {
               const croppedFile = categoryImageFile && categoryImagePreview ? await makeCategoryCrop(categoryImagePreview, categoryPhotoZoom, categoryPhotoOffset) : null;
               const uploaded = croppedFile ? await uploadNeonAdminCategoryImage(croppedFile) : null;
               await createNeonAdminCategory({ name: newCategoryName.trim(), icon: newCategoryIcon, color: newCategoryColor, photoUrl: uploaded?.photoUrl ?? null });
