@@ -27,11 +27,15 @@ The test creates its own schema and four NOLOGIN roles in the ephemeral CI datab
 9. `row_security = off` does not bypass RLS; it raises insufficient-privilege when a policy would filter rows.
 10. One physical PostgreSQL backend is reused across A → B → A without role leakage.
 11. A rolled-back tenant write is not visible after rollback.
+12. The real `inAuthenticatedTransaction` helper sets verified claims on the checked-out transaction client.
+13. `request.jwt.claims` is transaction-local and does not leak after commit or rollback.
+14. User A → User B context switching works on the same physical backend with a pool size of one.
+15. Expired JWT claims and missing `exp` are rejected before a database callback runs.
 
 ## What this test does not prove
 
 - It uses PostgreSQL role identity (`current_user`) as the test policy input. It does **not** implement or validate Neon `pg_session_jwt`, Managed Better Auth JWT claims, JWK startup configuration, signed database identity, or the production Function pool.
-- It does not prove that a production policy may safely trust `request.jwt.claims`, `app.user_id`, or any other caller-settable GUC. Those remain untrusted unless a reviewed database verifier authenticates them.
+- It does not prove that a production policy may safely trust `request.jwt.claims`, `app.user_id`, or any other caller-settable GUC. Those remain untrusted unless a reviewed database verifier authenticates them. The context test verifies API-side propagation and pool hygiene only.
 - It does not validate real customer/shop/rider/order tenant relationships, action-level authorization, child-row IDOR, financial custody, or business state transitions.
 - It does not apply migrations or change any Neon branch.
 
