@@ -116,6 +116,12 @@ try {
     const result = await client.query(`SELECT id FROM ${schema}.tenant_records`);
     assert.equal(result.rowCount, 0);
 
+    // A caller-controlled custom GUC is not an authenticated identity source.
+    await client.query("SELECT pg_catalog.set_config('app.user_id', $1, false)", ["smh_rls_test_tenant_a"]);
+    const spoofed = await client.query(`SELECT id FROM ${schema}.tenant_records`);
+    assert.equal(spoofed.rowCount, 0);
+    await client.query("RESET app.user_id");
+
     await client.query("BEGIN");
     await client.query("SET LOCAL row_security = off");
     await assert.rejects(
@@ -161,8 +167,8 @@ try {
 } finally {
   if (connected) {
     try {
-      await client.query("RESET ROLE");
       await client.query("ROLLBACK");
+      await client.query("RESET ROLE");
     } catch {
       // Cleanup below is authoritative for this disposable CI database.
     }
