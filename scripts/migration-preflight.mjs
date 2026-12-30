@@ -40,7 +40,7 @@ export function buildPreflightReport({ source, identity, expected, authUserExist
     findings.push({
       check: "checksums",
       ok: checksumsOk && !adoptionNeedsApply,
-      severity: adoptionNeedsApply ? "READINESS" : "BLOCKER",
+      severity: adoptionNeedsApply && verified.ok ? "READINESS" : "BLOCKER",
       detail: [
         nullRows.length ? `NULL checksums: versions ${nullRows.map((row) => row.version).join(", ")}.` : "No NULL checksums.",
         adoptionNeedsApply ? "Explicit --adopt-null-checksums is required; the runner will defer checksum writes until all pending migrations commit." : "",
