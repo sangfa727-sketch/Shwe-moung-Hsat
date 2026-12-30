@@ -63,6 +63,8 @@ jobs:
         env:
           SMH_TEST_DATABASE_URL: ${{ env.SMH_TEST_DATABASE_URL }}
         run: node tests/migration-status.integration.mjs
+      - name: Admin CRUD PostgreSQL integration test
+        run: node tests/admin-crud.integration.mjs
       - name: Bundle Neon Function for Node 24
         if: hashFiles('backend/neon-function/package.json') != ''
         run: |
