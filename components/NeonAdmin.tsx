@@ -422,6 +422,15 @@ export function NeonAdmin({ state, setState, showToast, isAppOwner = false }: {
                 <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs text-ink/55">NULL Checksums</p><b className={nullChecksumCount ? "text-danger" : "text-success"}>{nullChecksumCount}</b></div>
               </div>
               <p className="text-xs text-ink/60">ဤစာမျက်နှာသည် Read-only ဖြစ်သည်။ Migration Apply၊ checksum ပြင်ဆင်ခြင်းနှင့် Production deployment မလုပ်နိုင်ပါ။</p>
+              <div className="rounded-xl border border-primary/10 bg-white/70 p-3">
+                <p className="mb-2 text-xs font-bold text-ink/65">Manual Migration Workflows · GitHub Actions</p>
+                <div className="flex flex-wrap gap-2 text-xs font-bold">
+                  <a href="https://github.com/sangfa727-sketch/Shwe-moung-HSat/actions/workflows/neon-development-migration-preflight.yml" target="_blank" rel="noreferrer" className="rounded-full bg-primary/5 px-3 py-2 text-primary underline">Development Preflight</a>
+                  <a href="https://github.com/sangfa727-sketch/Shwe-moung-HSat/actions/workflows/neon-development-migration-apply.yml" target="_blank" rel="noreferrer" className="rounded-full bg-warning-soft px-3 py-2 text-ink underline">Development Apply · Manual Approval</a>
+                  <a href="https://github.com/sangfa727-sketch/Shwe-moung-HSat/actions/workflows/neon-production-migration-preflight.yml" target="_blank" rel="noreferrer" className="rounded-full bg-primary/5 px-3 py-2 text-primary underline">Production Preflight</a>
+                </div>
+                <p className="mt-2 text-xs text-ink/55">Apply သည် GitHub Actions မှသာ လုပ်ဆောင်နိုင်သည်။ Production Apply ကို prerequisite များမပြည့်မီ မဖွင့်ထားပါ။</p>
+              </div>
               {migrationNameDrift.length > 0 && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">Database migration name/version နှင့် Source မကိုက်ညီပါ။ Source drift စစ်ဆေးရန်လိုသည်။</p>}
               {migrationHistoryGaps.length > 0 && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-sm font-semibold text-danger">Applied migration history တွင် gap ရှိနေသည်။ Migration Runner သည် Apply ကို ပိတ်ထားသင့်သည်။</p>}
               {migrationStatus.migrations.map((migration) => (
