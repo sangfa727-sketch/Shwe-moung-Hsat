@@ -72,6 +72,24 @@ This is a candidate, not an approved implementation. The following constraints m
 
 **Decision:** `pg_session_jwt` is not yet an implementation choice. It is a research candidate with three concrete blockers: direct-connection/startup-JWK compatibility with the Function pool, per-session `jti` sequencing and identity isolation, and `auth` schema accessibility for `smh_api_runtime`. Prioritize a disposable proof-of-concept only after those blockers can be tested without touching the Development database. The proof must cover forged GUCs, bad signatures, expiry, wrong audience, subject extraction, missing/non-monotonic `jti`, exact Runtime-role privileges, pool reuse, transaction rollback, cross-request identity leakage, and key rotation. If direct connections or safe session initialization cannot be guaranteed in the Neon Function runtime, reject this option rather than weakening the boundary. No Development or Production extension installation, JWK provisioning, migration, deployment, or runtime change is authorized by this evaluation.
 
+
+## 4.4. CI-only pg_session_jwt POC result (2026-12-31)
+
+The isolated proof-of-concept is now implemented in the PR-only CI job and passed on exact PR head `77e19b7c310610cf9a2dc6fbdab18f38d1d91e9b` (CI Run #953):
+
+- The job fetched immutable upstream commit `c4d015b739e13931ec6d86cca4483324f46e821e`, verified extension version `0.5.0` and PGRX `0.16.1`, and initialized isolated PostgreSQL `17.12`.
+- The extension source compiled and installed into the disposable PGRX PostgreSQL instance.
+- The upstream test suite completed with **16 passed, 0 failed**. The POC applies one narrowly scoped correction to the upstream test-only Rust annotation for `SELECT auth.organization() IS NOT NULL` (PostgreSQL boolean); no extension implementation source is modified.
+- The repository's normal CI `verify` job and Android APK build/upload also passed. The POC has no Neon credentials and does not connect to either Neon branch.
+
+**What this proves:** the pinned upstream v0.5.0 extension can build and pass its upstream PostgreSQL 17 test suite in an isolated vanilla PostgreSQL 17.12 environment.
+
+**What it does not prove:** Neon cloud_admin ownership/ACL behavior, access by `smh_api_runtime`, Neon Auth token compatibility, direct-connection capacity, PGOPTIONS/JWK propagation through the actual Function connection pool, pool reuse isolation, or production suitability. No Neon extension installation or configuration was attempted.
+
+Neon's current custom-setup documentation requires an integer `jti` that increases strictly for every token within one database session. A separate public Neon issue report records that a Managed Auth JWT did not contain a numeric `jti`; this is a compatibility warning, not a substitute for inspecting Shwe Mong Hsat's actual token claims. Do not modify or mint a replacement for a user JWT. If this extension remains under consideration, an application-minted, short-lived internal DB-context token would need a per-connection monotonic `jti` design, and the Function must still satisfy the direct-connection/JWK startup and least-privilege schema-access requirements.
+
+**Updated decision:** the upstream extension-build/test gate is PASS. The Neon integration/security gate remains BLOCKED / NOT TESTED. Keep the extension as an unselected candidate; do not install it, enable Data API, change connection strings, provision JWKs, or alter RLS without a separate reviewed plan and explicit approval.
+
 ## 4.2. Backend integration boundary
 
 - Create a dedicated signer from environment configuration at Function startup; validate required key ID, key strength/encoding, audience, and TTL. Missing or invalid configuration must fail closed for the protected Owner operations.
@@ -132,4 +150,4 @@ The exact upstream release tag was inspected after the earlier draft. The pinned
 - This local PGRX run can prove release-source build compatibility, JWT signature/claim behavior, extension SQL API behavior, and vanilla PostgreSQL role/schema ACL behavior. It cannot reproduce Neon's managed cloud_admin ownership, protected GUC behavior, or Neon-specific auth schema ACL. Those remain separate Neon-only compatibility questions and must not be marked PASS based on CI.
 - CI must have no Neon API key, DATABASE_URL, Neon Auth signing key, or Function secret. Pin source by immutable commit SHA after resolving the release ref, use locked dependencies, retain logs without token material, and set a bounded job timeout.
 
-**Decision correction:** the earlier statement that the v0.5.0 release uses PGRX 0.19.5 was incorrect; that version belongs to a later upstream commit. The release's matching toolchain is 0.16.1. A CI-only build/test spike remains feasible but has not yet been implemented or executed. A successful local PGRX test would narrow the unknowns, but it would not clear the Neon-specific privilege blocker or authorize a Neon extension install.
+**Decision correction:** the earlier statement that the v0.5.0 release uses PGRX 0.19.5 was incorrect; that version belongs to a later upstream commit. The release's matching toolchain is 0.16.1. The CI-only build/test spike has now been implemented and passed (see §4.4). This narrows the upstream compatibility unknowns but does not clear the Neon-specific privilege blocker or authorize a Neon extension install.
