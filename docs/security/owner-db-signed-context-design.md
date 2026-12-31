@@ -117,3 +117,16 @@ Do not enable RLS or FORCE RLS as part of the first signed-context change. First
 - No RLS enablement.
 - No changes to current UI/UX or existing customer/shop/rider behavior.
 - No claim that the issue is fixed until database-side verification and adversarial PostgreSQL tests pass.
+
+
+## 4.3. CI-only source-build feasibility (2026-12-31)
+
+A further source review confirms that an isolated CI proof-of-concept is technically feasible without installing anything into either Neon branch:
+
+- The upstream repository Cargo.toml identifies extension version 0.5.0, a pg17 default feature, and pgrx = 0.19.5. The PostgreSQL 17 target therefore matches the disposable PostgreSQL major used by this repository's CI. Pin the exact upstream tag/commit and verify its manifest before building; do not build an unpinned default branch.
+- The extension is a Rust cdylib built with PGRX. A normal postgres:17 service container alone does not provide the extension binary or control/SQL files. Merely running CREATE EXTENSION against that service would fail unless the exact matching binary and extension files were installed into the same PostgreSQL installation.
+- A safer isolated approach is a separate CI job that checks out the pinned upstream source, installs the matching cargo-pgrx 0.19.5 toolchain and native build prerequisites, provisions a PGRX-managed PostgreSQL 17 instance, then builds/installs and runs the upstream extension tests against that local instance. This avoids sharing or mutating the existing integration-test service and cannot reach either Neon branch unless a future workflow deliberately adds credentials (which must not be done for this POC).
+- The local PGRX run can prove source build compatibility, JWT signature/claim behavior, extension SQL API behavior, and vanilla PostgreSQL role/schema ACL behavior. It cannot reproduce Neon's managed cloud_admin ownership, protected GUC behavior, or Neon-specific auth schema ACL. Those remain separate Neon-only compatibility questions and must not be marked PASS based on CI.
+- CI should have no Neon API key, DATABASE_URL, Neon Auth signing key, or Function secret. Pin source by immutable commit SHA (with the release tag recorded for traceability), use locked dependencies, retain build/test logs without token material, and set a bounded job timeout.
+
+Decision update: a CI-only build/test spike is feasible and is the next safe experiment. It is not yet implemented or executed. Before adding a permanent CI job, validate the exact v0.5.0 tag Cargo lockfile, Rust toolchain requirements, upstream test command, and build duration in a disposable branch/standalone workflow. Do not add a production-path dependency or change the existing Node/Android verification jobs. A successful local PGRX test would narrow the unknowns, but it would not clear the Neon-specific privilege blocker or authorize a Neon extension install.
