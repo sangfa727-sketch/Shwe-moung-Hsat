@@ -38,6 +38,18 @@ Names below are design candidates, not migration instructions.
 
 Do not assume `pgcrypto` is installed or available with the required semantics merely because the Customer Bootstrap migration calls `public.hmac()`. Confirm extension ownership, function schema, version, and privileges in the disposable PostgreSQL integration environment and on the target Neon branch before selecting the implementation.
 
+## 4. Development crypto capability audit (read-only, 2026-12-31)
+
+The Development Neon branch was inspected with catalog-only SELECT queries; no schema, data, extension, role, or credential changes were made.
+
+- `pgcrypto` is installed at version `1.3` in schema `public`.
+- The extension owner is `shwe_mong_hsat_app`; the `hmac(bytea, bytea, text)` and `hmac(text, text, text)` functions are owned by `cloud_admin`.
+- `smh_api_runtime` currently has EXECUTE on both HMAC overloads. This is not a grant to read the proposed key registry.
+- `pgsodium` was not present in `pg_available_extensions` on this Development branch. This audit does not establish whether Neon can enable it through another supported mechanism.
+- Migration `0001_core_schema.sql` declares `CREATE EXTENSION IF NOT EXISTS pgcrypto`, and migration `0006_signed_customer_bootstrap.sql` uses `public.hmac()`. Existing use proves availability of the HMAC primitive, not constant-time signature comparison.
+
+**Implementation consequence:** pgcrypto HMAC is available on Development, but no constant-time comparison primitive has been established. Do not implement a verifier that silently treats `bytea` equality or an unreviewed PL/pgSQL loop as constant-time. Before selecting the comparison strategy, prove the required behavior in isolated CI and determine whether a supported constant-time verifier is available on the target Neon branch. Production was not inspected.
+
 ## 4. Backend integration boundary
 
 - Create a dedicated signer from environment configuration at Function startup; validate required key ID, secret strength/encoding, audience, and TTL. Missing or invalid configuration must fail closed for the protected Owner operations.
