@@ -29,6 +29,37 @@ if (process.env.APP_ENV === "development") {
   allowedOrigins.add("https://localhost");
 }
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10000 });
+const ownerCommandPool = process.env.OWNER_COMMAND_DATABASE_URL
+  ? new Pool({ connectionString: process.env.OWNER_COMMAND_DATABASE_URL, max: 2, idleTimeoutMillis: 10000 })
+  : null;
+let ownerCommandIdentityCheck;
+async function ensureOwnerCommandIdentity() {
+  if (!ownerCommandPool) throw new Error("Owner command database is not configured");
+  if (!ownerCommandIdentityCheck) {
+    ownerCommandIdentityCheck = ownerCommandPool.query(
+      "SELECT current_user AS current_user, session_user AS session_user, " +
+      "has_function_privilege(current_user, 'private.appoint_admin(uuid,text)', 'EXECUTE') AS can_appoint, " +
+      "has_function_privilege(current_user, 'private.revoke_admin(uuid,uuid)', 'EXECUTE') AS can_revoke, " +
+      "has_function_privilege(current_user, 'private.bootstrap_primary_owner(uuid,text,text)', 'EXECUTE') AS can_bootstrap, " +
+      "has_table_privilege(current_user, 'public.app_owner_authorities', 'INSERT') AS can_insert_authority, " +
+      "has_table_privilege(current_user, 'public.user_roles', 'INSERT') AS can_insert_role, " +
+      "has_table_privilege(current_user, 'public.admin_authority_audit', 'INSERT') AS can_insert_audit, " +
+      "pg_has_role(current_user, 'smh_admin_authority_owner', 'MEMBER') AS is_definer_member"
+    ).then(({ rows }) => {
+      const row = rows?.[0];
+      if (!row || row.current_user !== "smh_owner_command" || row.session_user !== "smh_owner_command"
+        || row.can_appoint !== true || row.can_revoke !== true || row.can_bootstrap !== true
+        || row.can_insert_authority !== false || row.can_insert_role !== false
+        || row.can_insert_audit !== false || row.is_definer_member !== false) {
+        throw new Error("Owner command database privilege boundary mismatch");
+      }
+    }).catch((error) => {
+      ownerCommandIdentityCheck = null;
+      throw error;
+    });
+  }
+  await ownerCommandIdentityCheck;
+}
 let runtimeIdentityCheck;
 async function ensureRuntimeIdentity() {
   if (!runtimeIdentityCheck) {
@@ -137,8 +168,14 @@ export default {
       if (!name || name.length > 120 || (phone && !isValidMyanmarPhone(phone))) {
         return json(request, { error: "Invalid App Owner profile details", requestId: id }, 400, id);
       }
+      if (!ownerCommandPool) return json(request, { error: "Service unavailable", requestId: id }, 503, id);
       try {
-        const result = await inAuthenticatedTransaction(pool, user, async (client) => {
+        await ensureOwnerCommandIdentity();
+      } catch {
+        return json(request, { error: "Service unavailable", requestId: id }, 503, id);
+      }
+      try {
+        const result = await inAuthenticatedTransaction(ownerCommandPool, user, async (client) => {
           const outcome = await client.query(
             "SELECT private.bootstrap_primary_owner($1::uuid, $2::text, $3::text) AS result",
             [user.id, name, phone || null],
@@ -377,7 +414,16 @@ export default {
         if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
         body = parsed.value;
       }
-      const owner = await handleOwner({ pool, user, method: request.method, url, body });
+      const isOwnerCommand = (request.method === "POST" && url.pathname === "/v1/owner/admins")
+        || (request.method === "DELETE" && url.pathname.startsWith("/v1/owner/admins/"));
+      if (isOwnerCommand) {
+        try {
+          await ensureOwnerCommandIdentity();
+        } catch {
+          return json(request, { error: "Service unavailable", requestId: id }, 503, id);
+        }
+      }
+      const owner = await handleOwner({ pool, ownerCommandPool, user, method: request.method, url, body });
       if (owner) return json(request, { ...owner.body, requestId: id }, owner.status, id);
       const rider = await handleRider({ pool, user, method: request.method, url, body });
       if (rider) return json(request, { ...rider.body, requestId: id }, rider.status, id);
