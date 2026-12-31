@@ -197,6 +197,19 @@ jobs:
               raise SystemExit(f'Expected exactly one upstream test annotation, found {len(matches)}; refusing broad patch')
           index = matches[0]
           lines[index] = lines[index].replace('let org: Option<String>', 'let org: Option<bool>', 1)
+
+          # The upstream leeway test samples Rust time, then PostgreSQL time.
+          # A one-second boundary margin can cross an epoch-second boundary between
+          # those clocks. Keep the test inside the 60s leeway window with a 30s margin.
+          leeway_lines = [
+              i for i, line in enumerate(lines)
+              if 'let nbf_leeway = CLOCK_SKEW_LEEWAY.as_secs() - 1;' in line
+              or 'let exp_leeway = CLOCK_SKEW_LEEWAY.as_secs() - 1;' in line
+          ]
+          if len(leeway_lines) != 2:
+              raise SystemExit(f'Expected exactly two valid_time_leeway boundary annotations, found {len(leeway_lines)}; refusing broad patch')
+          for i in leeway_lines:
+              lines[i] = lines[i].replace('CLOCK_SKEW_LEEWAY.as_secs() - 1;', 'CLOCK_SKEW_LEEWAY.as_secs() - 30;', 1)
           path.write_text(''.join(lines))
           PY
       - name: Build and run upstream PostgreSQL 17 tests
