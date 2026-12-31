@@ -44,7 +44,30 @@ jobs:
           git fetch --no-tags --depth=1 origin "$UPSTREAM_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$UPSTREAM_SHA"
-          test "$(git describe --tags --exact-match HEAD)" = "v0.5.0"
+          grep -Eq '^version = "0\.5\.0"
+      - name: Install release-matched cargo-pgrx
+        run: cargo install --locked --version 0.16.1 cargo-pgrx
+
+      - name: Initialize isolated PostgreSQL 17
+        working-directory: upstream-pg-session-jwt
+        run: cargo pgrx init --pg17 download
+
+      - name: Build and run upstream PostgreSQL 17 tests
+        working-directory: upstream-pg-session-jwt
+        run: cargo test --locked --features pg17 -- --nocapture
+ Cargo.toml
+          grep -Eq '^pgrx = "0\.16\.1"
+      - name: Install release-matched cargo-pgrx
+        run: cargo install --locked --version 0.16.1 cargo-pgrx
+
+      - name: Initialize isolated PostgreSQL 17
+        working-directory: upstream-pg-session-jwt
+        run: cargo pgrx init --pg17 download
+
+      - name: Build and run upstream PostgreSQL 17 tests
+        working-directory: upstream-pg-session-jwt
+        run: cargo test --locked --features pg17 -- --nocapture
+ Cargo.toml
 
       - name: Install release-matched cargo-pgrx
         run: cargo install --locked --version 0.16.1 cargo-pgrx
