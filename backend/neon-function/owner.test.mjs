@@ -28,7 +28,7 @@ function makePool({ owner = true, migrationStatus = { latestVersion: 14, migrati
   }) };
   return { client, calls };
 }
-const call = (pool, method, path, body) => handleOwner({ pool, user, method, url: url(path), body });
+const call = (pool, method, path, body) => handleOwner({ pool, ownerCommandPool: pool, user, method, url: url(path), body });
 
 describe("App Owner authority", () => {
   it("requires an authenticated user and explicit owner authority", async () => {

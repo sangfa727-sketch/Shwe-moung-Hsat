@@ -29,6 +29,45 @@ if (process.env.APP_ENV === "development") {
   allowedOrigins.add("https://localhost");
 }
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10000 });
+const ownerCommandPool = process.env.OWNER_COMMAND_DATABASE_URL
+  ? new Pool({ connectionString: process.env.OWNER_COMMAND_DATABASE_URL, max: 2, idleTimeoutMillis: 10000 })
+  : null;
+let ownerCommandIdentityCheck;
+async function ensureOwnerCommandIdentity() {
+  if (!ownerCommandPool) throw new Error("Owner command database is not configured");
+  if (!ownerCommandIdentityCheck) {
+    ownerCommandIdentityCheck = ownerCommandPool.query(
+      "SELECT current_user AS current_user, session_user AS session_user, " +
+      "has_function_privilege(current_user, 'private.appoint_admin(uuid,text)', 'EXECUTE') AS can_appoint, " +
+      "has_function_privilege(current_user, 'private.revoke_admin(uuid,uuid)', 'EXECUTE') AS can_revoke, " +
+      "has_function_privilege(current_user, 'private.bootstrap_primary_owner(uuid,text,text)', 'EXECUTE') AS can_bootstrap, " +
+      "NOT EXISTS (SELECT 1 FROM (VALUES " +
+        "('public.app_owner_authorities'), ('public.user_roles'), ('public.admin_authority_audit')) AS t(table_name) " +
+        "CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) AS p(privilege_name) " +
+        "WHERE has_table_privilege(current_user, t.table_name, p.privilege_name)) AS no_protected_table_writes, " +
+      "NOT has_schema_privilege(current_user, 'public', 'CREATE') AS no_public_schema_create, " +
+      "NOT has_schema_privilege(current_user, 'private', 'CREATE') AS no_private_schema_create, " +
+      "pg_has_role(current_user, 'smh_api_runtime', 'MEMBER') AS is_runtime_member, " +
+      "pg_has_role(current_user, 'smh_admin_authority_owner', 'MEMBER') AS is_definer_member, " +
+      "pg_has_role(current_user, 'smh_customer_bootstrap_owner', 'MEMBER') AS is_bootstrap_owner_member, " +
+      "pg_has_role(current_user, 'shwe_mong_hsat_app', 'MEMBER') AS is_migration_owner_member"
+    ).then(({ rows }) => {
+      const row = rows?.[0];
+      if (!row || row.current_user !== "smh_owner_command" || row.session_user !== "smh_owner_command"
+        || row.can_appoint !== true || row.can_revoke !== true || row.can_bootstrap !== true
+        || row.no_protected_table_writes !== true
+        || row.no_public_schema_create !== true || row.no_private_schema_create !== true
+        || row.is_runtime_member !== false || row.is_definer_member !== false
+        || row.is_bootstrap_owner_member !== false || row.is_migration_owner_member !== false) {
+        throw new Error("Owner command database privilege boundary mismatch");
+      }
+    }).catch((error) => {
+      ownerCommandIdentityCheck = null;
+      throw error;
+    });
+  }
+  await ownerCommandIdentityCheck;
+}
 let runtimeIdentityCheck;
 async function ensureRuntimeIdentity() {
   if (!runtimeIdentityCheck) {
@@ -137,8 +176,14 @@ export default {
       if (!name || name.length > 120 || (phone && !isValidMyanmarPhone(phone))) {
         return json(request, { error: "Invalid App Owner profile details", requestId: id }, 400, id);
       }
+      if (!ownerCommandPool) return json(request, { error: "Service unavailable", requestId: id }, 503, id);
       try {
-        const result = await inAuthenticatedTransaction(pool, user, async (client) => {
+        await ensureOwnerCommandIdentity();
+      } catch {
+        return json(request, { error: "Service unavailable", requestId: id }, 503, id);
+      }
+      try {
+        const result = await inAuthenticatedTransaction(ownerCommandPool, user, async (client) => {
           const outcome = await client.query(
             "SELECT private.bootstrap_primary_owner($1::uuid, $2::text, $3::text) AS result",
             [user.id, name, phone || null],
@@ -377,7 +422,16 @@ export default {
         if (parsed.error) return json(request, { error: parsed.error, requestId: id }, parsed.status, id);
         body = parsed.value;
       }
-      const owner = await handleOwner({ pool, user, method: request.method, url, body });
+      const isOwnerCommand = (request.method === "POST" && url.pathname === "/v1/owner/admins")
+        || (request.method === "DELETE" && url.pathname.startsWith("/v1/owner/admins/"));
+      if (isOwnerCommand) {
+        try {
+          await ensureOwnerCommandIdentity();
+        } catch {
+          return json(request, { error: "Service unavailable", requestId: id }, 503, id);
+        }
+      }
+      const owner = await handleOwner({ pool, ownerCommandPool, user, method: request.method, url, body });
       if (owner) return json(request, { ...owner.body, requestId: id }, owner.status, id);
       const rider = await handleRider({ pool, user, method: request.method, url, body });
       if (rider) return json(request, { ...rider.body, requestId: id }, rider.status, id);

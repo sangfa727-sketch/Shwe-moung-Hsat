@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   authUser: null,
   rateResult: { status: "ok", allowed: true, limit: 60, remaining: 59, retryAfterSeconds: 1 },
   query: vi.fn(),
+  ownerCommandQuery: vi.fn(),
   clientQuery: vi.fn(),
   release: vi.fn(),
   failProfileUpdate: false,
@@ -22,7 +23,8 @@ const state = vi.hoisted(() => ({
 vi.mock("pg", () => ({
   default: {
     Pool: class {
-      query(...args) { return state.query(...args); }
+      constructor({ connectionString }) { this.isOwnerCommand = connectionString === process.env.OWNER_COMMAND_DATABASE_URL; }
+      query(...args) { return this.isOwnerCommand ? state.ownerCommandQuery(...args) : state.query(...args); }
       async connect() {
         return { query: (...args) => state.clientQuery(...args), release: state.release };
       }
@@ -63,6 +65,7 @@ describe("Neon Function fetch integration", () => {
     vi.resetModules();
     vi.clearAllMocks();
     process.env.DATABASE_URL = "postgres://test.invalid/db";
+    process.env.OWNER_COMMAND_DATABASE_URL = "postgres://owner-command.test/db";
     process.env.NEON_AUTH_BASE_URL = "https://auth.example.test/auth";
     process.env.NEON_AUTH_JWKS_URL = "https://auth.example.test/auth/.well-known/jwks.json";
     process.env.CUSTOMER_BOOTSTRAP_KEY_ID = "bootstrap_test";
@@ -81,6 +84,17 @@ describe("Neon Function fetch integration", () => {
     state.rider = { id: "44444444-4444-4444-8444-444444444444", name: "Test Rider", phone: "09123456789", is_active: true, is_online: true };
     state.bootstrapStatus = "created";
     state.signedClaims = null;
+    state.ownerCommandQuery.mockImplementation(async (sql) => {
+      if (sql.includes("current_user AS current_user")) return { rows: [{
+        current_user: "smh_owner_command", session_user: "smh_owner_command",
+        can_appoint: true, can_revoke: true, can_bootstrap: true,
+        no_protected_table_writes: true,
+        no_public_schema_create: true, no_private_schema_create: true,
+        is_runtime_member: false, is_definer_member: false,
+        is_bootstrap_owner_member: false, is_migration_owner_member: false,
+      }] };
+      throw new Error("Unexpected Owner command pool query: " + sql);
+    });
     state.query.mockImplementation(async (sql) => {
       if (sql.includes("current_user AS current_user")) {
         return {
@@ -132,6 +146,7 @@ describe("Neon Function fetch integration", () => {
 
   afterEach(() => {
     delete process.env.DATABASE_URL;
+    delete process.env.OWNER_COMMAND_DATABASE_URL;
     delete process.env.CUSTOMER_BOOTSTRAP_KEY_ID;
     delete process.env.CUSTOMER_BOOTSTRAP_HMAC_KEY;
     delete process.env.NEON_AUTH_BASE_URL;

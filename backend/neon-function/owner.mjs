@@ -24,7 +24,7 @@ function isValidMigrationStatus(status) {
   return status.latestVersion === previousVersion;
 }
 
-export async function handleOwner({ pool, user, method, url, body }) {
+export async function handleOwner({ pool, ownerCommandPool, user, method, url, body }) {
   const path = url.pathname;
   const isAdmins = path === "/v1/owner/admins";
   const isAudit = path === "/v1/owner/audit";
@@ -33,8 +33,12 @@ export async function handleOwner({ pool, user, method, url, body }) {
   if (!isAdmins && !isAudit && !isMigrationStatus && !adminItem) return null;
   if (!user) return err(401, "Unauthorized");
 
+  const isPrivilegedMutation = (isAdmins && method === "POST") || (adminItem && method === "DELETE");
+  const commandPool = isPrivilegedMutation ? ownerCommandPool : pool;
+  if (isPrivilegedMutation && !commandPool) return err(503, "Owner command service is unavailable");
+
   try {
-    return await inAuthenticatedTransaction(pool, user, async (client) => {
+    return await inAuthenticatedTransaction(commandPool, user, async (client) => {
       const owner = await client.query(
         "SELECT user_id FROM public.app_owner_authorities WHERE user_id = $1::uuid",
         [user.id],
