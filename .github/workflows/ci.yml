@@ -64,6 +64,8 @@ jobs:
         run: node tests/admin-crud.integration.mjs
       - name: Tenant isolation PostgreSQL integration test
         run: node tests/tenant-isolation.integration.mjs
+      - name: Owner command identity PostgreSQL integration test
+        run: node backend/neon-function/owner-command-identity-postgres.integration.test.mjs
       - name: Bundle Neon Function for Node 24
         run: |
           mkdir -p backend/neon-function/dist
