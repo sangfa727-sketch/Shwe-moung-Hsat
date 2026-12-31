@@ -212,10 +212,10 @@ test("does not require NULL checksum adoption prerequisites when the flag is abs
   assert.deepEqual(validateNullChecksumAdoptionAvailability(false, [], false), { ok: true, error: null });
 });
 
-test("requires full-source execution for NULL checksum adoption", () => {
+test("allows NULL checksum adoption to be scoped to an explicit migration target", () => {
   assert.equal(validateNullChecksumAdoptionTarget(null, true).ok, true);
-  assert.equal(validateNullChecksumAdoptionTarget(14, true).ok, false);
-  assert.equal(validateNullChecksumAdoptionTarget(14, false).ok, true);
+  assert.equal(validateNullChecksumAdoptionTarget(15, true).ok, true);
+  assert.equal(validateNullChecksumAdoptionTarget(15, false).ok, true);
 });
 
 test("requires explicit opt-in to adopt NULL checksums on already-applied migrations", () => {
@@ -247,13 +247,13 @@ test("defers explicit NULL checksum adoption until all pending source migrations
   assert.equal(result.rows.length, 2);
 });
 
-test("target-limited plans cannot be used with NULL checksum adoption", () => {
+test("target-limited plans defer NULL checksum adoption until the selected target is fully applied", () => {
   const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
   const targetPlan = planMigrations(source, rows, 2);
   assert.equal(targetPlan.ok, true);
   assert.deepEqual(targetPlan.pending, []);
   assert.equal(validateNullChecksumAdoption(source, rows, targetPlan, true).deferred, false);
-  assert.equal(validateNullChecksumAdoptionTarget(2, true).ok, false);
+  assert.equal(validateNullChecksumAdoptionTarget(2, true).ok, true);
 });
 
 test("rejects NULL checksum adoption when historical source is missing or renamed", () => {
@@ -306,4 +306,18 @@ test("rejects connections where Neon does not expose branch identity", () => {
   );
   assert.equal(result.ok, false);
   assert.match(result.error, /did not report branchId/);
+});
+
+test("target-limited NULL checksum adoption ignores later source migrations and defers until target is applied", () => {
+  const extended = [...source, { version: 6, name: "later_migration", sql: "select 6;" }];
+  const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
+  const targetPlan = planMigrations(extended, rows, 5);
+  const adoption = validateNullChecksumAdoption(extended, rows, targetPlan, true);
+  assert.equal(targetPlan.ok, true);
+  assert.deepEqual(targetPlan.pending.map((migration) => migration.version), [3, 4, 5]);
+  assert.equal(adoption.ok, true);
+  assert.equal(adoption.deferred, true);
+  const afterTargetPlan = planMigrations(extended, [...extended.filter((m) => m.version <= 5).map(({ version, name }) => ({ version, name }))], 5);
+  assert.equal(afterTargetPlan.ok, true);
+  assert.deepEqual(afterTargetPlan.pending, []);
 });
