@@ -21,6 +21,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_admin_authority_owner') THEN
     RAISE EXCEPTION 'Dedicated SECURITY DEFINER owner role is missing';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_customer_bootstrap_owner') THEN
+    RAISE EXCEPTION 'Customer bootstrap owner role is missing';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shwe_mong_hsat_app') THEN
+    RAISE EXCEPTION 'Migration owner role is missing';
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_owner_command') THEN
     RAISE EXCEPTION 'smh_owner_command already exists; investigate before applying this migration';
   END IF;
