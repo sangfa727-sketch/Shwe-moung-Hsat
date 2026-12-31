@@ -44,6 +44,7 @@ test("Owner command identity isolates privileged routines from general Runtime",
   testPool = new Pool({ connectionString: testUrl.toString(), max: 4 });
 
   await testPool.query("CREATE ROLE shwe_mong_hsat_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT");
+  await testPool.query("CREATE ROLE smh_customer_bootstrap_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT");
   await testPool.query("CREATE ROLE smh_api_runtime LOGIN PASSWORD 'test-only-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT");
   await testPool.query("CREATE SCHEMA neon_auth");
   await testPool.query("CREATE SCHEMA private");
@@ -168,6 +169,7 @@ after(async () => {
   await lockClient?.query("DROP DATABASE IF EXISTS smh_owner_command_test WITH (FORCE)").catch(()=>{});
   await lockClient?.query("DROP ROLE IF EXISTS smh_owner_command").catch(()=>{});
   await lockClient?.query("DROP ROLE IF EXISTS shwe_mong_hsat_app").catch(()=>{});
+  await lockClient?.query("DROP ROLE IF EXISTS smh_customer_bootstrap_owner").catch(()=>{});
   await lockClient?.query("DROP ROLE IF EXISTS smh_admin_authority_owner").catch(()=>{});
   await lockClient?.query("DROP ROLE IF EXISTS smh_api_runtime").catch(()=>{});
   await lockClient?.query("SELECT pg_advisory_unlock(824731905173)").catch(()=>{});
