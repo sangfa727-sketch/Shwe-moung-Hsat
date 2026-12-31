@@ -179,4 +179,4 @@ jobs:
 
       - name: Build and run upstream PostgreSQL 17 tests
         working-directory: upstream-pg-session-jwt
-        run: cargo test --locked --features pg17 -- --nocapture
+        run: cargo test --features pg17 -- --nocapture
