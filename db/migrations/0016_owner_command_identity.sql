@@ -43,6 +43,8 @@ GRANT USAGE ON SCHEMA private TO smh_owner_command;
 GRANT SELECT (user_id, granted_at, authority_key)
   ON TABLE public.app_owner_authorities TO smh_owner_command;
 
+-- Temporarily restore CREATE only while replacing the existing definer-owned functions.
+GRANT CREATE ON SCHEMA private TO smh_admin_authority_owner;
 SET ROLE smh_admin_authority_owner;
 
 CREATE OR REPLACE FUNCTION private.appoint_admin(p_actor uuid, p_email text)
