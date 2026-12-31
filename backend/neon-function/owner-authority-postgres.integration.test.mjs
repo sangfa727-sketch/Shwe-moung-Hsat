@@ -34,6 +34,7 @@ const REVOKE_TARGET_ID = "33333333-3333-4333-8333-333333333333";
 
 describe.skipIf(!enabled)("App Owner authority PostgreSQL security reproduction", () => {
   let adminPool;
+  let adminLockClient;
   let testPool;
   let runtimePool;
 
@@ -59,12 +60,9 @@ describe.skipIf(!enabled)("App Owner authority PostgreSQL security reproduction"
 
   beforeAll(async () => {
     adminPool = new Pool({ connectionString: sourceDatabaseUrl, max: 2 });
+    adminLockClient = await adminPool.connect();
+    await adminLockClient.query("SELECT pg_advisory_lock(824731905173::bigint)");
     await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`);
-    await adminPool.query(`
-      DROP ROLE IF EXISTS shwe_mong_hsat_app;
-      DROP ROLE IF EXISTS smh_admin_authority_owner;
-      DROP ROLE IF EXISTS smh_api_runtime;
-    `);
     await adminPool.query(`CREATE DATABASE ${TEST_DATABASE}`);
 
     const testUrl = new URL(sourceDatabaseUrl);
@@ -72,9 +70,19 @@ describe.skipIf(!enabled)("App Owner authority PostgreSQL security reproduction"
     testPool = new Pool({ connectionString: testUrl.toString(), max: 4 });
 
     await testPool.query(`
-      CREATE ROLE shwe_mong_hsat_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
-      CREATE ROLE smh_admin_authority_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
-      CREATE ROLE smh_api_runtime LOGIN PASSWORD 'test-only-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+      DO $roles$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shwe_mong_hsat_app') THEN
+          CREATE ROLE shwe_mong_hsat_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_admin_authority_owner') THEN
+          CREATE ROLE smh_admin_authority_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_api_runtime') THEN
+          CREATE ROLE smh_api_runtime LOGIN PASSWORD 'test-only-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+        END IF;
+      END;
+      $roles$;
 
       CREATE SCHEMA neon_auth;
       CREATE SCHEMA private;
@@ -124,6 +132,10 @@ describe.skipIf(!enabled)("App Owner authority PostgreSQL security reproduction"
   afterAll(async () => {
     await runtimePool?.end();
     await testPool?.end();
+    if (adminLockClient) {
+      await adminLockClient.query("SELECT pg_advisory_unlock(824731905173::bigint)").catch(() => {});
+      adminLockClient.release();
+    }
     await adminPool?.end();
   }, 20_000);
 
