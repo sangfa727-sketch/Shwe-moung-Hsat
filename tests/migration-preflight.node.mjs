@@ -161,3 +161,45 @@ test("Production preflight blocks until runtime role and designated Owner Auth i
   assert.ok(report.findings.some((item) => item.check === "app_owner_identity" && !item.ok));
   assert.ok(report.findings.some((item) => item.check === "role:smh_api_runtime" && !item.ok));
 });
+
+test("target-scoped preflight reports v0015 as the ceiling while v0016 remains unapplied", () => {
+  const extendedSource = [...source, {
+    version: 16, name: "owner_command_identity",
+    checksum_sha256: "1".repeat(64),
+  }];
+  const history = fullHistory.slice(0, 14).map((row) => ({ ...row }));
+  history[12].checksum_sha256 = null;
+  history[13].checksum_sha256 = null;
+  const report = buildPreflightReport(input({
+    source: extendedSource,
+    history,
+    statusFunctionExists: false,
+    statusReaderRoleExists: false,
+    statusFunctionSecurityOk: false,
+    allowNullChecksumAdoption: true,
+    targetVersion: 15,
+  }));
+  assert.equal(report.latestSourceVersion, 15);
+  assert.equal(report.latestAppliedVersion, 14);
+  assert.equal(report.canApply, true);
+  assert.ok(report.findings.some((item) => item.check === "source_head" && item.detail.includes("Source latest v15")));
+  assert.ok(report.findings.some((item) => item.check === "checksums" && item.severity === "READINESS"));
+});
+
+test("target-scoped preflight blocks when the database already contains a migration beyond the requested target", () => {
+  const extendedSource = [...source, {
+    version: 16, name: "owner_command_identity",
+    checksum_sha256: "1".repeat(64),
+  }];
+  const history = [...fullHistory, {
+    version: 16, name: "owner_command_identity",
+    checksum_sha256: "1".repeat(64),
+  }];
+  const report = buildPreflightReport(input({
+    source: extendedSource,
+    history,
+    targetVersion: 15,
+  }));
+  assert.equal(report.canApply, false);
+  assert.ok(report.findings.some((item) => item.check === "migration_history" && !item.ok));
+});
