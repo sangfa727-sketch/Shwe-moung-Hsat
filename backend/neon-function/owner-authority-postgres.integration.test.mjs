@@ -100,9 +100,12 @@ describe.skipIf(!enabled)("App Owner authority PostgreSQL security reproduction"
 
       GRANT CONNECT ON DATABASE ${TEST_DATABASE} TO smh_api_runtime;
       GRANT USAGE ON SCHEMA public, neon_auth, private TO smh_api_runtime, shwe_mong_hsat_app, smh_admin_authority_owner;
-      INSERT INTO neon_auth."user"(id, name, email, "emailVerified")
-      VALUES ($1::uuid, 'Designated Owner', 'sangfa727@gmail.com', true);
-    `.replace("INSERT INTO neon_auth.\"user\"(id, name, email, \"emailVerified\")\n      VALUES ($1::uuid, 'Designated Owner', 'sangfa727@gmail.com', true);", "INSERT INTO neon_auth.\"user\"(id, name, email, \"emailVerified\")\n      VALUES ('11111111-1111-4111-8111-111111111111'::uuid, 'Designated Owner', 'sangfa727@gmail.com', true);"));
+    `);
+    await testPool.query(
+      `INSERT INTO neon_auth."user"(id, name, email, "emailVerified")
+       VALUES ($1::uuid, 'Designated Owner', 'sangfa727@gmail.com', true)`,
+      [OWNER_ID],
+    );
 
     const migration = await readFile(
       new URL("../../db/migrations/0012_app_owner_authority.sql", import.meta.url),
