@@ -292,3 +292,30 @@ On source commit `ead93c19574d4899ee6bcacc6d64c46e8a7c40a2`, Main CI run `530155
 The isolated PostgreSQL 17.12 upstream `pg_session_jwt` POC jobs in Main CI run `53015591623` and Standalone run `53015591677` were still initializing PostgreSQL at the time of this update. They are not counted as passing. These vanilla PostgreSQL tests do not establish Neon compatibility; the current Function's pooled connection mode remains a disqualifying constraint for the startup-JWK approach.
 
 No Neon branch or Production database was accessed or changed, and no migration was applied to a live environment.
+
+
+## 4.10. Final exact-head CI POC verification (2027-01-01)
+
+Both isolated POC workflows have now completed successfully on exact PR head `a869d17c9fae078df679bf521e1e88ca0b194738`:
+
+- Main CI run `53016334697`: `verify` PASS; Android debug APK build/upload PASS; isolated PostgreSQL 17.12 `pg_session_jwt` build/install/upstream test PASS (16 passed, 0 failed).
+- Standalone POC run `53016334694`: PASS (16 passed, 0 failed).
+- The main `verify` job includes 35 test files / 392 tests, including the exact-migration 0012/0013 forged-GUC Owner authority reproductions. The Android artifact was uploaded as artifact `18350138957`.
+
+This closes only the reproducible upstream vanilla PostgreSQL build/test gate. It does not change the Neon compatibility decision: the actual Development Function uses pooled connections and the documented startup-JWK path is incompatible. `pg_session_jwt` remains rejected for the current architecture. No Neon or Production state was changed.
+
+## 4.11. Separate Owner command identity — implementation constraints before a mitigation PR
+
+The next candidate is a separate database LOGIN identity for the narrow Owner command path, not a cryptographic DB-context verifier. Before implementation, the design must satisfy all of the following:
+
+1. Create a distinct LOGIN role (candidate name `smh_owner_command`) with no superuser, create-role, create-database, replication, bypass-RLS, or role-inheritance attributes. It must not be a member of `smh_admin_authority_owner`, `shwe_mong_hsat_app`, or any elevated role.
+2. Grant it EXECUTE only on the exact Owner mutation/bootstrap SECURITY DEFINER routines. It must receive no direct INSERT/UPDATE/DELETE on profiles, roles, owner-authority, or audit tables; no schema CREATE; no generic SQL execution endpoint; no ability to SET ROLE.
+3. Revoke EXECUTE on those mutation routines from `smh_api_runtime` and PUBLIC. The general Runtime must fail closed if it attempts any of the three routines, even after forging `request.jwt.claims`.
+4. Route privileged calls through a dedicated pool/handler that uses only the separate credential, verifies the external JWT (JWKS, issuer, audience, algorithm, expiry, UUID subject) before checkout, checks Owner authority, and issues fixed parameterized SQL. The request body must never supply actor identity or SQL text. Ordinary Customer/Shop Owner/Rider/Admin and catalogue traffic must continue using the existing general pool.
+5. Prove that arbitrary SQL as `smh_api_runtime` cannot access the privileged credential, open/use the privileged pool, or invoke its database identity. The threat model must explicitly exclude Function process compromise, privileged-handler code execution, credential theft, and malicious deployment; this split is not cryptographic proof inside PostgreSQL.
+6. Preserve the existing NOLOGIN definer owner and its narrow table grants. The new LOGIN identity must not own the functions or inherit the definer role.
+7. Test both positive and negative cases from exact migrations: general Runtime cannot execute `appoint_admin`, `revoke_admin`, or `bootstrap_primary_owner`; the dedicated command identity can call only those exact routines; non-Owner and missing/invalid JWT requests are rejected before privileged SQL; valid Owner requests preserve actor audit provenance; rollback, concurrency, pool reuse, reconnect, and failure paths do not leak identity or leave partial writes.
+8. Add a new forward-only migration (candidate version 16) and test its preflight/postconditions against the exact migration sequence in disposable PostgreSQL. Do not rewrite migrations 0012/0013. No live Development migration, secret provisioning, Function deployment, or Production change is included in the PR.
+9. Verify Neon pooled endpoint support, per-role connection limits, secret availability, and cold-start behavior before runtime integration. If the platform cannot isolate the separate credential from general Runtime SQL, reject this option rather than silently weakening the boundary.
+
+This design is not yet an implementation or a claim that the vulnerability is fixed. The forged-GUC tests remain vulnerability reproductions until a later mitigation change makes them reject the general Runtime caller and separately proves the authorized command path. A migration source file and CI tests do not authorize applying that migration to Development or Production.
