@@ -23,49 +23,38 @@ if (enabled) {
 }
 
 let adminPool;
+let lockClient;
 let testPool;
 let runtimePool;
 let ownerCommandPool;
 
 test("Owner command identity isolates privileged routines from general Runtime", { skip: !enabled, timeout: 30000 }, async (t) => {
   adminPool = new Pool({ connectionString: sourceDatabaseUrl, max: 2 });
-  await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`);
-  await adminPool.query(`
-    DROP ROLE IF EXISTS smh_owner_command;
-    DROP ROLE IF EXISTS shwe_mong_hsat_app;
-    DROP ROLE IF EXISTS smh_admin_authority_owner;
-    DROP ROLE IF EXISTS smh_api_runtime;
-  `);
-  await adminPool.query(`CREATE DATABASE ${TEST_DATABASE}`);
+  lockClient = await adminPool.connect();
+  await lockClient.query("SELECT pg_advisory_lock(824731905173)");
+  await lockClient.query("DROP DATABASE IF EXISTS smh_owner_command_test WITH (FORCE)");
+  await lockClient.query("DROP ROLE IF EXISTS smh_owner_command");
+  await lockClient.query("DROP ROLE IF EXISTS shwe_mong_hsat_app");
+  await lockClient.query("DROP ROLE IF EXISTS smh_admin_authority_owner");
+  await lockClient.query("DROP ROLE IF EXISTS smh_api_runtime");
+  await lockClient.query("CREATE DATABASE smh_owner_command_test");
+
   const testUrl = new URL(sourceDatabaseUrl);
   testUrl.pathname = `/${TEST_DATABASE}`;
   testPool = new Pool({ connectionString: testUrl.toString(), max: 4 });
 
-  await testPool.query(`
-    CREATE ROLE shwe_mong_hsat_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
-    CREATE ROLE smh_api_runtime LOGIN PASSWORD 'test-only-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
-    CREATE SCHEMA neon_auth;
-    CREATE SCHEMA private;
-    CREATE TABLE public.schema_migrations(version integer PRIMARY KEY, name text NOT NULL);
-    INSERT INTO public.schema_migrations(version,name) VALUES (15,'migration_status_read_function');
-    CREATE TABLE neon_auth."user"(
-      id uuid PRIMARY KEY, name text, email text UNIQUE, "emailVerified" boolean NOT NULL DEFAULT false
-    );
-    CREATE TABLE public.profiles(
-      user_id uuid PRIMARY KEY REFERENCES neon_auth."user"(id) ON DELETE RESTRICT,
-      display_name text NOT NULL DEFAULT '', phone text,
-      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
-    );
-    CREATE TABLE public.user_roles(
-      user_id uuid NOT NULL REFERENCES public.profiles(user_id) ON DELETE RESTRICT,
-      role text NOT NULL, granted_by uuid REFERENCES public.profiles(user_id) ON DELETE RESTRICT,
-      granted_at timestamptz NOT NULL DEFAULT now(),
-      CONSTRAINT user_roles_one_role_per_user UNIQUE(user_id)
-    );
-    INSERT INTO neon_auth."user"(id,name,email,"emailVerified")
-    VALUES ($1,'Primary Owner','sangfa727@gmail.com',true),
-           ($2,'New Admin','new-admin@example.com',true);
-  `, [OWNER_ID, ADMIN_ID]);
+  await testPool.query("CREATE ROLE shwe_mong_hsat_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT");
+  await testPool.query("CREATE ROLE smh_api_runtime LOGIN PASSWORD 'test-only-runtime' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT");
+  await testPool.query("CREATE SCHEMA neon_auth");
+  await testPool.query("CREATE SCHEMA private");
+  await testPool.query("CREATE TABLE public.schema_migrations(version integer PRIMARY KEY, name text NOT NULL)");
+  await testPool.query("INSERT INTO public.schema_migrations(version,name) VALUES (15,'migration_status_read_function')");
+  await testPool.query("CREATE TABLE neon_auth.user_placeholder(id uuid PRIMARY KEY)");
+  await testPool.query("DROP TABLE neon_auth.user_placeholder");
+  await testPool.query('CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY, name text, email text UNIQUE, "emailVerified" boolean NOT NULL DEFAULT false)');
+  await testPool.query("CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES neon_auth.\"user\"(id) ON DELETE RESTRICT, display_name text NOT NULL DEFAULT '', phone text, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())");
+  await testPool.query("CREATE TABLE public.user_roles(user_id uuid NOT NULL REFERENCES public.profiles(user_id) ON DELETE RESTRICT, role text NOT NULL, granted_by uuid REFERENCES public.profiles(user_id) ON DELETE RESTRICT, granted_at timestamptz NOT NULL DEFAULT now(), CONSTRAINT user_roles_one_role_per_user UNIQUE(user_id))");
+  await testPool.query('INSERT INTO neon_auth."user"(id,name,email,"emailVerified") VALUES ($1,\'Primary Owner\',\'sangfa727@gmail.com\',true), ($2,\'New Admin\',\'new-admin@example.com\',true)', [OWNER_ID, ADMIN_ID]);
 
   const migration12 = await readFile(new URL("../../db/migrations/0012_app_owner_authority.sql", import.meta.url), "utf8");
   const migration13 = await readFile(new URL("../../db/migrations/0013_primary_owner_self_registration.sql", import.meta.url), "utf8");
@@ -150,7 +139,13 @@ after(async () => {
   await ownerCommandPool?.end();
   await runtimePool?.end();
   await testPool?.end();
-  await adminPool?.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`).catch(()=>{});
-  await adminPool?.query("DROP ROLE IF EXISTS smh_owner_command; DROP ROLE IF EXISTS shwe_mong_hsat_app; DROP ROLE IF EXISTS smh_admin_authority_owner; DROP ROLE IF EXISTS smh_api_runtime").catch(()=>{});
+  await lockClient?.query("DROP DATABASE IF EXISTS smh_owner_command_test WITH (FORCE)").catch(()=>{});
+  await lockClient?.query("DROP ROLE IF EXISTS smh_owner_command").catch(()=>{});
+  await lockClient?.query("DROP ROLE IF EXISTS shwe_mong_hsat_app").catch(()=>{});
+  await lockClient?.query("DROP ROLE IF EXISTS smh_admin_authority_owner").catch(()=>{});
+  await lockClient?.query("DROP ROLE IF EXISTS smh_api_runtime").catch(()=>{});
+  await lockClient?.query("SELECT pg_advisory_unlock(824731905173)").catch(()=>{});
+  lockClient?.release();
+  await adminPool?.end();
   await adminPool?.end();
 });
