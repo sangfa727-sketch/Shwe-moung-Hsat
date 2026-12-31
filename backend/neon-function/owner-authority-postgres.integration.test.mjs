@@ -132,6 +132,7 @@ describe.skipIf(!enabled)("App Owner authority PostgreSQL security reproduction"
   afterAll(async () => {
     await runtimePool?.end();
     await testPool?.end();
+    await adminPool?.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`).catch(() => {});
     if (adminLockClient) {
       await adminLockClient.query("SELECT pg_advisory_unlock(824731905173::bigint)").catch(() => {});
       adminLockClient.release();
