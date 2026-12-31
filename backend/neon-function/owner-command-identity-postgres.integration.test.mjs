@@ -27,7 +27,7 @@ let testPool;
 let runtimePool;
 let ownerCommandPool;
 
-test("Owner command identity isolates privileged routines from general Runtime", { skip: !enabled }, async (t) => {
+test("Owner command identity isolates privileged routines from general Runtime", { skip: !enabled, timeout: 30000 }, async (t) => {
   adminPool = new Pool({ connectionString: sourceDatabaseUrl, max: 2 });
   await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`);
   await adminPool.query(`
@@ -144,7 +144,7 @@ test("Owner command identity isolates privileged routines from general Runtime",
     assert.deepEqual(audit.rows.map(row=>row.action),["admin_appointed","admin_revoked"]);
     assert.ok(audit.rows.every(row=>row.actor_user_id===OWNER_ID));
   });
-}, { timeout: 30000 });
+});
 
 after(async () => {
   await ownerCommandPool?.end();
