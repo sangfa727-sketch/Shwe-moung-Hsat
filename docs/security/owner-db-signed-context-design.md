@@ -18,7 +18,7 @@ This is a defense-in-depth gap under the arbitrary-SQL / SQL-injection threat mo
 1. **JWT provenance:** only a JWT already verified by the Function may become a signed subject.
 2. **Key isolation:** signing keys are generated and provisioned out-of-band per environment. No key bytes, passwords, or usable defaults may be committed to Git, migration SQL, CI logs, or artifacts.
 3. **Least privilege:** the API runtime can submit an envelope and invoke narrowly scoped verifier/protected functions, but cannot read signing keys, mutate key metadata, insert/delete replay records, or assume a verifier-owner role.
-4. **Cryptographic binding:** the database verifies HMAC-SHA256 over a canonical, versioned payload containing subject, issued-at, expiry, environment-specific audience, key ID, and a cryptographically random nonce.
+4. **Cryptographic binding:** the database verifies an authenticated signature or MAC over a canonical, versioned payload containing subject, issued-at, expiry, environment-specific audience, key ID, and a cryptographically random nonce. The algorithm and comparison/verification guarantees must be supported by evidence, not assumed.
 5. **Strict validation:** reject malformed/non-canonical encodings, unknown/disabled keys, wrong audience, invalid subject, not-yet-valid or expired tokens, excessive TTL, and clock-skew outside a small documented allowance. Fail closed.
 6. **Transaction binding:** successful verification binds the nonce to the current database backend PID and transaction ID. A nonce accepted in another transaction or backend must fail. Repeated verification in the same transaction may return the same subject only when the stored PID, transaction ID, and subject all match.
 7. **Replay safety:** nonce registration must be atomic under concurrent requests. A unique constraint and transaction-scoped locking must prevent two concurrent transactions from accepting the same nonce.
@@ -30,7 +30,7 @@ This is a defense-in-depth gap under the arbitrary-SQL / SQL-injection threat mo
 
 Names below are design candidates, not migration instructions.
 
-- A private key registry containing key ID, secret bytes, environment/audience, enabled state, and validity window. Owned by a dedicated NOLOGIN verifier role. Runtime receives no table privileges.
+- A private verifier key registry containing only the minimum public verification material when asymmetric signatures are used; if a symmetric MAC design is selected, secret bytes must be owned by a dedicated NOLOGIN verifier role and inaccessible to Runtime.
 - A private nonce/replay registry with unique nonce, subject, issued/expiry timestamps, backend PID, and transaction ID. Runtime receives no direct table privileges.
 - A narrowly scoped SECURITY DEFINER verifier with a fixed safe search_path and an owner role that has only the required key/replay access.
 - A single identity accessor (for example, `private.current_verified_subject()`) that returns a subject only after validating the envelope and transaction binding. Protected functions must use this accessor, not `request.jwt.claims`.
@@ -42,17 +42,37 @@ Do not assume `pgcrypto` is installed or available with the required semantics m
 
 The Development Neon branch was inspected with catalog-only SELECT queries; no schema, data, extension, role, or credential changes were made.
 
+- PostgreSQL server version is `17.12`.
 - `pgcrypto` is installed at version `1.3` in schema `public`.
 - The extension owner is `shwe_mong_hsat_app`; the `hmac(bytea, bytea, text)` and `hmac(text, text, text)` functions are owned by `cloud_admin`.
 - `smh_api_runtime` currently has EXECUTE on both HMAC overloads. This is not a grant to read the proposed key registry.
-- `pgsodium` was not present in `pg_available_extensions` on this Development branch. This audit does not establish whether Neon can enable it through another supported mechanism.
+- `pgsodium` was not present in `pg_available_extensions` on this Development branch.
+- `pg_session_jwt` is available at default version `0.5.0`, but is not installed.
+- `pgjwt` is available at default version `0.2.0`, but is not installed.
+- The Development Neon Auth configuration exposes a branch-specific JWKS URL. The URL is configuration metadata, not a credential; the public key set itself was not successfully retrieved in this audit.
 - Migration `0001_core_schema.sql` declares `CREATE EXTENSION IF NOT EXISTS pgcrypto`, and migration `0006_signed_customer_bootstrap.sql` uses `public.hmac()`. Existing use proves availability of the HMAC primitive, not constant-time signature comparison.
 
-**Implementation consequence:** pgcrypto HMAC is available on Development, but no constant-time comparison primitive has been established. Do not implement a verifier that silently treats `bytea` equality or an unreviewed PL/pgSQL loop as constant-time. Before selecting the comparison strategy, prove the required behavior in isolated CI and determine whether a supported constant-time verifier is available on the target Neon branch. Production was not inspected.
+**Implementation consequence:** pgcrypto HMAC is available on Development, but no constant-time comparison primitive has been established. Do not implement a verifier that silently treats `bytea` equality or an unreviewed PL/pgSQL loop as constant-time. Production was not inspected.
 
-## 4. Backend integration boundary
+## 4.1. Candidate evaluation: Neon pg_session_jwt (read-only research, 2026-12-31)
 
-- Create a dedicated signer from environment configuration at Function startup; validate required key ID, secret strength/encoding, audience, and TTL. Missing or invalid configuration must fail closed for the protected Owner operations.
+Neon's current documentation describes `pg_session_jwt` as a database-side JWT verifier that validates signatures against a configured JWK and exposes the verified subject through `auth.user_id()` / `auth.uid()`. The current Neon Managed Better Auth documentation specifies EdDSA (Ed25519) for its JWTs. This provides a promising asymmetric-verification path: the Function could verify the external Managed Auth token as it does today, then mint a short-lived internal DB-context JWT using a separate Ed25519 private key; PostgreSQL would need only the corresponding public JWK.
+
+This is a candidate, not an approved implementation. The following constraints must be resolved in isolated tests before selection:
+
+- Neon documents that the JWK is configured at postmaster startup or in the connection startup packet (for example, `PGOPTIONS`); it is not a transaction-local GUC. The extension's documented custom-setup path requires a direct, unpooled connection, and Neon says the pooled connection string rejects the `pg_session_jwt.jwk` startup parameter.
+- The current Owner API uses a PostgreSQL pool. Its exact connection mode and a safe direct-connection strategy have not yet been established. Do not silently switch connection URLs or bypass pooling without measuring connection limits, concurrency, cold starts, and failure recovery.
+- Neon documentation says `auth.jwt_session_init()` requires an integer `jti` claim that is strictly increasing within one database session. The documented Managed Auth JWT example does not show `jti`; do not assume externally issued tokens satisfy this rule. A separately minted internal context token may need a per-connection monotonic identifier, and that mechanism must be proven safe under pool reuse and concurrent requests.
+- The extension must be explicitly initialized with `auth.init()` on every applicable database session before `auth.jwt_session_init()`. Pool checkout/reset behavior, transaction-local identity isolation, and cleanup after errors must be tested so one request cannot inherit another request's verified identity.
+- JWK configuration is connection-startup state. Key rotation, overlapping old/new public keys, deployment sequencing, and existing pooled connections need a documented procedure. No private signing key may be stored in PostgreSQL or exposed to Runtime SQL.
+- Development currently reports `pg_session_jwt` as available but not installed. This audit did not execute `CREATE EXTENSION`; enabling it would be a Development DB schema change and requires a separate approval.
+- The extension README describes the JWK verification flow, while Neon usage documentation adds the `jti` monotonicity requirement. Pin the exact Neon-supported extension version and test the behavior of version `0.5.0`; do not infer behavior from an unpinned upstream branch.
+
+**Decision:** prioritize an isolated proof-of-concept for `pg_session_jwt` with a generated test-only Ed25519 keypair and disposable PostgreSQL/Neon-compatible setup. The proof must cover forged GUCs, bad signatures, expiry, wrong audience, subject extraction, missing/non-monotonic `jti`, pool reuse, transaction rollback, cross-request identity leakage, and key rotation. If direct connections or safe session initialization cannot be guaranteed in the Neon Function runtime, reject this option rather than weakening the boundary. No Development or Production extension installation, JWK provisioning, migration, deployment, or runtime change is authorized by this evaluation.
+
+## 4.2. Backend integration boundary
+
+- Create a dedicated signer from environment configuration at Function startup; validate required key ID, key strength/encoding, audience, and TTL. Missing or invalid configuration must fail closed for the protected Owner operations.
 - Sign only the verified `user.id`; never accept a subject, audience, key ID, or envelope from request JSON or headers.
 - Use one checked-out PostgreSQL client and one transaction for envelope setup and every protected query.
 - Move Owner admin appointment/revocation and Owner authority checks to the verified-subject accessor. Do not mix signed context and legacy GUC fallback in the same authorization path.
@@ -65,13 +85,14 @@ Use only the disposable local database guarded by the existing test-target check
 - Correct signature, subject, audience, key ID, TTL, and nonce are accepted.
 - Wrong signature, mutated payload, non-canonical Base64URL, malformed UUID, unknown/disabled key, wrong environment audience, expired token, future issued-at, and overlong TTL are rejected.
 - A Runtime session that forges `request.jwt.claims` cannot appoint or revoke an administrator.
-- A Runtime session that forges `app.signed_context` cannot impersonate a subject without a valid HMAC.
+- A Runtime session that forges `app.signed_context` cannot impersonate a subject without a valid signature/MAC.
 - A valid envelope cannot be replayed from a second transaction, a second backend, or a concurrent transaction.
 - Re-verification in the same transaction is allowed only for the exact same subject/PID/transaction ID.
 - Rollback removes the nonce reservation and protected mutation; a later fresh transaction can proceed with a newly signed nonce.
-- Runtime cannot SELECT key material or mutate replay/key tables; it cannot SET ROLE to verifier owner.
+- Runtime cannot SELECT verifier key material or mutate replay/key tables; it cannot SET ROLE to verifier owner.
 - SECURITY DEFINER functions have fixed search_path, intended owner, no PUBLIC EXECUTE, and only explicit Runtime EXECUTE.
 - Test malformed values and boundary conditions without leaking signature/key material in errors or logs.
+- If `pg_session_jwt` is selected, additionally test `jti` ordering, JWK initialization, pool checkout/reset, cross-request isolation, and key rotation against the exact Neon-supported extension version.
 
 ## 6. RLS policy work is a separate gate
 
@@ -79,7 +100,7 @@ Do not enable RLS or FORCE RLS as part of the first signed-context change. First
 
 ## 7. Delivery sequence and approval gates
 
-1. Confirm PostgreSQL crypto primitives and role/transaction behavior in isolated CI only.
+1. Confirm PostgreSQL crypto primitives, extension behavior, and role/transaction behavior in isolated CI only.
 2. Implement verifier + isolated migration source + disposable PostgreSQL integration tests. Do not apply it to Development or Production as part of PR CI.
 3. Wire only the Owner admin-management path to signed context; retain no insecure GUC fallback.
 4. Run exact-head CI, migration source validation, PostgreSQL adversarial tests, existing Admin CRUD and tenant-isolation tests, TypeScript, unit tests, production build, and Android build.
