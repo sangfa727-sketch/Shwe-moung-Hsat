@@ -49,8 +49,6 @@ test("Owner command identity isolates privileged routines from general Runtime",
   await testPool.query("CREATE SCHEMA private");
   await testPool.query("CREATE TABLE public.schema_migrations(version integer PRIMARY KEY, name text NOT NULL)");
   await testPool.query("INSERT INTO public.schema_migrations(version,name) VALUES (15,'migration_status_read_function')");
-  await testPool.query("CREATE TABLE neon_auth.user_placeholder(id uuid PRIMARY KEY)");
-  await testPool.query("DROP TABLE neon_auth.user_placeholder");
   await testPool.query('CREATE TABLE neon_auth."user"(id uuid PRIMARY KEY, name text, email text UNIQUE, "emailVerified" boolean NOT NULL DEFAULT false)');
   await testPool.query("CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES neon_auth.\"user\"(id) ON DELETE RESTRICT, display_name text NOT NULL DEFAULT '', phone text, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())");
   await testPool.query("CREATE TABLE public.user_roles(user_id uuid NOT NULL REFERENCES public.profiles(user_id) ON DELETE RESTRICT, role text NOT NULL, granted_by uuid REFERENCES public.profiles(user_id) ON DELETE RESTRICT, granted_at timestamptz NOT NULL DEFAULT now(), CONSTRAINT user_roles_one_role_per_user UNIQUE(user_id))");
