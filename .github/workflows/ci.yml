@@ -145,7 +145,8 @@ jobs:
 
   pg-session-jwt-isolated-poc:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'security/evaluate-pg-session-jwt-verifier'
-    runs-on: ubuntu-latest
+    # Keep this legacy PGRX toolchain on a known-supported LTS runner, not ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Install native build prerequisites
