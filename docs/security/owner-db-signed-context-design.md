@@ -237,3 +237,48 @@ The existing `backend/neon-function/owner-bootstrap-postgres.integration.test.mj
 The guarded CI-only Owner bootstrap integration suite now includes an explicit security-finding reproduction. It connects as the test `smh_api_runtime` role, sets `request.jwt.claims.sub` to the designated Owner UUID itself (without a Function-verified JWT), and invokes `private.bootstrap_primary_owner()`. The test records whether this forged Runtime identity can claim the Owner authority and create the admin role/audit event.
 
 This test is intentionally named and documented as a **vulnerability reproduction**, not as accepted authorization behavior or a mitigation. It runs only when `CI=true` and the configured source database is the exact localhost `/shwe_mong_hsat_test` target; the harness creates its own disposable database. A future fix must invert this expectation and prove the forged call is rejected while a separately verified Function-minted capability succeeds. The test does not connect to Neon Development or Production.
+
+## 4.8. Pooled-compatible verifier and privilege-boundary options (research, 2027-01-01)
+
+A fresh review of the PostgreSQL 17 crypto surface narrows the viable choices. The Development catalog evidence above is PostgreSQL 17.12 with `pgcrypto` 1.3 installed and `pgsodium` absent from `pg_available_extensions`; the actual Function connection is pooled, so the `pg_session_jwt` startup-JWK path has already been rejected for this architecture.
+
+### Built-in pgcrypto is not a DB-side signature verifier
+
+The PostgreSQL documentation for `pgcrypto` lists `digest`, `hmac`, password hashing, PGP encryption/decryption, raw encryption, random-data, and OpenSSL support functions. Its PGP limitations explicitly state **no support for signing**. Therefore `pgp_pub_encrypt` / `pgp_pub_decrypt` are not a substitute for signature verification: they implement encryption/decryption, not a public-key signature verifier. The documentation also states that pgcrypto does not resist side-channel attacks and that data/passwords move in clear text between the database and clients. This is direct documentation evidence, not a claim based on function-name inference.
+
+- PostgreSQL pgcrypto documentation: https://www.postgresql.org/docs/17/pgcrypto.html
+- The installed Development `pgcrypto` version does provide HMAC, but ordinary `bytea` equality is not documented as constant-time.
+- No supported constant-time MAC comparison primitive has been established for this Neon branch.
+- Do not implement signature verification by abusing PGP encryption/decryption, and do not treat a PL/pgSQL byte loop or `bytea = bytea` as proven constant-time.
+- Do not infer that OpenSSL APIs or arbitrary algorithms available in another PostgreSQL build are callable as SQL verification functions in this Neon environment.
+
+### Current option disposition
+
+| Option | Disposition | Reason |
+|---|---|---|
+| Neon `pg_session_jwt` | REJECTED for current Function architecture | Actual Development Function diagnostics consistently show pooled connections; documented startup-JWK custom setup requires a direct connection. |
+| PostgreSQL 17 `pgcrypto` | NOT SUFFICIENT | HMAC exists, but no proven constant-time comparison; PGP supports encryption/decryption and explicitly does not support signing. |
+| `pgsodium` | UNAVAILABLE in inspected Dev catalog | Not listed in `pg_available_extensions`; no installation or external enablement assumed. |
+| Mutable custom GUC (`request.jwt.claims`, `app.signed_context`) | REJECTED as proof | A SQL-capable Runtime caller can set it. |
+| Application-only verified JWT + current shared Runtime role | VALID for normal API path, DEFENSE-IN-DEPTH GAP | Does not independently protect SECURITY DEFINER calls if arbitrary SQL is obtained as that same Runtime role. |
+| Separate privileged DB identity / narrowly isolated Owner command path | DESIGN CANDIDATE — NOT IMPLEMENTED | May remove sensitive routine EXECUTE from the general Runtime identity and route privileged mutations through a separately authenticated, least-privilege connection/service. Requires threat-model and isolation proof. |
+
+### Candidate to investigate next: split the privileged database identity
+
+Because the current pooled-compatible database crypto surface does not provide a proven verifier, investigate privilege separation rather than inventing cryptography:
+
+1. Keep `smh_api_runtime` as the general application DB identity. Revoke its EXECUTE on Owner authority mutation routines only after a replacement path is ready and tested.
+2. Introduce a distinct NOLOGIN definer owner as today, plus a separate narrowly scoped LOGIN identity (or isolated privileged service) that can invoke only the required Owner/bootstrap SECURITY DEFINER routines. Do not make it a member of the definer owner role and do not grant it direct table writes.
+3. Make the privileged connection available only to the dedicated Owner/bootstrap handler. It must verify the external Managed Auth JWT itself, enforce the App Owner authority check using the verified subject, and issue only fixed, parameterized calls. No user-controlled SQL, generic query endpoint, or client-supplied actor identity is allowed through this channel.
+4. Keep the privileged credential out of the general Runtime DB session and inaccessible to SQL executed through `smh_api_runtime`. Prefer a separately isolated Function/service boundary if the platform's environment/connection model cannot demonstrate this separation.
+5. Explicitly document the revised threat model: this limits arbitrary SQL obtained through the general Runtime identity; it does not protect against Function process compromise, privileged-handler code execution, credential theft, or a malicious deployment.
+6. Prove the design in disposable PostgreSQL CI: general Runtime cannot EXECUTE Owner mutation routines, cannot SET ROLE to the privileged login/definer role, and cannot read privileged credentials or tables; the dedicated handler identity can call only the intended routines; missing/invalid JWT and non-Owner JWT are rejected before privileged SQL; valid Owner flow succeeds; cross-request/pool isolation, rollback, concurrency, and audit actor provenance pass.
+7. Verify Neon pooled endpoint support, connection limits, cold-start and pool lifecycle before any runtime implementation. Do not switch the existing Function's connection mode as a workaround.
+
+This is a design candidate only. It is not equivalent to cryptographic DB-side identity verification: trust moves to a separate, access-controlled application boundary and a distinct database identity. If that boundary cannot be isolated from the general Runtime SQL channel, reject this candidate too and document the residual arbitrary-SQL risk rather than weakening checks.
+
+### Immediate security-test scope
+
+The current reproduction test proves the bootstrap routine can be called with a forged Owner GUC. The source audit identifies three affected routines. Before any mitigation is proposed, the disposable harness must also reproduce the forged actor path against `private.appoint_admin(uuid,text)` and `private.revoke_admin(uuid,uuid)`, where the migration/test schema permits those routines to be loaded safely. If the current harness does not include migration 0012 or its prerequisite schema, build a separate isolated test fixture from the exact migration source; do not simulate the functions with handwritten SQL. The reproduction tests must remain clearly marked as findings until a mitigation PR inverts their expected outcomes.
+
+No runtime code, migration, role, grant, secret, Neon configuration, Function deployment, Production state, or RLS policy was changed by this research.
