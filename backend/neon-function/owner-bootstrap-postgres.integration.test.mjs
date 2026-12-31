@@ -235,6 +235,39 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
     )).rejects.toMatchObject({ code: "42501" });
   });
 
+  it("reproduces the known forged-GUC Owner bootstrap boundary (security finding)", async () => {
+    // This is an explicit vulnerability-reproduction test, not an accepted
+    // authorization behavior. It runs only in the guarded disposable database.
+    await testPool.query(`
+      DELETE FROM public.admin_authority_audit;
+      DELETE FROM public.app_owner_authorities;
+      DELETE FROM public.user_roles;
+      DELETE FROM public.profiles;
+      DELETE FROM neon_auth."user";
+    `);
+    await testPool.query(
+      `INSERT INTO neon_auth."user"(id, name, email, "emailVerified")
+       VALUES ($1::uuid, 'Designated Owner', 'sangfa727@gmail.com', true)`,
+      [OWNER_ID],
+    );
+
+    // Simulate an arbitrary-SQL caller already executing as smh_api_runtime:
+    // it chooses the Owner subject itself rather than receiving a verified JWT.
+    await expect(callBootstrap(OWNER_ID, OWNER_ID, "Forged Runtime Caller")).resolves.toBe("created");
+
+    const state = await testPool.query(`
+      SELECT
+        (SELECT count(*)::integer FROM public.app_owner_authorities WHERE user_id = $1::uuid) AS owner_authorities,
+        (SELECT count(*)::integer FROM public.user_roles WHERE user_id = $1::uuid AND role = 'admin') AS admin_roles,
+        (SELECT count(*)::integer FROM public.admin_authority_audit WHERE actor_user_id = $1::uuid AND action = 'owner_bootstrapped') AS forged_actor_audits
+    `, [OWNER_ID]);
+    expect(state.rows[0]).toEqual({
+      owner_authorities: 1,
+      admin_roles: 1,
+      forged_actor_audits: 1,
+    });
+  });
+
   it("refuses to promote an account that already has a different app role", async () => {
     await testPool.query(`
       DELETE FROM public.admin_authority_audit;
