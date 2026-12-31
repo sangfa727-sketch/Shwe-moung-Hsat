@@ -151,7 +151,7 @@ jobs:
       - name: Install native build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install --yes build-essential clang libclang-dev libssl-dev pkg-config
+          sudo apt-get install --yes build-essential clang libclang-dev libssl-dev libreadline-dev pkg-config
 
       - name: Set up Rust stable
         uses: dtolnay/rust-toolchain@stable
