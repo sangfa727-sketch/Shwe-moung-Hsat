@@ -1,0 +1,99 @@
+name: Neon Development Migration Apply (Manual Approval)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_apply:
+        description: Type the exact approval phrase to apply pending migrations to Development
+        required: true
+        type: choice
+        options:
+          - DO_NOT_APPLY
+          - APPROVE_DEVELOPMENT_MIGRATION_APPLY
+      checksum_adoption:
+        description: Explicitly approve adopting NULL checksums only after exact source-name validation
+        required: true
+        type: choice
+        options:
+          - NO_ADOPTION
+          - APPROVE_EXACT_NULL_CHECKSUM_ADOPTION
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neon-development-migration-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/ops/dev-migration-v15-only' && inputs.confirm_apply == 'APPROVE_DEVELOPMENT_MIGRATION_APPLY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: development-migration
+    steps:
+      - name: Require successful pull request CI for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=pull_request&status=success&per_page=100" --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .conclusion == \"success\")] | length")"
+          if [ "$count" -lt 1 ]; then
+            echo "No successful pull_request CI run exists for exact SHA $GITHUB_SHA"
+            exit 1
+          fi
+          echo "Exact-SHA CI verification passed: $GITHUB_SHA"
+      - name: Checkout exact selected commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Install Neon Function PostgreSQL client
+        run: npm ci --prefix backend/neon-function
+      - name: Validate migration source and configured target (no secret output)
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_MIGRATION_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          : "${DATABASE_URL:?Missing environment secret NEON_DEVELOPMENT_MIGRATION_DATABASE_URL}"
+          npm run migrations:check
+          echo "Development migration credential is configured; value is not displayed."
+      - name: Read-only pre-apply gate
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_MIGRATION_DATABASE_URL }}
+          SMH_EXPECTED_NEON_PROJECT_ID: steep-hill-42532956
+          SMH_EXPECTED_NEON_BRANCH_ID: br-cool-grass-bid0kcxw
+          SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
+        run: |
+          if [ "${{ inputs.checksum_adoption }}" = "APPROVE_EXACT_NULL_CHECKSUM_ADOPTION" ]; then
+            npm run migrations:preflight -- --for-apply --target-version=15 --allow-null-checksum-adoption
+          else
+            npm run migrations:preflight -- --for-apply --target-version=15
+          fi
+      - name: Apply only Development migration 0015
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_MIGRATION_DATABASE_URL }}
+          SMH_EXPECTED_NEON_PROJECT_ID: steep-hill-42532956
+          SMH_EXPECTED_NEON_BRANCH_ID: br-cool-grass-bid0kcxw
+          SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
+        run: |
+          if [ "${{ inputs.checksum_adoption }}" = "APPROVE_EXACT_NULL_CHECKSUM_ADOPTION" ]; then
+            npm run migrations:plan -- --apply --adopt-null-checksums --target-version=15
+          else
+            npm run migrations:plan -- --apply --target-version=15
+          fi
+      - name: Verify post-apply Development readiness (read only)
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_MIGRATION_DATABASE_URL }}
+          SMH_EXPECTED_NEON_PROJECT_ID: steep-hill-42532956
+          SMH_EXPECTED_NEON_BRANCH_ID: br-cool-grass-bid0kcxw
+          SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
+        run: npm run migrations:preflight -- --target-version=15
