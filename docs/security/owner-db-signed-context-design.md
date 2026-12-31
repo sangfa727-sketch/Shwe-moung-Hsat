@@ -225,3 +225,8 @@ The next design must compare only evidence-backed options that work with the cur
 Before implementation, add disposable PostgreSQL adversarial tests that connect as the exact Runtime role, forge `request.jwt.claims`, call each exposed SECURITY DEFINER routine, and prove that forged identity cannot appoint/revoke an admin or bootstrap authority. Also test valid Function-minted context, wrong subject, expired context, concurrent use, transaction rollback, and Runtime inability to read verifier material or assume the definer role. These tests must run only against the guarded local test database; applying any migration to Development still requires separate explicit approval.
 
 No code path, migration, role, grant, RLS policy, secret, Neon configuration, Function deployment, or Production state was changed by this source audit.
+
+
+### Additional test-harness evidence
+
+The existing `backend/neon-function/owner-bootstrap-postgres.integration.test.mjs` creates a real `smh_api_runtime` LOGIN role in its disposable PostgreSQL database. Its `callBootstrap()` helper connects through that Runtime pool and calls `set_config('request.jwt.claims', ..., true)` before invoking `private.bootstrap_primary_owner()`. This demonstrates that a SQL-capable Runtime session can set the custom GUC; the helper's normal test values represent intended verified callers, so the test does not currently prove rejection of an attacker-forged Owner subject. The suite checks wrong-actor mismatch and direct table-write denial, but it lacks the adversarial case where an untrusted Runtime caller sets the Owner subject and supplies the same actor ID. That exact negative test is required before a future mitigation can be considered complete.
