@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import pg from "pg";
 
 const { Pool } = pg;
+
+// Loads the repository migration verbatim into a guarded disposable PostgreSQL database.
 const sourceDatabaseUrl = process.env.SMH_TEST_DATABASE_URL;
 const TEST_DATABASE = "smh_owner_authority_test";
 const enabled = Boolean(sourceDatabaseUrl) && process.env.CI === "true";
