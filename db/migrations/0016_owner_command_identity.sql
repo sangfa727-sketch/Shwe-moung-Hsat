@@ -244,16 +244,21 @@ BEGIN
      OR NOT has_function_privilege('smh_owner_command', 'private.bootstrap_primary_owner(uuid,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Owner command identity lacks required function execution';
   END IF;
-  IF has_table_privilege('smh_owner_command', 'public.app_owner_authorities', 'INSERT')
-     OR has_table_privilege('smh_owner_command', 'public.app_owner_authorities', 'UPDATE')
-     OR has_table_privilege('smh_owner_command', 'public.app_owner_authorities', 'DELETE')
-     OR has_table_privilege('smh_owner_command', 'public.user_roles', 'INSERT')
-     OR has_table_privilege('smh_owner_command', 'public.user_roles', 'UPDATE')
-     OR has_table_privilege('smh_owner_command', 'public.user_roles', 'DELETE')
-     OR has_table_privilege('smh_owner_command', 'public.admin_authority_audit', 'INSERT')
-     OR has_table_privilege('smh_owner_command', 'public.admin_authority_audit', 'UPDATE')
-     OR has_table_privilege('smh_owner_command', 'public.admin_authority_audit', 'DELETE') THEN
+  IF EXISTS (
+    SELECT 1
+    FROM (VALUES
+      ('public.app_owner_authorities'), ('public.user_roles'), ('public.admin_authority_audit')
+    ) AS protected(table_name)
+    CROSS JOIN (VALUES
+      ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')
+    ) AS privilege(privilege_name)
+    WHERE has_table_privilege('smh_owner_command', protected.table_name, privilege.privilege_name)
+  ) THEN
     RAISE EXCEPTION 'Owner command identity must not mutate protected tables directly';
+  END IF;
+  IF has_schema_privilege('smh_owner_command', 'public', 'CREATE')
+     OR has_schema_privilege('smh_owner_command', 'private', 'CREATE') THEN
+    RAISE EXCEPTION 'Owner command identity must not create objects in application schemas';
   END IF;
   IF pg_has_role('smh_owner_command', 'smh_admin_authority_owner', 'MEMBER')
      OR pg_has_role('smh_owner_command', 'shwe_mong_hsat_app', 'MEMBER') THEN
