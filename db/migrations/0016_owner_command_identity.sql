@@ -260,9 +260,11 @@ BEGIN
      OR has_schema_privilege('smh_owner_command', 'private', 'CREATE') THEN
     RAISE EXCEPTION 'Owner command identity must not create objects in application schemas';
   END IF;
-  IF pg_has_role('smh_owner_command', 'smh_admin_authority_owner', 'MEMBER')
+  IF pg_has_role('smh_owner_command', 'smh_api_runtime', 'MEMBER')
+     OR pg_has_role('smh_owner_command', 'smh_admin_authority_owner', 'MEMBER')
+     OR pg_has_role('smh_owner_command', 'smh_customer_bootstrap_owner', 'MEMBER')
      OR pg_has_role('smh_owner_command', 'shwe_mong_hsat_app', 'MEMBER') THEN
-    RAISE EXCEPTION 'Owner command identity must not inherit privileged roles';
+    RAISE EXCEPTION 'Owner command identity must not inherit application or privileged roles';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_roles
