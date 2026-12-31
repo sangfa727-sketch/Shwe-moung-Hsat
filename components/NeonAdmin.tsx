@@ -56,7 +56,7 @@ const SOURCE_MIGRATIONS = [
   [7, "catalogue_read_grants"], [8, "customer_account_grants"], [9, "order_core_grants"],
   [10, "rider_api_grants"], [11, "admin_settlement"], [12, "app_owner_authority"],
   [13, "primary_owner_self_registration"], [14, "shop_owner_management_read_grants"],
-  [15, "migration_status_read_function"],
+  [15, "migration_status_read_function"], [16, "owner_command_identity"],
 ] as const;
 
 function todayYangon() {
