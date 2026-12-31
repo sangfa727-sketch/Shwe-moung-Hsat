@@ -69,7 +69,7 @@ jobs:
           import { readdir } from "node:fs/promises";
           const files = (await readdir("db/migrations")).filter((name) => name.endsWith(".sql")).sort();
           const versions = files.map((name) => {
-            const match = /^(\\d{4})_[a-z0-9_]+\\.sql$/.exec(name);
+            const match = /^(\d{4})_[a-z0-9_]+\\.sql$/.exec(name);
             if (!match) throw new Error(`Invalid migration filename: ${name}`);
             return Number(match[1]);
           });
