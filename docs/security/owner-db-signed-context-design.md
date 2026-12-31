@@ -230,3 +230,10 @@ No code path, migration, role, grant, RLS policy, secret, Neon configuration, Fu
 ### Additional test-harness evidence
 
 The existing `backend/neon-function/owner-bootstrap-postgres.integration.test.mjs` creates a real `smh_api_runtime` LOGIN role in its disposable PostgreSQL database. Its `callBootstrap()` helper connects through that Runtime pool and calls `set_config('request.jwt.claims', ..., true)` before invoking `private.bootstrap_primary_owner()`. This demonstrates that a SQL-capable Runtime session can set the custom GUC; the helper's normal test values represent intended verified callers, so the test does not currently prove rejection of an attacker-forged Owner subject. The suite checks wrong-actor mismatch and direct table-write denial, but it lacks the adversarial case where an untrusted Runtime caller sets the Owner subject and supplies the same actor ID. That exact negative test is required before a future mitigation can be considered complete.
+
+
+### Disposable PostgreSQL reproduction test added (2026-12-31)
+
+The guarded CI-only Owner bootstrap integration suite now includes an explicit security-finding reproduction. It connects as the test `smh_api_runtime` role, sets `request.jwt.claims.sub` to the designated Owner UUID itself (without a Function-verified JWT), and invokes `private.bootstrap_primary_owner()`. The test records whether this forged Runtime identity can claim the Owner authority and create the admin role/audit event.
+
+This test is intentionally named and documented as a **vulnerability reproduction**, not as accepted authorization behavior or a mitigation. It runs only when `CI=true` and the configured source database is the exact localhost `/shwe_mong_hsat_test` target; the harness creates its own disposable database. A future fix must invert this expectation and prove the forged call is rejected while a separately verified Function-minted capability succeeds. The test does not connect to Neon Development or Production.
