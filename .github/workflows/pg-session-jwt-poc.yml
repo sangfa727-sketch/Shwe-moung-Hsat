@@ -44,8 +44,8 @@ jobs:
           git fetch --no-tags --depth=1 origin "$UPSTREAM_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$UPSTREAM_SHA"
-          grep -Eq '^version = "0\\.5\\.0"$' Cargo.toml
-          grep -Eq '^pgrx = "0\\.16\\.1"$' Cargo.toml
+          grep -Eq '^version = "0\.5\.0"$' Cargo.toml
+          grep -Eq '^pgrx = "0\.16\.1"$' Cargo.toml
           grep -Eq '^name = "pg_session_jwt"$' Cargo.toml
 
       - name: Install release-matched cargo-pgrx
