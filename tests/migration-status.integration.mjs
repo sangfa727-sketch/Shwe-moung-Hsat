@@ -10,6 +10,17 @@ const { Client } = require("pg");
 const connectionString = process.env.SMH_TEST_DATABASE_URL;
 if (!connectionString) throw new Error("SMH_TEST_DATABASE_URL is required");
 
+// This test creates roles, a schema, and public tables. Fail closed unless the
+// target is the dedicated local PostgreSQL service provisioned by GitHub Actions.
+const testDatabaseUrl = new URL(connectionString);
+if (
+  !["localhost", "127.0.0.1", "::1", "[::1]"].includes(testDatabaseUrl.hostname)
+  || testDatabaseUrl.pathname !== "/shwe_mong_hsat_test"
+  || (testDatabaseUrl.port && testDatabaseUrl.port !== "5432")
+) {
+  throw new Error("Refusing migration status integration test outside the dedicated local test database");
+}
+
 const client = new Client({ connectionString, application_name: "smh-migration-status-integration-test" });
 await client.connect();
 try {
