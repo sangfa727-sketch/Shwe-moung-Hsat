@@ -151,3 +151,18 @@ The exact upstream release tag was inspected after the earlier draft. The pinned
 - CI must have no Neon API key, DATABASE_URL, Neon Auth signing key, or Function secret. Pin source by immutable commit SHA after resolving the release ref, retain logs without token material, and set a bounded job timeout. **Reproducibility limitation:** the release Cargo.lock could not be used with `cargo test --locked` in this PGRX setup because Cargo required a lockfile update; the passing POC therefore resolves compatible transitive dependency versions during the run. The upstream source and PGRX toolchain are pinned, but the full dependency graph is not yet lock-reproducible. Treat this as a CI hardening follow-up, not as a failure of the extension tests.
 
 **Decision correction:** the earlier statement that the v0.5.0 release uses PGRX 0.19.5 was incorrect; that version belongs to a later upstream commit. The release's matching toolchain is 0.16.1. The CI-only build/test spike has now been implemented and passed (see §4.4). This narrows the upstream compatibility unknowns but does not clear the Neon-specific privilege blocker or authorize a Neon extension install.
+
+## 4.5. Final CI POC verification and architecture disposition (2026-12-31)
+
+The corrected POC was verified twice on exact PR head `b9d5d1300916c39c0bb9e20ca80602f03027efe5`:
+
+- Main CI Run #958: `verify`, `build-owner-android-apk`, and `pg-session-jwt-isolated-poc` all PASS. The pinned upstream extension installed into disposable PostgreSQL 17.12 and its test suite reported **16 passed, 0 failed**.
+- Standalone workflow Run #957: PASS; the same pinned upstream test suite reported **16 passed, 0 failed**.
+- The standalone workflow's manifest checks were corrected to validate the exact pinned upstream manifest. No extension implementation source was patched; the only source adjustments are narrow, fail-closed test-only corrections in the disposable upstream checkout.
+- These are source-build and vanilla PostgreSQL tests only. They do not exercise Neon `cloud_admin` ownership, Neon Auth token claims, Neon Function startup parameters, the actual `DATABASE_URL` connection mode, Runtime grants, or pool reuse.
+
+**Disposition:** retain `pg_session_jwt` as a conditional candidate, not an implementation selection. The upstream technical feasibility gate is PASS; the Neon integration gate remains BLOCKED / NOT TESTED. Before any code or migration is proposed, a separate read-only/isolated investigation must establish (a) whether the Function uses a direct Neon endpoint or pooled endpoint without disclosing the connection string, (b) whether the Function platform can safely supply the public JWK as a startup parameter to every physical connection, (c) a per-physical-connection monotonic internal-token `jti` lifecycle across pool checkout, reset, reconnect, and concurrency, and (d) exact `smh_api_runtime` access to the extension's `auth` schema/functions on a disposable Neon branch. Do not enable Data API or switch connection modes to work around a failed gate.
+
+If any of these requirements cannot be proven, reject this extension for the current Function architecture and keep authorization in the verified API boundary while separately hardening database privileges and removing SECURITY DEFINER paths that trust mutable JWT GUCs. Do not replace it with a symmetric HMAC verifier until a documented, independently reviewed constant-time MAC verification primitive and key-isolation model are available. No fallback may trust `request.jwt.claims` or `app.signed_context` as proof.
+
+No Development/Production DB change, extension installation, key provisioning, Function deployment, or RLS change was performed for these CI runs.
