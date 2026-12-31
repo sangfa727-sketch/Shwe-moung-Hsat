@@ -74,9 +74,9 @@ jobs:
           SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
         run: |
           if [ "${{ inputs.checksum_adoption }}" = "APPROVE_EXACT_NULL_CHECKSUM_ADOPTION" ]; then
-            npm run migrations:preflight -- --for-apply --target-version=15 --target-version=15 --allow-null-checksum-adoption
+            npm run migrations:preflight -- --for-apply --target-version=15 --allow-null-checksum-adoption
           else
-            npm run migrations:preflight -- --for-apply
+            npm run migrations:preflight -- --for-apply --target-version=15
           fi
       - name: Apply only Development migration 0015
         env:
@@ -88,7 +88,7 @@ jobs:
           if [ "${{ inputs.checksum_adoption }}" = "APPROVE_EXACT_NULL_CHECKSUM_ADOPTION" ]; then
             npm run migrations:plan -- --apply --target-version=15 --adopt-null-checksums --target-version=15
           else
-            npm run migrations:plan -- --apply
+            npm run migrations:plan -- --apply --target-version=15
           fi
       - name: Verify post-apply Development readiness (read only)
         env:
