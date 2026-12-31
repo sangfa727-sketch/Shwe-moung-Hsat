@@ -99,7 +99,7 @@ describe.skipIf(!enabled)("App Owner authority PostgreSQL security reproduction"
       );
 
       GRANT CONNECT ON DATABASE ${TEST_DATABASE} TO smh_api_runtime;
-      GRANT USAGE ON SCHEMA public, neon_auth, private TO smh_api_runtime, shwe_mong_hsat_app, smh_admin_authority_owner;
+      GRANT USAGE ON SCHEMA public, neon_auth, private TO smh_api_runtime, shwe_mong_hsat_app;
     `);
     await testPool.query(
       `INSERT INTO neon_auth."user"(id, name, email, "emailVerified")
