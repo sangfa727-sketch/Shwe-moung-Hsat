@@ -178,6 +178,21 @@ jobs:
         working-directory: upstream-pg-session-jwt
         run: cargo pgrx init --pg17 download
 
+      - name: Apply isolated upstream test type correction
+        working-directory: upstream-pg-session-jwt
+        run: |
+          # Upstream v0.5.0 declares the result of `IS NOT NULL` as Option<String>;
+          # PostgreSQL returns bool here. Correct only this test annotation; extension source stays untouched.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('tests/pg_session_jwt.rs')
+          source = path.read_text()
+          before = 'let org: Option<String> = tx\\n        .query_one("SELECT auth.organization() IS NOT NULL", &[])?\\n        .get(0);'
+          after = 'let org: Option<bool> = tx\\n        .query_one("SELECT auth.organization() IS NOT NULL", &[])?\\n        .get(0);'
+          if source.count(before) != 1:
+              raise SystemExit('Expected exactly one upstream test annotation; refusing broad patch')
+          path.write_text(source.replace(before, after))
+          PY
       - name: Build and run upstream PostgreSQL 17 tests
         working-directory: upstream-pg-session-jwt
         run: cargo test --features pg17 -- --nocapture
