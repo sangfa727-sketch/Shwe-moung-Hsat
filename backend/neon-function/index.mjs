@@ -41,16 +41,20 @@ async function ensureOwnerCommandIdentity() {
       "has_function_privilege(current_user, 'private.appoint_admin(uuid,text)', 'EXECUTE') AS can_appoint, " +
       "has_function_privilege(current_user, 'private.revoke_admin(uuid,uuid)', 'EXECUTE') AS can_revoke, " +
       "has_function_privilege(current_user, 'private.bootstrap_primary_owner(uuid,text,text)', 'EXECUTE') AS can_bootstrap, " +
-      "has_table_privilege(current_user, 'public.app_owner_authorities', 'INSERT') AS can_insert_authority, " +
-      "has_table_privilege(current_user, 'public.user_roles', 'INSERT') AS can_insert_role, " +
-      "has_table_privilege(current_user, 'public.admin_authority_audit', 'INSERT') AS can_insert_audit, " +
+      "NOT EXISTS (SELECT 1 FROM (VALUES " +
+        "('public.app_owner_authorities'), ('public.user_roles'), ('public.admin_authority_audit')) AS t(table_name) " +
+        "CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) AS p(privilege_name) " +
+        "WHERE has_table_privilege(current_user, t.table_name, p.privilege_name)) AS no_protected_table_writes, " +
+      "NOT has_schema_privilege(current_user, 'public', 'CREATE') AS no_public_schema_create, " +
+      "NOT has_schema_privilege(current_user, 'private', 'CREATE') AS no_private_schema_create, " +
       "pg_has_role(current_user, 'smh_admin_authority_owner', 'MEMBER') AS is_definer_member"
     ).then(({ rows }) => {
       const row = rows?.[0];
       if (!row || row.current_user !== "smh_owner_command" || row.session_user !== "smh_owner_command"
         || row.can_appoint !== true || row.can_revoke !== true || row.can_bootstrap !== true
-        || row.can_insert_authority !== false || row.can_insert_role !== false
-        || row.can_insert_audit !== false || row.is_definer_member !== false) {
+        || row.no_protected_table_writes !== true
+        || row.no_public_schema_create !== true || row.no_private_schema_create !== true
+        || row.is_definer_member !== false) {
         throw new Error("Owner command database privilege boundary mismatch");
       }
     }).catch((error) => {
