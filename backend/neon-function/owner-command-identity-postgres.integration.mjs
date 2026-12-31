@@ -103,9 +103,17 @@ test("Owner command identity isolates privileged routines from general Runtime",
         has_function_privilege(current_user,'private.appoint_admin(uuid,text)','EXECUTE') AS appoint,
         has_function_privilege(current_user,'private.revoke_admin(uuid,uuid)','EXECUTE') AS revoke,
         has_function_privilege(current_user,'private.bootstrap_primary_owner(uuid,text,text)','EXECUTE') AS bootstrap,
-        has_table_privilege(current_user,'public.app_owner_authorities','INSERT') AS insert_authority,
-        has_table_privilege(current_user,'public.user_roles','INSERT') AS insert_role,
-        has_table_privilege(current_user,'public.admin_authority_audit','INSERT') AS insert_audit,
+        NOT EXISTS (
+          SELECT 1 FROM (VALUES
+            ('public.app_owner_authorities'), ('public.user_roles'), ('public.admin_authority_audit')
+          ) AS t(table_name)
+          CROSS JOIN (VALUES
+            ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')
+          ) AS p(privilege_name)
+          WHERE has_table_privilege(current_user,t.table_name,p.privilege_name)
+        ) AS no_protected_table_writes,
+        NOT has_schema_privilege(current_user,'public','CREATE') AS no_public_schema_create,
+        NOT has_schema_privilege(current_user,'private','CREATE') AS no_private_schema_create,
         pg_has_role(current_user,'smh_admin_authority_owner','MEMBER') AS definer_member
     `);
     assert.equal(who.rows[0].current_user,"smh_owner_command");
@@ -113,9 +121,9 @@ test("Owner command identity isolates privileged routines from general Runtime",
     assert.equal(who.rows[0].appoint,true);
     assert.equal(who.rows[0].revoke,true);
     assert.equal(who.rows[0].bootstrap,true);
-    assert.equal(who.rows[0].insert_authority,false);
-    assert.equal(who.rows[0].insert_role,false);
-    assert.equal(who.rows[0].insert_audit,false);
+    assert.equal(who.rows[0].no_protected_table_writes,true);
+    assert.equal(who.rows[0].no_public_schema_create,true);
+    assert.equal(who.rows[0].no_private_schema_create,true);
     assert.equal(who.rows[0].definer_member,false);
 
     await assert.rejects(ownerCommandPool.query("SET ROLE smh_admin_authority_owner"), { code:"42501" });
