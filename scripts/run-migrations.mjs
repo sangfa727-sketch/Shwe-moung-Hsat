@@ -101,8 +101,8 @@ export function checksumBackfillMigrations(migrationVersion, source) {
 }
 
 export function validateNullChecksumAdoptionTarget(targetVersion, requested) {
-  if (requested && targetVersion !== null) {
-    return { ok: false, error: "--adopt-null-checksums cannot be combined with --target-version; adoption must cover the complete source manifest." };
+  if (requested && targetVersion !== null && (!Number.isSafeInteger(targetVersion) || targetVersion < 1)) {
+    return { ok: false, error: "--target-version must be a positive safe integer when adopting NULL checksums." };
   }
   return { ok: true, error: null };
 }
@@ -392,7 +392,7 @@ async function main() {
         const finalHistory = await client.query(
           "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version FOR UPDATE",
         );
-        const finalPlan = planMigrations(source, finalHistory.rows);
+        const finalPlan = planMigrations(source, finalHistory.rows, targetVersion);
         if (!finalPlan.ok || finalPlan.pending.length > 0) {
           throw new Error("Deferred NULL checksum adoption aborted: complete source migration history is not present and contiguous.");
         }
