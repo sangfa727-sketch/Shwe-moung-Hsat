@@ -74,9 +74,21 @@ test("Owner command identity isolates privileged routines from general Runtime",
   await t.test("General Runtime cannot execute any Owner mutation/bootstrap routine, even with forged GUC", async () => {
     const privileges = await runtimePool.query(`
       SELECT
-        has_function_privilege(current_user,'private.appoint_admin(uuid,text)','EXECUTE') AS appoint,
-        has_function_privilege(current_user,'private.revoke_admin(uuid,uuid)','EXECUTE') AS revoke,
-        has_function_privilege(current_user,'private.bootstrap_primary_owner(uuid,text,text)','EXECUTE') AS bootstrap
+        (SELECT has_function_privilege(current_user,p.oid,'EXECUTE')
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname='private' AND p.proname='appoint_admin'
+            AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, text') AS appoint,
+        (SELECT has_function_privilege(current_user,p.oid,'EXECUTE')
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname='private' AND p.proname='revoke_admin'
+            AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, uuid') AS revoke,
+        (SELECT has_function_privilege(current_user,p.oid,'EXECUTE')
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname='private' AND p.proname='bootstrap_primary_owner'
+            AND pg_catalog.oidvectortypes(p.proargtypes)='uuid, text, text') AS bootstrap
     `);
     assert.deepEqual(privileges.rows[0], { appoint: false, revoke: false, bootstrap: false });
     await runtimePool.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({sub:OWNER_ID})]);
