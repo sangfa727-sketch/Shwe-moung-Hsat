@@ -142,3 +142,41 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  pg-session-jwt-isolated-poc:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'security/evaluate-pg-session-jwt-verifier'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential clang libclang-dev libssl-dev pkg-config
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Fetch exact upstream release commit
+        env:
+          UPSTREAM_SHA: c4d015b739e13931ec6d86cca4483324f46e821e
+        run: |
+          git init upstream-pg-session-jwt
+          cd upstream-pg-session-jwt
+          git remote add origin https://github.com/neondatabase/pg_session_jwt.git
+          git fetch --no-tags --depth=1 origin "$UPSTREAM_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$UPSTREAM_SHA"
+          grep -Eq '^version = "0\.5\.0"$' Cargo.toml
+          grep -Eq '^pgrx = "0\.16\.1"$' Cargo.toml
+          grep -Eq '^name = "pg_session_jwt"$' Cargo.toml
+
+      - name: Install release-matched cargo-pgrx
+        run: cargo install --locked --version 0.16.1 cargo-pgrx
+
+      - name: Initialize isolated PostgreSQL 17
+        working-directory: upstream-pg-session-jwt
+        run: cargo pgrx init --pg17 download
+
+      - name: Build and run upstream PostgreSQL 17 tests
+        working-directory: upstream-pg-session-jwt
+        run: cargo test --locked --features pg17 -- --nocapture
