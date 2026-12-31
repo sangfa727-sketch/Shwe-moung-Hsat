@@ -123,6 +123,14 @@ describe.skipIf(!enabled)("App Owner authority PostgreSQL security reproduction"
     );
     await testPool.query(migration);
 
+    // Migration 0013 adds the least-privilege SELECT(user_id) grant required
+    // by the 0012 SECURITY DEFINER routines' INSERT ... ON CONFLICT paths.
+    const followupMigration = await readFile(
+      new URL("../../db/migrations/0013_primary_owner_self_registration.sql", import.meta.url),
+      "utf8",
+    );
+    await testPool.query(followupMigration);
+
     const runtimeUrl = new URL(testUrl);
     runtimeUrl.username = "smh_api_runtime";
     runtimeUrl.password = "test-only-runtime";
