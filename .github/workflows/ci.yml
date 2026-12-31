@@ -187,12 +187,17 @@ jobs:
           from pathlib import Path
           path = Path('tests/pg_session_jwt.rs')
           source = path.read_text()
-          import re
-          pattern = r'let org: Option<String>(?=\\s*=\\s*tx\\s*\\.query_one\\("SELECT auth\\.organization\\(\\) IS NOT NULL")'
-          corrected, count = re.subn(pattern, 'let org: Option<bool>', source)
-          if count != 1:
-              raise SystemExit(f'Expected exactly one upstream test annotation, found {count}; refusing broad patch')
-          path.write_text(corrected)
+          lines = source.splitlines(keepends=True)
+          matches = [
+              index for index, line in enumerate(lines)
+              if line.lstrip().startswith('let org: Option<String>')
+              and any('SELECT auth.organization() IS NOT NULL' in candidate for candidate in lines[index:index + 4])
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f'Expected exactly one upstream test annotation, found {len(matches)}; refusing broad patch')
+          index = matches[0]
+          lines[index] = lines[index].replace('let org: Option<String>', 'let org: Option<bool>', 1)
+          path.write_text(''.join(lines))
           PY
       - name: Build and run upstream PostgreSQL 17 tests
         working-directory: upstream-pg-session-jwt
