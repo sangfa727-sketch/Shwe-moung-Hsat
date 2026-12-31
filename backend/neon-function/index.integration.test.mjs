@@ -90,7 +90,8 @@ describe("Neon Function fetch integration", () => {
         can_appoint: true, can_revoke: true, can_bootstrap: true,
         no_protected_table_writes: true,
         no_public_schema_create: true, no_private_schema_create: true,
-        is_definer_member: false,
+        is_runtime_member: false, is_definer_member: false,
+        is_bootstrap_owner_member: false, is_migration_owner_member: false,
       }] };
       throw new Error("Unexpected Owner command pool query: " + sql);
     });
