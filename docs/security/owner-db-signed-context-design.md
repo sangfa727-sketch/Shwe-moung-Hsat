@@ -182,3 +182,46 @@ The previous uncertainty about the Function's configured connection mode is reso
 The actual Managed Auth token's numeric `jti` shape remains unverified. The current `auth-utils.mjs` deliberately preserves only `sub`, `iss`, `aud`, and `exp` in its reduced `jwtClaims` object; it does not preserve or log `jti`. Do not infer absence or presence of `jti` from that reduced object, and never log or request a raw JWT. This remaining unknown does not change the rejection decision because the pooled-connection startup-JWK gate already fails.
 
 **Safe next direction:** retain JWT signature/issuer/audience/expiry verification at the Function boundary; independently review and harden the existing database privilege boundary and SECURITY DEFINER routines that trust mutable GUC claims. Any such implementation work requires a separate threat model, exact-head CI, disposable PostgreSQL adversarial tests, and explicit DB migration approval before applying anything to Development. No database, Function configuration, secret, deployment, or RLS changes were made during this read-only investigation.
+
+
+## 4.7. Owner database authorization boundary review (source audit, 2026-12-31)
+
+This review inspected the exact PR source at `9acbed02affdf57422842f67ef534e405f4509ee`, including `owner.mjs`, `auth-utils.mjs`, `authenticated-context.mjs`, and migrations `0001`, `0003`, `0006`, `0012`, `0013`, and `0015`. It is a source-level review; it did not execute SQL against either Neon branch or change any database state.
+
+### Confirmed authorization path
+
+- `createAuthenticator()` verifies the bearer JWT with the configured JWKS, issuer, audience, and EdDSA algorithm; it requires a positive integer `exp` and UUID `sub`.
+- `handleOwner()` rejects missing users and, inside `inAuthenticatedTransaction()`, checks `public.app_owner_authorities` for the verified `user.id` before it calls the appointment/revocation routines.
+- The Runtime role receives EXECUTE on the narrowly scoped Owner SECURITY DEFINER functions, but migration 0012 does not grant Runtime direct INSERT/DELETE on the Owner authority, application role, or audit tables. The dedicated `smh_admin_authority_owner` role is NOLOGIN and Runtime is explicitly prohibited from being its member.
+- Migration 0013 applies the same pattern to `private.bootstrap_primary_owner()`: dedicated definer ownership and EXECUTE for Runtime, without direct Runtime INSERT on the authority or role tables.
+- Migration 0015's `private.get_migration_status()` is a fixed, argument-free, read-only SECURITY DEFINER function owned by a separate NOLOGIN reader role. It does not use caller identity claims.
+
+### Confirmed trust-boundary defect
+
+The following SECURITY DEFINER routines authorize the actor by reading the mutable custom GUC `request.jwt.claims`:
+
+- `private.appoint_admin(uuid,text)` — migration 0012.
+- `private.revoke_admin(uuid,uuid)` — migration 0012.
+- `private.bootstrap_primary_owner(uuid,text,text)` — migration 0013.
+
+Each checks `session_user = 'smh_api_runtime'` and compares its actor parameter to `current_setting('request.jwt.claims', true)::jsonb ->> 'sub'`. The transaction helper sets that GUC from a JWT already verified by the Function, which is correct for the ordinary API call path. However, PostgreSQL permits a SQL-capable Runtime session to set a custom GUC itself. Therefore the comparison does not independently authenticate the actor inside PostgreSQL.
+
+**Threat-model consequence:** if an attacker obtains arbitrary SQL execution as `smh_api_runtime` (for example, through a future SQL injection or another compromised query path), the attacker can set `request.jwt.claims` to an Owner subject and invoke the granted SECURITY DEFINER routines. The routines' internal authority-table check then sees the real Owner row but cannot distinguish the forged GUC from the Function-verified identity. This is a conditional arbitrary-SQL impact, not evidence that the current HTTP Owner endpoint is unauthenticated or that a SQL injection has been found.
+
+### Related controls and residual limits
+
+- Owner HTTP queries inspected in `owner.mjs` use parameter placeholders for user-controlled values; the outer verified-identity check remains effective for the normal API path.
+- The current Development database catalog audit recorded no RLS on the 20 inspected public tables. Tenant separation is therefore enforced by API query scoping and Runtime column/table grants, not by PostgreSQL row policies. This source review does not extend that live catalog result to Production.
+- The Customer bootstrap routine in migration 0006 is a distinct signed-token path with a private key registry and replay table; it does not rely on `request.jwt.claims` for its subject. Its HMAC comparison uses bytea inequality, for which constant-time behavior has not been established. Do not conflate this with the Owner GUC defect.
+- Removing the GUC comparison alone is **not** a safe fix: because Runtime has EXECUTE on the SECURITY DEFINER routines, doing so without replacing the check with an independently verified capability would let any Runtime SQL caller supply an arbitrary actor.
+- Granting Runtime direct writes to Owner/role tables is also not an acceptable shortcut; it would widen the damage available to arbitrary SQL and bypass the existing narrow mutation boundary.
+
+### Disposition / required next design gate
+
+Keep the current outer Function JWT verification and Owner authority check. Do not treat the GUC as database proof, do not enable RLS against it, and do not modify the three SECURITY DEFINER routines until an alternative actor-authentication mechanism is independently proven.
+
+The next design must compare only evidence-backed options that work with the current pooled Neon Function architecture. It must preserve dedicated NOLOGIN definer ownership and least privilege, provide a database-verifiable capability unavailable to Runtime SQL callers, and avoid an unproven constant-time claim. If no acceptable verifier primitive is available, explicitly document the residual arbitrary-SQL risk and prioritize prevention/detection of SQL injection plus query/privilege audits rather than shipping a false security fix.
+
+Before implementation, add disposable PostgreSQL adversarial tests that connect as the exact Runtime role, forge `request.jwt.claims`, call each exposed SECURITY DEFINER routine, and prove that forged identity cannot appoint/revoke an admin or bootstrap authority. Also test valid Function-minted context, wrong subject, expired context, concurrent use, transaction rollback, and Runtime inability to read verifier material or assume the definer role. These tests must run only against the guarded local test database; applying any migration to Development still requires separate explicit approval.
+
+No code path, migration, role, grant, RLS policy, secret, Neon configuration, Function deployment, or Production state was changed by this source audit.
