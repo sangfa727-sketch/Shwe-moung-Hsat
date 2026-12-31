@@ -34,6 +34,7 @@ const NULL_EMAIL_ID = "33333333-3333-4333-8333-333333333333";
 
 describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", () => {
   let adminPool;
+  let adminLockClient;
   let testPool;
   let runtimePool;
 
@@ -61,6 +62,8 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
 
   beforeAll(async () => {
     adminPool = new Pool({ connectionString: sourceDatabaseUrl, max: 3 });
+    adminLockClient = await adminPool.connect();
+    await adminLockClient.query("SELECT pg_advisory_lock(824731905173::bigint)");
     await adminPool.query(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`);
     await adminPool.query(`
       DROP ROLE IF EXISTS shwe_mong_hsat_app;
@@ -166,6 +169,10 @@ describe.skipIf(!enabled)("Primary App Owner bootstrap PostgreSQL integration", 
     // Close pools cleanly; do not FORCE-drop a database while pg clients are shutting down.
     await runtimePool?.end();
     await testPool?.end();
+    if (adminLockClient) {
+      await adminLockClient.query("SELECT pg_advisory_unlock(824731905173::bigint)").catch(() => {});
+      adminLockClient.release();
+    }
     await adminPool?.end();
   }, 20_000);
 
