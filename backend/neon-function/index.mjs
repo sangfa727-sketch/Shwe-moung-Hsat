@@ -47,14 +47,18 @@ async function ensureOwnerCommandIdentity() {
         "WHERE has_table_privilege(current_user, t.table_name, p.privilege_name)) AS no_protected_table_writes, " +
       "NOT has_schema_privilege(current_user, 'public', 'CREATE') AS no_public_schema_create, " +
       "NOT has_schema_privilege(current_user, 'private', 'CREATE') AS no_private_schema_create, " +
-      "pg_has_role(current_user, 'smh_admin_authority_owner', 'MEMBER') AS is_definer_member"
+      "pg_has_role(current_user, 'smh_api_runtime', 'MEMBER') AS is_runtime_member, " +
+      "pg_has_role(current_user, 'smh_admin_authority_owner', 'MEMBER') AS is_definer_member, " +
+      "pg_has_role(current_user, 'smh_customer_bootstrap_owner', 'MEMBER') AS is_bootstrap_owner_member, " +
+      "pg_has_role(current_user, 'shwe_mong_hsat_app', 'MEMBER') AS is_migration_owner_member"
     ).then(({ rows }) => {
       const row = rows?.[0];
       if (!row || row.current_user !== "smh_owner_command" || row.session_user !== "smh_owner_command"
         || row.can_appoint !== true || row.can_revoke !== true || row.can_bootstrap !== true
         || row.no_protected_table_writes !== true
         || row.no_public_schema_create !== true || row.no_private_schema_create !== true
-        || row.is_definer_member !== false) {
+        || row.is_runtime_member !== false || row.is_definer_member !== false
+        || row.is_bootstrap_owner_member !== false || row.is_migration_owner_member !== false) {
         throw new Error("Owner command database privilege boundary mismatch");
       }
     }).catch((error) => {
