@@ -88,7 +88,8 @@ describe("Neon Function fetch integration", () => {
       if (sql.includes("current_user AS current_user")) return { rows: [{
         current_user: "smh_owner_command", session_user: "smh_owner_command",
         can_appoint: true, can_revoke: true, can_bootstrap: true,
-        can_insert_authority: false, can_insert_role: false, can_insert_audit: false,
+        no_protected_table_writes: true,
+        no_public_schema_create: true, no_private_schema_create: true,
         is_definer_member: false,
       }] };
       throw new Error("Unexpected Owner command pool query: " + sql);
