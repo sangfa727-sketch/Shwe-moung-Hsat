@@ -145,5 +145,4 @@ after(async () => {
   await lockClient?.query("SELECT pg_advisory_unlock(824731905173)").catch(()=>{});
   lockClient?.release();
   await adminPool?.end();
-  await adminPool?.end();
 });
