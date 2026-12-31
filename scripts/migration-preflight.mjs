@@ -8,6 +8,7 @@ import {
   validateDatabaseTargetIdentity,
   verifyAppliedChecksums,
   validateNullChecksumAdoption,
+  parseTargetVersion,
 } from "./run-migrations.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,19 +27,20 @@ export function buildPreflightReport({
   ownerAuthorityTableExists, ownerAuthorityExists, historyExists,
   checksumColumnExists, history, roles, statusFunctionExists,
   statusReaderRoleExists, bootstrapPrerequisitesOk,
-  statusFunctionSecurityOk, allowNullChecksumAdoption = false,
+  statusFunctionSecurityOk, allowNullChecksumAdoption = false, targetVersion = null,
 }) {
   const findings = [];
   const target = validateDatabaseTargetIdentity(identity, expected);
   findings.push({ check: "target_identity", ok: target.ok, severity: "BLOCKER", detail: target.ok ? "Exact Neon project, branch and database match." : target.error });
 
-  const plan = planMigrations(source, historyExists ? history : []);
+  const plan = planMigrations(source, historyExists ? history : [], targetVersion);
+  const selectedSource = targetVersion === null ? source : source.filter((migration) => migration.version <= targetVersion);
   findings.push({ check: "migration_history", ok: historyExists && plan.ok, severity: "BLOCKER", detail: !historyExists ? "public.schema_migrations is missing." : plan.ok ? "Applied history is contiguous and matches source version/name." : plan.errors.join("; ") });
 
-  const latestSourceVersion = source.length ? source[source.length - 1].version : 0;
+  const latestSourceVersion = selectedSource.length ? selectedSource[selectedSource.length - 1].version : 0;
   const appliedVersions = history.map((row) => Number(row.version));
   const latestAppliedVersion = appliedVersions.length ? Math.max(...appliedVersions) : 0;
-  const sourceHas = (version) => source.some((migration) => migration.version === version);
+  const sourceHas = (version) => selectedSource.some((migration) => migration.version === version);
   const appliedHas = (version) => appliedVersions.includes(version);
 
   if (!checksumColumnExists) {
@@ -164,6 +166,7 @@ async function loadSource() {
 }
 
 async function main() {
+  const targetVersion = parseTargetVersion(process.argv.slice(2));
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required for Development preflight.");
   const source = await loadSource();
@@ -257,6 +260,7 @@ async function main() {
       statusReaderRoleExists: roles.some((role) => role.rolname === STATUS_READER_ROLE),
       bootstrapPrerequisitesOk, statusFunctionSecurityOk,
       allowNullChecksumAdoption: process.argv.includes("--allow-null-checksum-adoption"),
+      targetVersion,
     });
     await client.query("COMMIT");
     transactionOpen = false;
