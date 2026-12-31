@@ -282,3 +282,13 @@ This is a design candidate only. It is not equivalent to cryptographic DB-side i
 The current reproduction test proves the bootstrap routine can be called with a forged Owner GUC. The source audit identifies three affected routines. Before any mitigation is proposed, the disposable harness must also reproduce the forged actor path against `private.appoint_admin(uuid,text)` and `private.revoke_admin(uuid,uuid)`, where the migration/test schema permits those routines to be loaded safely. If the current harness does not include migration 0012 or its prerequisite schema, build a separate isolated test fixture from the exact migration source; do not simulate the functions with handwritten SQL. The reproduction tests must remain clearly marked as findings until a mitigation PR inverts their expected outcomes.
 
 No runtime code, migration, role, grant, secret, Neon configuration, Function deployment, Production state, or RLS policy was changed by this research.
+
+## 4.9 Exact-migration forged-GUC reproductions and corrected CI (2027-01-01)
+
+The Owner authority PostgreSQL integration suite now applies the repository's exact migrations 0012 and 0013 in order to its guarded disposable PostgreSQL database. It does not handwrite or patch the privileged function definitions or grants. Migration 0013 supplies the function-owner `SELECT(user_id)` column grant on `public.profiles` required by the migration 0012 INSERT/ON CONFLICT execution path.
+
+On source commit `ead93c19574d4899ee6bcacc6d64c46e8a7c40a2`, Main CI run `53015591623` completed the verification job successfully: 35 test files and 392 tests passed, including both exact migration 0012 forged-`request.jwt.claims` reproductions for `private.appoint_admin` and `private.revoke_admin`. The tests demonstrate that a SQL-capable `smh_api_runtime` session can forge the mutable GUC and exercise the SECURITY DEFINER functions; they are vulnerability reproductions, not mitigations. Main CI Android debug APK build and upload also passed (artifact ID `18351246176`).
+
+The isolated PostgreSQL 17.12 upstream `pg_session_jwt` POC jobs in Main CI run `53015591623` and Standalone run `53015591677` were still initializing PostgreSQL at the time of this update. They are not counted as passing. These vanilla PostgreSQL tests do not establish Neon compatibility; the current Function's pooled connection mode remains a disqualifying constraint for the startup-JWK approach.
+
+No Neon branch or Production database was accessed or changed, and no migration was applied to a live environment.
