@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [development]
     paths:
+      - "docs/security/owner-db-signed-context-design.md"
       - "docs/security/owner-command-db-jwt-verifier-design.md"
       - ".github/workflows/pg-session-jwt-trust-boundary.yml"
       - "tests/pg-session-jwt-startup-jwk.integration.mjs"
@@ -43,8 +44,15 @@ jobs:
       - name: Initialize isolated PostgreSQL 17
         run: |
           mkdir -p /tmp/pgrx-workspace/src
-          printf '[package]\\nname = "pgrx-workspace"\\nversion = "0.1.0"\\nedition = "2021"\\n' > /tmp/pgrx-workspace/Cargo.toml
-          printf 'pub fn placeholder() {}\\n' > /tmp/pgrx-workspace/src/lib.rs
+          cat > /tmp/pgrx-workspace/Cargo.toml <<'EOF'
+          [package]
+          name = "pgrx-workspace"
+          version = "0.1.0"
+          edition = "2021"
+          EOF
+          cat > /tmp/pgrx-workspace/src/lib.rs <<'EOF'
+          pub fn placeholder() {}
+          EOF
           cd /tmp/pgrx-workspace
           cargo pgrx init --pg17 download
           cargo pgrx start pg17
