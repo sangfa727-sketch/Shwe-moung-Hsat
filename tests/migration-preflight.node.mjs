@@ -205,23 +205,33 @@ test("target-scoped preflight blocks when the database already contains a migrat
 });
 
 
-test("status reader allows only the non-inheriting, non-settable migration executor membership", () => {
+test("status reader allows only Neon bootstrap ADMIN membership without INHERIT or SET", () => {
   assert.equal(isSafeStatusReaderMemberships([]), true);
   assert.equal(isSafeStatusReaderMemberships([{
     granted_role: "smh_migration_status_reader", member_role: "shwe_mong_hsat_app",
-    admin_option: false, inherit_option: false, set_option: false,
+    grantor_role: "cloud_admin", admin_option: true, inherit_option: false, set_option: false,
   }]), true);
   assert.equal(isSafeStatusReaderMemberships([{
     granted_role: "smh_migration_status_reader", member_role: "shwe_mong_hsat_app",
-    admin_option: true, inherit_option: false, set_option: false,
+    grantor_role: "shwe_mong_hsat_app", admin_option: false, inherit_option: false, set_option: true,
   }]), false);
 });
 
-test("status reader rejects runtime membership and any ability to inherit or SET ROLE", () => {
-  const base = { granted_role: "smh_migration_status_reader", admin_option: false, inherit_option: false, set_option: false };
+test("status reader rejects Runtime membership, unexpected grantors and role nesting", () => {
+  const base = {
+    granted_role: "smh_migration_status_reader",
+    member_role: "shwe_mong_hsat_app",
+    grantor_role: "cloud_admin",
+    admin_option: true,
+    inherit_option: false,
+    set_option: false,
+  };
   assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "smh_api_runtime" }]), false);
   assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "smh_migration_status_reader" }]), false);
-  assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "shwe_mong_hsat_app", inherit_option: true }]), false);
-  assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "shwe_mong_hsat_app", set_option: true }]), false);
-  assert.equal(isSafeStatusReaderMemberships([{ ...base, granted_role: "other_role", member_role: "shwe_mong_hsat_app" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, granted_role: "other_role" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, grantor_role: "shwe_mong_hsat_app" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, inherit_option: true }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, set_option: true }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, admin_option: false }]), false);
+  assert.equal(isSafeStatusReaderMemberships([base, { ...base, member_role: "smh_api_runtime" }]), false);
 });
