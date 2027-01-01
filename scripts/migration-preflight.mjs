@@ -23,15 +23,17 @@ const REQUIRED_ROLES = [
 const STATUS_READER_ROLE = "smh_migration_status_reader";
 const MIGRATION_EXECUTOR_ROLE = "shwe_mong_hsat_app";
 
-// Neon can report the migration executor as a member of the new reader role,
-// granted by the platform session role. This membership is safe only while it
-// is non-inheriting and non-settable; the application runtime must never be a
-// member, and the reader role itself must not be a member of another role.
+// PostgreSQL 16+ automatically records an ADMIN-only membership from the
+// bootstrap superuser when a CREATEROLE executor creates a role. Neon records
+// that grantor as cloud_admin. This one row is expected and cannot be revoked
+// by the executor; any executor-created SET/INHERIT membership, Runtime
+// membership, or membership involving the reader as a granted role is unsafe.
 export function isSafeStatusReaderMemberships(memberships) {
   return memberships.every((membership) =>
     membership.granted_role === STATUS_READER_ROLE
     && membership.member_role === MIGRATION_EXECUTOR_ROLE
-    && membership.admin_option === false
+    && membership.grantor_role === "cloud_admin"
+    && membership.admin_option === true
     && membership.inherit_option === false
     && membership.set_option === false
   );
@@ -259,6 +261,7 @@ async function main() {
             SELECT jsonb_agg(jsonb_build_object(
               'granted_role', granted.rolname,
               'member_role', member.rolname,
+              'grantor_role', grantor.rolname,
               'admin_option', m.admin_option,
               'inherit_option', m.inherit_option,
               'set_option', m.set_option
@@ -266,6 +269,7 @@ async function main() {
             FROM pg_auth_members m
             JOIN pg_roles granted ON granted.oid = m.roleid
             JOIN pg_roles member ON member.oid = m.member
+            JOIN pg_roles grantor ON grantor.oid = m.grantor
             WHERE granted.rolname = 'smh_migration_status_reader'
                OR member.rolname = 'smh_migration_status_reader'
           ), '[]'::jsonb) AS reader_memberships
