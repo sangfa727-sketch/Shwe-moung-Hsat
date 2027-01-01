@@ -71,7 +71,7 @@ export function verifyAppliedChecksums(source, appliedRows) {
       continue;
     }
     const expected = migration.checksum_sha256 ?? sha256(migration.sql);
-    const windowsExpected = sha256WindowsLineEndings(migration.sql);
+    const windowsExpected = typeof migration.sql === "string" ? sha256WindowsLineEndings(migration.sql) : null;
     if (actual !== expected && actual !== windowsExpected) {
       errors.push(`Migration ${version} checksum drift: database=${actual}, source=${expected}`);
     }
