@@ -32,7 +32,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang libclang-dev pkg-config libssl-dev
+          sudo apt-get install -y build-essential clang libclang-dev pkg-config libssl-dev libreadline-dev zlib1g-dev libxml2-dev
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
