@@ -46,6 +46,20 @@ try {
   const migration = await readFile(path.join(root, "db/migrations/0015_migration_status_read_function.sql"), "utf8");
   await client.query(migration);
 
+  // The migration temporarily grants its executor membership in the reader
+  // role so it can transfer function ownership. That membership must not
+  // survive the migration, or the executor retains unnecessary delegation
+  // authority over the read-only role.
+  const executorMembership = await client.query(`
+    SELECT m.admin_option, m.inherit_option, m.set_option
+    FROM pg_auth_members m
+    JOIN pg_roles granted_role ON granted_role.oid = m.roleid
+    JOIN pg_roles member_role ON member_role.oid = m.member
+    WHERE granted_role.rolname = 'smh_migration_status_reader'
+      AND member_role.rolname = current_user
+  `);
+  assert.equal(executorMembership.rowCount, 0, "migration executor must not retain reader-role membership");
+
   const ownership = await client.query(`
     SELECT r.rolname AS owner, p.prosecdef, p.provolatile, p.proconfig
     FROM pg_proc p
