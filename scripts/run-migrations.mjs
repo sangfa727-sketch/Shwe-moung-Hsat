@@ -49,13 +49,13 @@ export function validateDatabaseTargetIdentity(actual, expected) {
 // Normalize SQL line endings before hashing so Windows CRLF and Unix LF
 // checkouts produce the same canonical SHA-256 fingerprint.
 export function sha256(sql) {
-  const normalizedSql = sql.replace(/\\r\\n?/g, "\\n");
+  const normalizedSql = sql.replace(/\r\n?/g, "\n");
   return createHash("sha256").update(normalizedSql, "utf8").digest("hex");
 }
 
 function sha256WindowsLineEndings(sql) {
-  const normalizedSql = sql.replace(/\\r\\n?/g, "\\n");
-  return createHash("sha256").update(normalizedSql.replace(/\\n/g, "\\r\\n"), "utf8").digest("hex");
+  const normalizedSql = sql.replace(/\r\n?/g, "\n");
+  return createHash("sha256").update(normalizedSql.replace(/\n/g, "\r\n"), "utf8").digest("hex");
 }
 
 export function verifyAppliedChecksums(source, appliedRows) {
@@ -256,7 +256,7 @@ async function main() {
   const source = await loadSource();
   if (!connectionString) {
     const sourcePlan = planSourceListing(source, targetVersion);
-    if (!sourcePlan.ok) throw new Error("Invalid source migration target:\\n" + sourcePlan.errors.join("\\n"));
+    if (!sourcePlan.ok) throw new Error("Invalid source migration target:\n" + sourcePlan.errors.join("\n"));
     for (const migration of sourcePlan.pending) console.log(`SOURCE ${migration.version}: ${migration.filename} sha256=${migration.checksum_sha256}`);
     if (targetVersion !== null) console.log(`Source target: ${targetVersion}`);
     return;
