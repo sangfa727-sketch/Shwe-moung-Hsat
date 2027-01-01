@@ -1,6 +1,8 @@
 name: pg_session_jwt startup JWK trust-boundary test
 
 on:
+  push:
+    branches: [security/owner-command-db-jwt-verifier-design]
   pull_request:
     branches: [development]
     paths:
