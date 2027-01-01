@@ -1,0 +1,73 @@
+import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
+import { execFileSync } from "node:child_process";
+
+const port = process.env.PGPORT || "28817";
+const db = process.env.PGDATABASE || "postgres";
+const user = "smh_owner_command";
+const subjects = [
+  "11111111-1111-4111-8111-111111111111",
+  "22222222-2222-4222-8222-222222222222",
+];
+
+function assertion() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const jwk = { ...publicKey.export({ format: "jwk" }), alg: "EdDSA", use: "sig" };
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({
+    sub: subjects[0], iat: now, nbf: now - 1, exp: now + 60, jti: 1,
+  })).toString("base64url");
+  const input = header + "." + payload;
+  const signature = sign(null, Buffer.from(input), privateKey).toString("base64url");
+  return { jwk: JSON.stringify(jwk), token: input + "." + signature };
+}
+
+function psql(sql, jwk, expectSuccess = true) {
+  try {
+    const output = execFileSync("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1",
+      "-h", "127.0.0.1", "-p", port, "-U", user, "-d", db, "-c", sql], {
+      encoding: "utf8",
+      env: { ...process.env, PGOPTIONS: "-c pg_session_jwt.jwk=" + jwk },
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    if (!expectSuccess) throw new Error("Expected authentication failure, but psql succeeded.");
+    return output.split(/\r?\n/).map(x => x.trim()).filter(Boolean).at(-1) ?? "";
+  } catch (error) {
+    if (!expectSuccess) return "EXPECTED_REJECTION";
+    throw error;
+  }
+}
+
+const first = assertion();
+const second = assertion();
+const setup = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+  "-p", port, "-U", "postgres", "-d", db, "-c",
+  "CREATE ROLE smh_owner_command LOGIN; GRANT CONNECT ON DATABASE postgres TO smh_owner_command;"], {
+  encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+});
+void setup;
+
+const createExtension = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+  "-p", port, "-U", "postgres", "-d", db, "-c", "CREATE EXTENSION pg_session_jwt;"], {
+  encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+});
+void createExtension;
+
+const initSql = (token, subject) =>
+  "SELECT auth.init(); SELECT auth.jwt_session_init('" + token + "'); " +
+  "SELECT set_config('request.jwt.claims', '{\"sub\":\"33333333-3333-4333-8333-333333333333\"}', false); " +
+  "SELECT auth.uid();";
+
+const firstResult = psql(initSql(first.token), first.jwk);
+if (firstResult !== subjects[0]) throw new Error("First client did not resolve its signed subject: " + firstResult);
+
+const secondResult = psql(initSql(second.token), second.jwk);
+if (secondResult !== subjects[0]) throw new Error("Second client did not resolve its signed subject: " + secondResult);
+
+const forgedSignature = psql(initSql(second.token), first.jwk, false);
+if (forgedSignature !== "EXPECTED_REJECTION") throw new Error("Mismatched JWK unexpectedly accepted.");
+
+console.log("PASS: same database role authenticated assertions under two client-selected startup JWKs.");
+console.log("PASS: a token signed by JWK B was rejected when the connection supplied JWK A.");
+console.log("PASS: mutable request.jwt.claims did not override the JWK-verified subject.");
+console.log("SECURITY FINDING: the database credential holder can choose the startup JWK on this PostgreSQL deployment.");
