@@ -23,19 +23,20 @@ function assertion(subject) {
 }
 
 function psql(sql, jwk, expectSuccess = true) {
+  let output;
   try {
-    const output = execFileSync("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1",
+    output = execFileSync("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1",
       "-h", "127.0.0.1", "-p", port, "-U", user, "-d", db, "-c", sql], {
       encoding: "utf8",
       env: { ...process.env, PGOPTIONS: "-c pg_session_jwt.jwk=" + jwk },
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
-    if (!expectSuccess) throw new Error("Expected authentication failure, but psql succeeded.");
-    return output.split(/\r?\n/).map(x => x.trim()).filter(Boolean).at(-1) ?? "";
   } catch (error) {
     if (!expectSuccess) return "EXPECTED_REJECTION";
     throw error;
   }
+  if (!expectSuccess) throw new Error("Expected authentication failure, but psql succeeded.");
+  return output.split(/\r?\n/).map(x => x.trim()).filter(Boolean).at(-1) ?? "";
 }
 
 const first = assertion(subjects[0]);
@@ -55,7 +56,7 @@ void createExtension;
 
 const initSql = (token) =>
   "SELECT auth.init(); SELECT auth.jwt_session_init('" + token + "'); " +
-  "SELECT set_config('request.jwt.claims', '{\"sub\":\"33333333-3333-4333-8333-333333333333\"}', false); " +
+  "SELECT set_config('request.jwt.claims', '{\\"sub\\":\\"33333333-3333-4333-8333-333333333333\\"}', false); " +
   "SELECT auth.uid();";
 
 const firstResult = psql(initSql(first.token), first.jwk);
