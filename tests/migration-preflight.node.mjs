@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPreflightReport } from "../scripts/migration-preflight.mjs";
+import { buildPreflightReport, isSafeStatusReaderMemberships } from "../scripts/migration-preflight.mjs";
 
 const names = [
   "core_schema", "role_registration_requests", "single_role_per_account",
@@ -202,4 +202,22 @@ test("target-scoped preflight blocks when the database already contains a migrat
   }));
   assert.equal(report.canApply, false);
   assert.ok(report.findings.some((item) => item.check === "migration_history" && !item.ok));
+});
+
+
+test("status reader allows only the non-inheriting, non-settable migration executor membership", () => {
+  assert.equal(isSafeStatusReaderMemberships([]), true);
+  assert.equal(isSafeStatusReaderMemberships([{
+    granted_role: "smh_migration_status_reader", member_role: "shwe_mong_hsat_app",
+    inherit_option: false, set_option: false,
+  }]), true);
+});
+
+test("status reader rejects runtime membership and any ability to inherit or SET ROLE", () => {
+  const base = { granted_role: "smh_migration_status_reader", inherit_option: false, set_option: false };
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "smh_api_runtime" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "smh_migration_status_reader" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "shwe_mong_hsat_app", inherit_option: true }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "shwe_mong_hsat_app", set_option: true }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, granted_role: "other_role", member_role: "shwe_mong_hsat_app" }]), false);
 });
