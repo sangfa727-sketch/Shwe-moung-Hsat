@@ -56,10 +56,12 @@ const createExtension = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h
 });
 void createExtension;
 
-const initSql = (token) =>
-  "SELECT auth.init(); SELECT auth.jwt_session_init('" + token + "'); " +
-  "SELECT set_config('request.jwt.claims', '{\\"sub\\":\\"33333333-3333-4333-8333-333333333333\\"}', false); " +
-  "SELECT auth.uid();";
+const initSql = (token) => {
+  const forgedClaims = JSON.stringify({ sub: "33333333-3333-4333-8333-333333333333" });
+  return "SELECT auth.init(); SELECT auth.jwt_session_init('" + token + "'); " +
+    "SELECT set_config('request.jwt.claims', '" + forgedClaims + "', false); " +
+    "SELECT auth.uid();";
+};
 
 const firstResult = psql(initSql(first.token), first.jwk);
 if (firstResult !== subjects[0]) throw new Error("First client did not resolve its signed subject: " + firstResult);
