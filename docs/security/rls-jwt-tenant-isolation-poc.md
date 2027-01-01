@@ -37,3 +37,7 @@ This POC does not implement JWT cryptographic verification. Invalid/expired JWT 
 ## Expected result
 
 The workflow must pass the positive tenant-isolation and least-privilege checks and also reproduce the mutable-GUC impersonation negative control. The negative control passing means the trust gap is demonstrably present; it must not be reported as end-to-end JWT security.
+
+
+## CI note
+Fixture rows are seeded by the disposable database superuser because `FORCE ROW LEVEL SECURITY` also subjects the table owner to row policies. Runtime-role assertions are performed separately after seeding.
