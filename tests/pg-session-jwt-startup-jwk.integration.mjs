@@ -38,7 +38,7 @@ function psql(sql, jwk, expectSuccess = true) {
     throw error;
   }
   if (!expectSuccess) throw new Error("Expected authentication failure, but psql succeeded.");
-  return output.split(/\\r?\\n/).map(x => x.trim()).filter(Boolean).at(-1) ?? "";
+  return output.split(new RegExp(String.fromCharCode(13) + "?" + String.fromCharCode(10))).map(x => x.trim()).filter(Boolean).at(-1) ?? "";
 }
 
 const first = assertion(subjects[0]);
