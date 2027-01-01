@@ -56,7 +56,7 @@ void createExtension;
 
 const initSql = (token) =>
   "SELECT auth.init(); SELECT auth.jwt_session_init('" + token + "'); " +
-  "SELECT set_config('request.jwt.claims', '{\\"sub\\":\\"33333333-3333-4333-8333-333333333333\\"}', false); " +
+  "SELECT set_config('request.jwt.claims', '{\"sub\":\"33333333-3333-4333-8333-333333333333\"}', false); " +
   "SELECT auth.uid();";
 
 const firstResult = psql(initSql(first.token), first.jwk);
