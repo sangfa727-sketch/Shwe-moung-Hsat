@@ -25,8 +25,13 @@ const client = new Client({ connectionString, application_name: "smh-migration-s
 await client.connect();
 try {
   // This runs only against the disposable PostgreSQL service created by CI.
+  // Use a non-superuser CREATEROLE executor to reproduce Neon/PostgreSQL 16+
+  // automatic ADMIN membership: the bootstrap superuser's grant is expected
+  // to remain, while the executor's temporary SET-capable grant must be revoked.
   await client.query("CREATE ROLE smh_api_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS");
+  await client.query("CREATE ROLE smh_migration_executor LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS");
   await client.query("CREATE SCHEMA private");
+  await client.query("GRANT USAGE, CREATE ON SCHEMA private TO smh_migration_executor");
   await client.query("GRANT USAGE ON SCHEMA private TO smh_api_runtime");
   await client.query(`
     CREATE TABLE public.schema_migrations (
@@ -36,6 +41,7 @@ try {
       checksum_sha256 text
     )
   `);
+  await client.query("GRANT SELECT, INSERT ON public.schema_migrations TO smh_migration_executor");
   await client.query(`
     INSERT INTO public.schema_migrations(version, name, checksum_sha256)
     VALUES
@@ -44,21 +50,32 @@ try {
   `);
 
   const migration = await readFile(path.join(root, "db/migrations/0015_migration_status_read_function.sql"), "utf8");
-  await client.query(migration);
+  await client.query("SET SESSION AUTHORIZATION smh_migration_executor");
+  try {
+    await client.query(migration);
+  } finally {
+    await client.query("RESET SESSION AUTHORIZATION");
+  }
 
-  // The migration temporarily grants its executor membership in the reader
-  // role so it can transfer function ownership. That membership must not
-  // survive the migration, or the executor retains unnecessary delegation
-  // authority over the read-only role.
+  // PostgreSQL 16+ creates an unavoidable bootstrap-superuser ADMIN-only
+  // membership when a CREATEROLE role creates a role. The migration's own
+  // temporary grant must be gone: only the bootstrap grant may remain, with
+  // no INHERIT or SET capability for the executor.
   const executorMembership = await client.query(`
-    SELECT m.admin_option, m.inherit_option, m.set_option
+    SELECT grantor.rolname AS grantor, grantor.rolsuper,
+           m.admin_option, m.inherit_option, m.set_option
     FROM pg_auth_members m
     JOIN pg_roles granted_role ON granted_role.oid = m.roleid
     JOIN pg_roles member_role ON member_role.oid = m.member
+    JOIN pg_roles grantor ON grantor.oid = m.grantor
     WHERE granted_role.rolname = 'smh_migration_status_reader'
-      AND member_role.rolname = current_user
+      AND member_role.rolname = 'smh_migration_executor'
   `);
-  assert.equal(executorMembership.rowCount, 0, "migration executor must not retain reader-role membership");
+  assert.equal(executorMembership.rowCount, 1, "only the bootstrap ADMIN-only membership should remain");
+  assert.equal(executorMembership.rows[0].rolsuper, true, "remaining membership must be granted by the bootstrap superuser");
+  assert.equal(executorMembership.rows[0].admin_option, true);
+  assert.equal(executorMembership.rows[0].inherit_option, false);
+  assert.equal(executorMembership.rows[0].set_option, false);
 
   const ownership = await client.query(`
     SELECT r.rolname AS owner, p.prosecdef, p.provolatile, p.proconfig
