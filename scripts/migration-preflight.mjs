@@ -31,6 +31,7 @@ export function isSafeStatusReaderMemberships(memberships) {
   return memberships.every((membership) =>
     membership.granted_role === STATUS_READER_ROLE
     && membership.member_role === MIGRATION_EXECUTOR_ROLE
+    && membership.admin_option === false
     && membership.inherit_option === false
     && membership.set_option === false
   );
@@ -258,6 +259,7 @@ async function main() {
             SELECT jsonb_agg(jsonb_build_object(
               'granted_role', granted.rolname,
               'member_role', member.rolname,
+              'admin_option', m.admin_option,
               'inherit_option', m.inherit_option,
               'set_option', m.set_option
             ))
