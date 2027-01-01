@@ -17,7 +17,7 @@ Keep the general API pool unchanged. Give privileged Owner commands a separate, 
 1. The Neon Function verifies the incoming Managed Auth JWT with the existing EdDSA/JWKS authenticator. The raw external JWT is never logged.
 2. Only after successful verification and the existing App Owner authority check, the Function creates a short-lived **internal DB-context JWT**.
 3. The internal JWT is signed with a dedicated Ed25519 private key held only in the Development or Production Function secret environment. This key is separate from Neon Auth signing keys and from Customer Bootstrap HMAC material.
-4. The database connection is opened directly (not through PgBouncer) with the corresponding public Ed25519 JWK supplied as the `pg_session_jwt.jwk` startup parameter.
+4. The database connection is opened directly (not through PgBouncer) with the corresponding public Ed25519 JWK supplied as the `pg_session_jwt.jwk` startup parameter. **This is not yet a trusted-key guarantee:** upstream documentation says the JWK can be supplied by the client in the connection startup packet. Any party holding the database credential may therefore be able to open another connection with an attacker-controlled JWK and mint a self-signed token. Do not assume the Function's configured JWK is enforced for every connection merely because the Function uses it.
 5. On that fresh connection, the Function calls `auth.init()`, then passes the internal token as a bound parameter to `auth.jwt_session_init($1)`.
 6. Owner SECURITY DEFINER routines derive the actor from `auth.uid()` / `auth.session()`, and independently check the expected issuer, audience, purpose, expiry, and `session_user = 'smh_owner_command'`. They must not use `request.jwt.claims` as identity proof.
 7. The transaction is committed or rolled back, and the direct connection is closed. Do not return this connection to a cross-request pool.
@@ -92,21 +92,22 @@ The verifier must run before any protected mutation in every Owner command routi
 Before any runtime implementation is considered:
 
 1. Confirm the exact Neon Development PostgreSQL version and that `pg_session_jwt` is available for the intended branch. Do not enable Neon Data API as a shortcut.
-2. On an isolated disposable PostgreSQL/Neon test target, verify extension installation and direct-connection startup JWK configuration. Do not install the extension on the live Development or Production branch without separate explicit approval.
-3. Prove a valid internally signed Ed25519 assertion is accepted and that forged `request.jwt.claims` is ignored when JWK validation is configured.
-4. Prove invalid signature, altered payload, wrong issuer, wrong audience, wrong purpose, expired token, future `nbf`, missing/non-integer `jti`, and invalid subject all fail closed.
-5. Prove the Owner command role cannot change the backend-startup JWK, cannot directly write protected tables, cannot `SET ROLE` to privileged roles, and cannot execute ungranted routines.
-6. Prove one token per fresh direct session, connection closure on success/failure/timeout, bounded concurrency, and no connection reuse across request identities.
-7. Test transaction rollback, concurrent Owner mutations, audit attribution, replay within and across sessions, key rotation, and Development/Production audience separation.
-8. Preserve all current API authorization checks and run the complete PostgreSQL integration suite, unit tests, TypeScript checks, production build, Function bundle, and Android build.
-9. Deploy only to Development after exact-head CI is green and the user separately authorizes the deployment. No Production deployment or migration is implied.
+2. On an isolated disposable PostgreSQL/Neon test target, verify extension installation and direct-connection startup JWK configuration. Specifically connect twice using the same command-role credential but two different JWKs, and determine whether the second client can authenticate a token signed by its own key. Do not install the extension on the live Development or Production branch without separate explicit approval.
+3. Establish whether Neon provides a server-side or trusted-ingress control that pins the accepted JWK for every connection using this role and rejects client-selected keys. If no such control exists, this architecture is **not a sufficient trust boundary against database-credential theft**; redesign around a trusted proxy/ingress that controls the startup parameter or a different DB-side verification mechanism before implementation.
+4. Prove a valid internally signed Ed25519 assertion is accepted and that forged `request.jwt.claims` is ignored when JWK validation is configured.
+5. Prove invalid signature, altered payload, wrong issuer, wrong audience, wrong purpose, expired token, future `nbf`, missing/non-integer `jti`, and invalid subject all fail closed.
+6. Prove the Owner command role cannot change the backend-startup JWK, cannot directly write protected tables, cannot `SET ROLE` to privileged roles, and cannot execute ungranted routines.
+7. Prove one token per fresh direct session, connection closure on success/failure/timeout, bounded concurrency, and no connection reuse across request identities.
+8. Test transaction rollback, concurrent Owner mutations, audit attribution, replay within and across sessions, key rotation, and Development/Production audience separation.
+9. Preserve all current API authorization checks and run the complete PostgreSQL integration suite, unit tests, TypeScript checks, production build, Function bundle, and Android build.
+10. Deploy only to Development after exact-head CI is green and the user separately authorizes the deployment. No Production deployment or migration is implied.
 
 ## 7. Residual threat boundaries
 
 This design is intended to prevent SQL injection or arbitrary SQL on the Owner command connection from forging a different actor identity by editing a GUC. It does not protect against:
 
 - compromise of the Neon Function process or its internal signing key
-- theft of the Owner command database credential together with the ability to obtain valid internal assertions
+- theft of the Owner command database credential if the database ingress permits the credential holder to choose an arbitrary `pg_session_jwt.jwk` at connection startup; in that case an attacker may be able to self-sign assertions without the Function's private key
 - compromise of the Neon Auth signing keys or the trusted Function deployment pipeline
 - vulnerabilities in PostgreSQL, Neon, or the JWT extension itself
 
