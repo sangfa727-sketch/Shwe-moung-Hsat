@@ -21,6 +21,20 @@ const REQUIRED_ROLES = [
   { name: "smh_admin_authority_owner", login: false, requiredFromVersion: 12, createdInVersion: 12 },
 ];
 const STATUS_READER_ROLE = "smh_migration_status_reader";
+const MIGRATION_EXECUTOR_ROLE = "shwe_mong_hsat_app";
+
+// Neon can report the migration executor as a member of the new reader role,
+// granted by the platform session role. This membership is safe only while it
+// is non-inheriting and non-settable; the application runtime must never be a
+// member, and the reader role itself must not be a member of another role.
+export function isSafeStatusReaderMemberships(memberships) {
+  return memberships.every((membership) =>
+    membership.granted_role === STATUS_READER_ROLE
+    && membership.member_role === MIGRATION_EXECUTOR_ROLE
+    && membership.inherit_option === false
+    && membership.set_option === false
+  );
+}
 
 export function buildPreflightReport({
   source, identity, expected, authUserExists, ownerIdentityExists,
@@ -240,17 +254,28 @@ async function main() {
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'REFERENCES')
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'TRIGGER')
           ) ELSE false END AS reader_no_write_privileges,
-          NOT EXISTS (
-            SELECT 1 FROM pg_auth_members m
-            WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
-               OR m.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
-          ) AS reader_has_no_role_memberships
+          COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+              'granted_role', granted.rolname,
+              'member_role', member.rolname,
+              'inherit_option', m.inherit_option,
+              'set_option', m.set_option
+            ))
+            FROM pg_auth_members m
+            JOIN pg_roles granted ON granted.oid = m.roleid
+            JOIN pg_roles member ON member.oid = m.member
+            WHERE granted.rolname = 'smh_migration_status_reader'
+               OR member.rolname = 'smh_migration_status_reader'
+          ), '[]'::jsonb) AS reader_memberships
         FROM pg_proc p
         JOIN pg_roles owner ON owner.oid = p.proowner
         WHERE p.oid = 'private.get_migration_status()'::regprocedure
       `);
       const s = security.rows[0];
-      statusFunctionSecurityOk = Boolean(s) && Object.values(s).every((value) => value === true);
+      const { reader_memberships: readerMemberships = [], ...securityChecks } = s ?? {};
+      statusFunctionSecurityOk = Boolean(s)
+        && Object.values(securityChecks).every((value) => value === true)
+        && isSafeStatusReaderMemberships(readerMemberships);
     }
     const report = buildPreflightReport({
       source, identity, expected, authUserExists, ownerIdentityExists,
