@@ -1,4 +1,4 @@
-import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
 const port = process.env.PGPORT || "28817";
@@ -9,13 +9,13 @@ const subjects = [
   "22222222-2222-4222-8222-222222222222",
 ];
 
-function assertion() {
+function assertion(subject) {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwk = { ...publicKey.export({ format: "jwk" }), alg: "EdDSA", use: "sig" };
   const now = Math.floor(Date.now() / 1000);
   const header = Buffer.from(JSON.stringify({ alg: "EdDSA", typ: "JWT" })).toString("base64url");
   const payload = Buffer.from(JSON.stringify({
-    sub: subjects[0], iat: now, nbf: now - 1, exp: now + 60, jti: 1,
+    sub: subject, iat: now, nbf: now - 1, exp: now + 60, jti: 1,
   })).toString("base64url");
   const input = header + "." + payload;
   const signature = sign(null, Buffer.from(input), privateKey).toString("base64url");
@@ -38,8 +38,8 @@ function psql(sql, jwk, expectSuccess = true) {
   }
 }
 
-const first = assertion();
-const second = assertion();
+const first = assertion(subjects[0]);
+const second = assertion(subjects[1]);
 const setup = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
   "-p", port, "-U", "postgres", "-d", db, "-c",
   "CREATE ROLE smh_owner_command LOGIN; GRANT CONNECT ON DATABASE postgres TO smh_owner_command;"], {
@@ -53,7 +53,7 @@ const createExtension = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h
 });
 void createExtension;
 
-const initSql = (token, subject) =>
+const initSql = (token) =>
   "SELECT auth.init(); SELECT auth.jwt_session_init('" + token + "'); " +
   "SELECT set_config('request.jwt.claims', '{\"sub\":\"33333333-3333-4333-8333-333333333333\"}', false); " +
   "SELECT auth.uid();";
@@ -62,7 +62,7 @@ const firstResult = psql(initSql(first.token), first.jwk);
 if (firstResult !== subjects[0]) throw new Error("First client did not resolve its signed subject: " + firstResult);
 
 const secondResult = psql(initSql(second.token), second.jwk);
-if (secondResult !== subjects[0]) throw new Error("Second client did not resolve its signed subject: " + secondResult);
+if (secondResult !== subjects[1]) throw new Error("Second client did not resolve its signed subject: " + secondResult);
 
 const forgedSignature = psql(initSql(second.token), first.jwk, false);
 if (forgedSignature !== "EXPECTED_REJECTION") throw new Error("Mismatched JWK unexpectedly accepted.");
