@@ -209,12 +209,16 @@ test("status reader allows only the non-inheriting, non-settable migration execu
   assert.equal(isSafeStatusReaderMemberships([]), true);
   assert.equal(isSafeStatusReaderMemberships([{
     granted_role: "smh_migration_status_reader", member_role: "shwe_mong_hsat_app",
-    inherit_option: false, set_option: false,
+    admin_option: false, inherit_option: false, set_option: false,
   }]), true);
+  assert.equal(isSafeStatusReaderMemberships([{
+    granted_role: "smh_migration_status_reader", member_role: "shwe_mong_hsat_app",
+    admin_option: true, inherit_option: false, set_option: false,
+  }]), false);
 });
 
 test("status reader rejects runtime membership and any ability to inherit or SET ROLE", () => {
-  const base = { granted_role: "smh_migration_status_reader", inherit_option: false, set_option: false };
+  const base = { granted_role: "smh_migration_status_reader", admin_option: false, inherit_option: false, set_option: false };
   assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "smh_api_runtime" }]), false);
   assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "smh_migration_status_reader" }]), false);
   assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "shwe_mong_hsat_app", inherit_option: true }]), false);
