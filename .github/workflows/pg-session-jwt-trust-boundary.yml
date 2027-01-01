@@ -62,8 +62,10 @@ jobs:
           git clone https://github.com/neondatabase/pg_session_jwt.git /tmp/pg_session_jwt
           git -C /tmp/pg_session_jwt checkout c4d015b739e13931ec6d86cca4483324f46e821e
           test "$(git -C /tmp/pg_session_jwt rev-parse HEAD)" = "c4d015b739e13931ec6d86cca4483324f46e821e"
+          cd /tmp/pg_session_jwt
+          cargo metadata --format-version 1 --no-deps
           PG_CONFIG="$(cargo pgrx info pg-config pg17)"
-          cargo pgrx install --manifest-path /tmp/pg_session_jwt/Cargo.toml --pg-config "$PG_CONFIG" --release
+          cargo pgrx install --pg-config "$PG_CONFIG" --release
 
       - name: Test same-credential client-selected JWK behavior
         env:
