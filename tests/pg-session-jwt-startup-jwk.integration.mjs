@@ -3,6 +3,8 @@ import { execFileSync } from "node:child_process";
 
 const port = process.env.PGPORT || "28817";
 const db = process.env.PGDATABASE || "postgres";
+const adminUser = process.env.PGUSER || process.env.USER || process.env.USERNAME;
+if (!adminUser) throw new Error("Could not determine the PostgreSQL cluster owner role.");
 const user = "smh_owner_command";
 const subjects = [
   "11111111-1111-4111-8111-111111111111",
@@ -36,27 +38,27 @@ function psql(sql, jwk, expectSuccess = true) {
     throw error;
   }
   if (!expectSuccess) throw new Error("Expected authentication failure, but psql succeeded.");
-  return output.split(/\r?\n/).map(x => x.trim()).filter(Boolean).at(-1) ?? "";
+  return output.split(/\\r?\\n/).map(x => x.trim()).filter(Boolean).at(-1) ?? "";
 }
 
 const first = assertion(subjects[0]);
 const second = assertion(subjects[1]);
 const setup = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
-  "-p", port, "-U", "postgres", "-d", db, "-c",
-  "CREATE ROLE smh_owner_command LOGIN; GRANT CONNECT ON DATABASE postgres TO smh_owner_command;"], {
+  "-p", port, "-U", adminUser, "-d", db, "-c",
+  "CREATE ROLE smh_owner_command LOGIN; GRANT CONNECT ON DATABASE " + db + " TO smh_owner_command;"], {
   encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
 });
 void setup;
 
 const createExtension = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
-  "-p", port, "-U", "postgres", "-d", db, "-c", "CREATE EXTENSION pg_session_jwt;"], {
+  "-p", port, "-U", adminUser, "-d", db, "-c", "CREATE EXTENSION pg_session_jwt;"], {
   encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
 });
 void createExtension;
 
 const initSql = (token) =>
   "SELECT auth.init(); SELECT auth.jwt_session_init('" + token + "'); " +
-  "SELECT set_config('request.jwt.claims', '{\"sub\":\"33333333-3333-4333-8333-333333333333\"}', false); " +
+  "SELECT set_config('request.jwt.claims', '{\\"sub\\":\\"33333333-3333-4333-8333-333333333333\\"}', false); " +
   "SELECT auth.uid();";
 
 const firstResult = psql(initSql(first.token), first.jwk);
