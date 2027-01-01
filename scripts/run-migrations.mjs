@@ -46,8 +46,16 @@ export function validateDatabaseTargetIdentity(actual, expected) {
   return { ok: true, error: null };
 }
 
+// Normalize SQL line endings before hashing so Windows CRLF and Unix LF
+// checkouts produce the same canonical SHA-256 fingerprint.
 export function sha256(sql) {
-  return createHash("sha256").update(sql, "utf8").digest("hex");
+  const normalizedSql = sql.replace(/\\r\\n?/g, "\\n");
+  return createHash("sha256").update(normalizedSql, "utf8").digest("hex");
+}
+
+function sha256WindowsLineEndings(sql) {
+  const normalizedSql = sql.replace(/\\r\\n?/g, "\\n");
+  return createHash("sha256").update(normalizedSql.replace(/\\n/g, "\\r\\n"), "utf8").digest("hex");
 }
 
 export function verifyAppliedChecksums(source, appliedRows) {
@@ -63,7 +71,8 @@ export function verifyAppliedChecksums(source, appliedRows) {
       continue;
     }
     const expected = migration.checksum_sha256 ?? sha256(migration.sql);
-    if (actual !== expected) {
+    const windowsExpected = sha256WindowsLineEndings(migration.sql);
+    if (actual !== expected && actual !== windowsExpected) {
       errors.push(`Migration ${version} checksum drift: database=${actual}, source=${expected}`);
     }
   }
