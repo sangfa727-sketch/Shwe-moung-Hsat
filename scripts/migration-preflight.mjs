@@ -8,6 +8,7 @@ import {
   validateDatabaseTargetIdentity,
   verifyAppliedChecksums,
   validateNullChecksumAdoption,
+  parseTargetVersion,
 } from "./run-migrations.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -20,25 +21,43 @@ const REQUIRED_ROLES = [
   { name: "smh_admin_authority_owner", login: false, requiredFromVersion: 12, createdInVersion: 12 },
 ];
 const STATUS_READER_ROLE = "smh_migration_status_reader";
+const MIGRATION_EXECUTOR_ROLE = "shwe_mong_hsat_app";
+
+// PostgreSQL 16+ automatically records an ADMIN-only membership from the
+// bootstrap superuser when a CREATEROLE executor creates a role. Neon records
+// that grantor as cloud_admin. This one row is expected and cannot be revoked
+// by the executor; any executor-created SET/INHERIT membership, Runtime
+// membership, or membership involving the reader as a granted role is unsafe.
+export function isSafeStatusReaderMemberships(memberships) {
+  return memberships.every((membership) =>
+    membership.granted_role === STATUS_READER_ROLE
+    && membership.member_role === MIGRATION_EXECUTOR_ROLE
+    && membership.grantor_role === "cloud_admin"
+    && membership.admin_option === true
+    && membership.inherit_option === false
+    && membership.set_option === false
+  );
+}
 
 export function buildPreflightReport({
   source, identity, expected, authUserExists, ownerIdentityExists,
   ownerAuthorityTableExists, ownerAuthorityExists, historyExists,
   checksumColumnExists, history, roles, statusFunctionExists,
   statusReaderRoleExists, bootstrapPrerequisitesOk,
-  statusFunctionSecurityOk, allowNullChecksumAdoption = false,
+  statusFunctionSecurityOk, allowNullChecksumAdoption = false, targetVersion = null,
 }) {
   const findings = [];
   const target = validateDatabaseTargetIdentity(identity, expected);
   findings.push({ check: "target_identity", ok: target.ok, severity: "BLOCKER", detail: target.ok ? "Exact Neon project, branch and database match." : target.error });
 
-  const plan = planMigrations(source, historyExists ? history : []);
+  const plan = planMigrations(source, historyExists ? history : [], targetVersion);
+  const selectedSource = targetVersion === null ? source : source.filter((migration) => migration.version <= targetVersion);
   findings.push({ check: "migration_history", ok: historyExists && plan.ok, severity: "BLOCKER", detail: !historyExists ? "public.schema_migrations is missing." : plan.ok ? "Applied history is contiguous and matches source version/name." : plan.errors.join("; ") });
 
-  const latestSourceVersion = source.length ? source[source.length - 1].version : 0;
+  const latestSourceVersion = selectedSource.length ? selectedSource[selectedSource.length - 1].version : 0;
   const appliedVersions = history.map((row) => Number(row.version));
   const latestAppliedVersion = appliedVersions.length ? Math.max(...appliedVersions) : 0;
-  const sourceHas = (version) => source.some((migration) => migration.version === version);
+  const sourceHas = (version) => selectedSource.some((migration) => migration.version === version);
   const appliedHas = (version) => appliedVersions.includes(version);
 
   if (!checksumColumnExists) {
@@ -164,6 +183,7 @@ async function loadSource() {
 }
 
 async function main() {
+  const targetVersion = parseTargetVersion(process.argv.slice(2));
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required for Development preflight.");
   const source = await loadSource();
@@ -237,17 +257,31 @@ async function main() {
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'REFERENCES')
             OR has_table_privilege('smh_migration_status_reader', 'public.schema_migrations', 'TRIGGER')
           ) ELSE false END AS reader_no_write_privileges,
-          NOT EXISTS (
-            SELECT 1 FROM pg_auth_members m
-            WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
-               OR m.roleid = (SELECT oid FROM pg_roles WHERE rolname = 'smh_migration_status_reader')
-          ) AS reader_has_no_role_memberships
+          COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+              'granted_role', granted.rolname,
+              'member_role', member.rolname,
+              'grantor_role', grantor.rolname,
+              'admin_option', m.admin_option,
+              'inherit_option', m.inherit_option,
+              'set_option', m.set_option
+            ))
+            FROM pg_auth_members m
+            JOIN pg_roles granted ON granted.oid = m.roleid
+            JOIN pg_roles member ON member.oid = m.member
+            JOIN pg_roles grantor ON grantor.oid = m.grantor
+            WHERE granted.rolname = 'smh_migration_status_reader'
+               OR member.rolname = 'smh_migration_status_reader'
+          ), '[]'::jsonb) AS reader_memberships
         FROM pg_proc p
         JOIN pg_roles owner ON owner.oid = p.proowner
         WHERE p.oid = 'private.get_migration_status()'::regprocedure
       `);
       const s = security.rows[0];
-      statusFunctionSecurityOk = Boolean(s) && Object.values(s).every((value) => value === true);
+      const { reader_memberships: readerMemberships = [], ...securityChecks } = s ?? {};
+      statusFunctionSecurityOk = Boolean(s)
+        && Object.values(securityChecks).every((value) => value === true)
+        && isSafeStatusReaderMemberships(readerMemberships);
     }
     const report = buildPreflightReport({
       source, identity, expected, authUserExists, ownerIdentityExists,
@@ -257,6 +291,7 @@ async function main() {
       statusReaderRoleExists: roles.some((role) => role.rolname === STATUS_READER_ROLE),
       bootstrapPrerequisitesOk, statusFunctionSecurityOk,
       allowNullChecksumAdoption: process.argv.includes("--allow-null-checksum-adoption"),
+      targetVersion,
     });
     await client.query("COMMIT");
     transactionOpen = false;

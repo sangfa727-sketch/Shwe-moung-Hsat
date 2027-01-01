@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { parseTargetVersion, planMigrations, planSourceListing, sha256, checksumBackfillMigrations, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, validateNullChecksumAdoptionTarget, validateDatabaseTargetIdentity, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
@@ -76,11 +77,21 @@ test("only migration v5 baselines old checksums; later migrations update themsel
   assert.deepEqual(checksumBackfillMigrations(15, [...source, { version: 15, name: "migration_status_read_function", sql: "select 15;" }]).map((migration) => migration.version), [15]);
 });
 
-test("computes stable SHA-256 fingerprints over exact UTF-8 SQL bytes", () => {
+test("computes canonical SHA-256 fingerprints independent of LF or CRLF line endings", () => {
   assert.equal(sha256("select 1;"), "354b7196c9ba5fb4b21cf615bb6ec4cd5c07503c34229feef033fc081a8c03f4");
+  assert.equal(sha256("select 1;\n"), sha256("select 1;\r\n"));
   assert.notEqual(sha256("select 1;"), sha256("select 1;\n"));
 });
 
+test("accepts historical Windows CRLF checksums while checking current LF source", () => {
+  const sql = "select 1;\n";
+  const windowsChecksum = createHash("sha256").update(sql.replace(/\n/g, "\r\n"), "utf8").digest("hex");
+  const result = verifyAppliedChecksums(
+    [{ version: 1, name: "core_schema", sql }],
+    [{ version: 1, name: "core_schema", checksum_sha256: windowsChecksum }],
+  );
+  assert.deepEqual(result, { ok: true, errors: [] });
+});
 test("accepts exact applied checksums", () => {
   const rows = source.slice(0, 2).map((m) => ({ version: m.version, name: m.name, checksum_sha256: sha256(m.sql) }));
   assert.deepEqual(verifyAppliedChecksums(source, rows), { ok: true, errors: [] });
@@ -212,10 +223,10 @@ test("does not require NULL checksum adoption prerequisites when the flag is abs
   assert.deepEqual(validateNullChecksumAdoptionAvailability(false, [], false), { ok: true, error: null });
 });
 
-test("requires full-source execution for NULL checksum adoption", () => {
+test("allows NULL checksum adoption to be scoped to an explicit migration target", () => {
   assert.equal(validateNullChecksumAdoptionTarget(null, true).ok, true);
-  assert.equal(validateNullChecksumAdoptionTarget(14, true).ok, false);
-  assert.equal(validateNullChecksumAdoptionTarget(14, false).ok, true);
+  assert.equal(validateNullChecksumAdoptionTarget(15, true).ok, true);
+  assert.equal(validateNullChecksumAdoptionTarget(15, false).ok, true);
 });
 
 test("requires explicit opt-in to adopt NULL checksums on already-applied migrations", () => {
@@ -247,13 +258,13 @@ test("defers explicit NULL checksum adoption until all pending source migrations
   assert.equal(result.rows.length, 2);
 });
 
-test("target-limited plans cannot be used with NULL checksum adoption", () => {
+test("target-limited plans defer NULL checksum adoption until the selected target is fully applied", () => {
   const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
   const targetPlan = planMigrations(source, rows, 2);
   assert.equal(targetPlan.ok, true);
   assert.deepEqual(targetPlan.pending, []);
   assert.equal(validateNullChecksumAdoption(source, rows, targetPlan, true).deferred, false);
-  assert.equal(validateNullChecksumAdoptionTarget(2, true).ok, false);
+  assert.equal(validateNullChecksumAdoptionTarget(2, true).ok, true);
 });
 
 test("rejects NULL checksum adoption when historical source is missing or renamed", () => {
@@ -306,4 +317,18 @@ test("rejects connections where Neon does not expose branch identity", () => {
   );
   assert.equal(result.ok, false);
   assert.match(result.error, /did not report branchId/);
+});
+
+test("target-limited NULL checksum adoption ignores later source migrations and defers until target is applied", () => {
+  const extended = [...source, { version: 6, name: "later_migration", sql: "select 6;" }];
+  const rows = source.slice(0, 2).map(({ version, name }) => ({ version, name, checksum_sha256: null }));
+  const targetPlan = planMigrations(extended, rows, 5);
+  const adoption = validateNullChecksumAdoption(extended, rows, targetPlan, true);
+  assert.equal(targetPlan.ok, true);
+  assert.deepEqual(targetPlan.pending.map((migration) => migration.version), [3, 4, 5]);
+  assert.equal(adoption.ok, true);
+  assert.equal(adoption.deferred, true);
+  const afterTargetPlan = planMigrations(extended, [...extended.filter((m) => m.version <= 5).map(({ version, name }) => ({ version, name }))], 5);
+  assert.equal(afterTargetPlan.ok, true);
+  assert.deepEqual(afterTargetPlan.pending, []);
 });

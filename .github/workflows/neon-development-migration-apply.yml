@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   apply:
-    if: github.ref == 'refs/heads/port-pr37-ui-to-development' && inputs.confirm_apply == 'APPROVE_DEVELOPMENT_MIGRATION_APPLY'
+    if: github.ref == 'refs/heads/ops/dev-migration-v15-only' && inputs.confirm_apply == 'APPROVE_DEVELOPMENT_MIGRATION_APPLY'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: development-migration
@@ -74,11 +74,11 @@ jobs:
           SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
         run: |
           if [ "${{ inputs.checksum_adoption }}" = "APPROVE_EXACT_NULL_CHECKSUM_ADOPTION" ]; then
-            npm run migrations:preflight -- --for-apply --allow-null-checksum-adoption
+            npm run migrations:preflight -- --for-apply --target-version=15 --allow-null-checksum-adoption
           else
-            npm run migrations:preflight -- --for-apply
+            npm run migrations:preflight -- --for-apply --target-version=15
           fi
-      - name: Apply pending Development migrations
+      - name: Apply only Development migration 0015
         env:
           DATABASE_URL: ${{ secrets.NEON_DEVELOPMENT_MIGRATION_DATABASE_URL }}
           SMH_EXPECTED_NEON_PROJECT_ID: steep-hill-42532956
@@ -86,9 +86,9 @@ jobs:
           SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
         run: |
           if [ "${{ inputs.checksum_adoption }}" = "APPROVE_EXACT_NULL_CHECKSUM_ADOPTION" ]; then
-            npm run migrations:plan -- --apply --adopt-null-checksums
+            npm run migrations:plan -- --apply --adopt-null-checksums --target-version=15
           else
-            npm run migrations:plan -- --apply
+            npm run migrations:plan -- --apply --target-version=15
           fi
       - name: Verify post-apply Development readiness (read only)
         env:
@@ -96,4 +96,4 @@ jobs:
           SMH_EXPECTED_NEON_PROJECT_ID: steep-hill-42532956
           SMH_EXPECTED_NEON_BRANCH_ID: br-cool-grass-bid0kcxw
           SMH_EXPECTED_DATABASE_NAME: shwe_mong_hsat
-        run: npm run migrations:preflight
+        run: npm run migrations:preflight -- --target-version=15

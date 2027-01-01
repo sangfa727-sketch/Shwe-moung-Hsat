@@ -46,8 +46,16 @@ export function validateDatabaseTargetIdentity(actual, expected) {
   return { ok: true, error: null };
 }
 
+// Normalize SQL line endings before hashing so Windows CRLF and Unix LF
+// checkouts produce the same canonical SHA-256 fingerprint.
 export function sha256(sql) {
-  return createHash("sha256").update(sql, "utf8").digest("hex");
+  const normalizedSql = sql.replace(/\r\n?/g, "\n");
+  return createHash("sha256").update(normalizedSql, "utf8").digest("hex");
+}
+
+function sha256WindowsLineEndings(sql) {
+  const normalizedSql = sql.replace(/\r\n?/g, "\n");
+  return createHash("sha256").update(normalizedSql.replace(/\n/g, "\r\n"), "utf8").digest("hex");
 }
 
 export function verifyAppliedChecksums(source, appliedRows) {
@@ -63,7 +71,8 @@ export function verifyAppliedChecksums(source, appliedRows) {
       continue;
     }
     const expected = migration.checksum_sha256 ?? sha256(migration.sql);
-    if (actual !== expected) {
+    const windowsExpected = typeof migration.sql === "string" ? sha256WindowsLineEndings(migration.sql) : null;
+    if (actual !== expected && actual !== windowsExpected) {
       errors.push(`Migration ${version} checksum drift: database=${actual}, source=${expected}`);
     }
   }
@@ -101,8 +110,8 @@ export function checksumBackfillMigrations(migrationVersion, source) {
 }
 
 export function validateNullChecksumAdoptionTarget(targetVersion, requested) {
-  if (requested && targetVersion !== null) {
-    return { ok: false, error: "--adopt-null-checksums cannot be combined with --target-version; adoption must cover the complete source manifest." };
+  if (requested && targetVersion !== null && (!Number.isSafeInteger(targetVersion) || targetVersion < 1)) {
+    return { ok: false, error: "--target-version must be a positive safe integer when adopting NULL checksums." };
   }
   return { ok: true, error: null };
 }
@@ -247,7 +256,7 @@ async function main() {
   const source = await loadSource();
   if (!connectionString) {
     const sourcePlan = planSourceListing(source, targetVersion);
-    if (!sourcePlan.ok) throw new Error("Invalid source migration target:\\n" + sourcePlan.errors.join("\\n"));
+    if (!sourcePlan.ok) throw new Error("Invalid source migration target:\n" + sourcePlan.errors.join("\n"));
     for (const migration of sourcePlan.pending) console.log(`SOURCE ${migration.version}: ${migration.filename} sha256=${migration.checksum_sha256}`);
     if (targetVersion !== null) console.log(`Source target: ${targetVersion}`);
     return;
@@ -392,7 +401,7 @@ async function main() {
         const finalHistory = await client.query(
           "SELECT version, name, checksum_sha256 FROM public.schema_migrations ORDER BY version FOR UPDATE",
         );
-        const finalPlan = planMigrations(source, finalHistory.rows);
+        const finalPlan = planMigrations(source, finalHistory.rows, targetVersion);
         if (!finalPlan.ok || finalPlan.pending.length > 0) {
           throw new Error("Deferred NULL checksum adoption aborted: complete source migration history is not present and contiguous.");
         }

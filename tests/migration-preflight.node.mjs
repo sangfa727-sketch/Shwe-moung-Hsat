@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPreflightReport } from "../scripts/migration-preflight.mjs";
+import { buildPreflightReport, isSafeStatusReaderMemberships } from "../scripts/migration-preflight.mjs";
 
 const names = [
   "core_schema", "role_registration_requests", "single_role_per_account",
@@ -160,4 +160,78 @@ test("Production preflight blocks until runtime role and designated Owner Auth i
   assert.equal(report.canApply, false);
   assert.ok(report.findings.some((item) => item.check === "app_owner_identity" && !item.ok));
   assert.ok(report.findings.some((item) => item.check === "role:smh_api_runtime" && !item.ok));
+});
+
+test("target-scoped preflight reports v0015 as the ceiling while v0016 remains unapplied", () => {
+  const extendedSource = [...source, {
+    version: 16, name: "owner_command_identity",
+    checksum_sha256: "1".repeat(64),
+  }];
+  const history = fullHistory.slice(0, 14).map((row) => ({ ...row }));
+  history[12].checksum_sha256 = null;
+  history[13].checksum_sha256 = null;
+  const report = buildPreflightReport(input({
+    source: extendedSource,
+    history,
+    statusFunctionExists: false,
+    statusReaderRoleExists: false,
+    statusFunctionSecurityOk: false,
+    allowNullChecksumAdoption: true,
+    targetVersion: 15,
+  }));
+  assert.equal(report.latestSourceVersion, 15);
+  assert.equal(report.latestAppliedVersion, 14);
+  assert.equal(report.canApply, true);
+  assert.ok(report.findings.some((item) => item.check === "source_head" && item.detail.includes("Source latest v15")));
+  assert.ok(report.findings.some((item) => item.check === "checksums" && item.severity === "READINESS"));
+});
+
+test("target-scoped preflight blocks when the database already contains a migration beyond the requested target", () => {
+  const extendedSource = [...source, {
+    version: 16, name: "owner_command_identity",
+    checksum_sha256: "1".repeat(64),
+  }];
+  const history = [...fullHistory, {
+    version: 16, name: "owner_command_identity",
+    checksum_sha256: "1".repeat(64),
+  }];
+  const report = buildPreflightReport(input({
+    source: extendedSource,
+    history,
+    targetVersion: 15,
+  }));
+  assert.equal(report.canApply, false);
+  assert.ok(report.findings.some((item) => item.check === "migration_history" && !item.ok));
+});
+
+
+test("status reader allows only Neon bootstrap ADMIN membership without INHERIT or SET", () => {
+  assert.equal(isSafeStatusReaderMemberships([]), true);
+  assert.equal(isSafeStatusReaderMemberships([{
+    granted_role: "smh_migration_status_reader", member_role: "shwe_mong_hsat_app",
+    grantor_role: "cloud_admin", admin_option: true, inherit_option: false, set_option: false,
+  }]), true);
+  assert.equal(isSafeStatusReaderMemberships([{
+    granted_role: "smh_migration_status_reader", member_role: "shwe_mong_hsat_app",
+    grantor_role: "shwe_mong_hsat_app", admin_option: false, inherit_option: false, set_option: true,
+  }]), false);
+});
+
+test("status reader rejects Runtime membership, unexpected grantors and role nesting", () => {
+  const base = {
+    granted_role: "smh_migration_status_reader",
+    member_role: "shwe_mong_hsat_app",
+    grantor_role: "cloud_admin",
+    admin_option: true,
+    inherit_option: false,
+    set_option: false,
+  };
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "smh_api_runtime" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, member_role: "smh_migration_status_reader" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, granted_role: "other_role" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, grantor_role: "shwe_mong_hsat_app" }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, inherit_option: true }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, set_option: true }]), false);
+  assert.equal(isSafeStatusReaderMemberships([{ ...base, admin_option: false }]), false);
+  assert.equal(isSafeStatusReaderMemberships([base, { ...base, member_role: "smh_api_runtime" }]), false);
 });
