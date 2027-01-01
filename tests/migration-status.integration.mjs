@@ -144,6 +144,8 @@ try {
   await client.query("DROP SCHEMA IF EXISTS private CASCADE");
   await client.query("DROP OWNED BY smh_migration_status_reader");
   await client.query("DROP ROLE IF EXISTS smh_migration_status_reader");
+  await client.query("DROP OWNED BY smh_migration_executor");
+  await client.query("DROP ROLE IF EXISTS smh_migration_executor");
   await client.query("DROP OWNED BY smh_api_runtime");
   await client.query("DROP ROLE IF EXISTS smh_api_runtime");
   await client.query("DROP TABLE IF EXISTS public.schema_migrations");
