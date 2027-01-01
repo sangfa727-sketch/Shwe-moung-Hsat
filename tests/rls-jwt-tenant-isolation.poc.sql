@@ -98,6 +98,8 @@ END
 $$;
 DROP TABLE public.rls_poc_rows;
 DROP FUNCTION public.rls_poc_owner_probe();
+DROP OWNED BY smh_rls_runtime;
+DROP OWNED BY smh_rls_owner;
 DROP ROLE smh_rls_runtime;
 DROP ROLE smh_rls_owner;
 \echo 'RLS POC PASS: tenant isolation and least privilege verified; mutable-GUC impersonation reproduced as a trust-boundary failure.'
