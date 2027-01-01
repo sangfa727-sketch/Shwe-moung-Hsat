@@ -30,8 +30,7 @@ try {
   // to remain, while the executor's temporary SET-capable grant must be revoked.
   await client.query("CREATE ROLE smh_api_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS");
   await client.query("CREATE ROLE smh_migration_executor LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS");
-  await client.query("CREATE SCHEMA private");
-  await client.query("GRANT USAGE, CREATE ON SCHEMA private TO smh_migration_executor");
+  await client.query("CREATE SCHEMA private AUTHORIZATION smh_migration_executor");
   await client.query("GRANT USAGE ON SCHEMA private TO smh_api_runtime");
   await client.query(`
     CREATE TABLE public.schema_migrations (
@@ -41,7 +40,7 @@ try {
       checksum_sha256 text
     )
   `);
-  await client.query("GRANT SELECT, INSERT ON public.schema_migrations TO smh_migration_executor");
+  await client.query("ALTER TABLE public.schema_migrations OWNER TO smh_migration_executor");
   await client.query(`
     INSERT INTO public.schema_migrations(version, name, checksum_sha256)
     VALUES
@@ -142,8 +141,7 @@ try {
 } finally {
   // Clean CI-only objects and grants before dropping their roles.
   await client.query("DROP SCHEMA IF EXISTS private CASCADE");
-  await client.query("DROP OWNED BY smh_migration_status_reader");
-  await client.query("DROP ROLE IF EXISTS smh_migration_status_reader");
+  await client.query("DO $cleanup$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smh_migration_status_reader') THEN EXECUTE 'DROP OWNED BY smh_migration_status_reader'; EXECUTE 'DROP ROLE smh_migration_status_reader'; END IF; END $cleanup$");
   await client.query("DROP OWNED BY smh_migration_executor");
   await client.query("DROP ROLE IF EXISTS smh_migration_executor");
   await client.query("DROP OWNED BY smh_api_runtime");
