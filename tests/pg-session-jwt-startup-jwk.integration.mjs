@@ -56,6 +56,16 @@ const createExtension = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h
 });
 void createExtension;
 
+// The extension installs its helpers in a schema owned by the migration role.
+// Grant only the schema/function access needed by this isolated test identity.
+const grantExtensionAccess = execFileSync("psql", ["-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+  "-p", port, "-U", adminUser, "-d", db, "-c",
+  "GRANT USAGE ON SCHEMA auth TO smh_owner_command; " +
+  "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO smh_owner_command;"], {
+  encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+});
+void grantExtensionAccess;
+
 const initSql = (token) => {
   const forgedClaims = JSON.stringify({ sub: "33333333-3333-4333-8333-333333333333" });
   return "SELECT auth.init(); SELECT auth.jwt_session_init('" + token + "'); " +
