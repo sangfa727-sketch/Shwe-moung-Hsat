@@ -62,6 +62,21 @@ Missing, malformed, expired, wrongly signed, wrong-audience, wrong-purpose, or a
 
 Do not treat a successful call to `auth.init()` alone as proof that a JWT has been validated; `auth.jwt_session_init()` must succeed in the same fresh session before protected work.
 
+### 4.1 One-time assertion replay protection
+
+A per-backend-session monotonic `jti` check is not, by itself, a global one-time-use guarantee. A still-valid signed assertion could otherwise be presented to a different fresh backend session. Short expiry reduces the replay window but does not eliminate replay.
+
+Before any protected mutation, a narrowly scoped SECURITY DEFINER verifier must atomically consume the verified assertion identifier in a DB-owned replay registry:
+
+- Extract `iss`, `aud`, `jti`, `sub`, and `exp` only from the extension-verified `auth.session()` payload; never accept these values as caller parameters.
+- Enforce a positive integer `jti` and a unique key over the exact issuer, audience, and `jti`. The Function should generate collision-resistant positive 63-bit identifiers; the database UNIQUE constraint remains authoritative.
+- Insert the identifier and expiry in the same transaction as the protected command. A uniqueness conflict must fail closed. Do not store the raw JWT.
+- The replay registry must be owned by a restricted verifier role. The command role must have no direct SELECT/INSERT/UPDATE/DELETE/TRUNCATE privileges on it and no ability to alter its schema or verifier function.
+- Retain consumed identifiers until after token expiry plus the maximum accepted clock skew. Cleanup must run under a separate restricted maintenance identity and must never remove unexpired entries.
+- A rollback must roll back both the protected mutation and its assertion consumption. A committed command must leave the identifier consumed, including business-rule rejection paths that commit normally.
+
+The verifier must run before any protected mutation in every Owner command routine. Tests must prove that the same assertion is rejected in a second backend session, concurrent duplicate submissions yield at most one committed command, and a rollback leaves no committed mutation. The extension's per-session `jti` ordering and this database-wide one-time-use registry solve different problems; both are required.
+
 ## 5. Key and environment isolation
 
 - Use separate Development and Production Ed25519 key pairs and exact audiences.
