@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { parseTargetVersion, planMigrations, planSourceListing, sha256, checksumBackfillMigrations, validateChecksumAdoptionFlags, validateLegacyChecksumAdoption, validateNullChecksumAdoption, validateNullChecksumAdoptionAvailability, validateNullChecksumAdoptionTarget, validateDatabaseTargetIdentity, verifyAppliedChecksums } from "../scripts/run-migrations.mjs";
 
 const source = [
@@ -76,11 +77,21 @@ test("only migration v5 baselines old checksums; later migrations update themsel
   assert.deepEqual(checksumBackfillMigrations(15, [...source, { version: 15, name: "migration_status_read_function", sql: "select 15;" }]).map((migration) => migration.version), [15]);
 });
 
-test("computes stable SHA-256 fingerprints over exact UTF-8 SQL bytes", () => {
+test("computes canonical SHA-256 fingerprints independent of LF or CRLF line endings", () => {
   assert.equal(sha256("select 1;"), "354b7196c9ba5fb4b21cf615bb6ec4cd5c07503c34229feef033fc081a8c03f4");
+  assert.equal(sha256("select 1;\n"), sha256("select 1;\r\n"));
   assert.notEqual(sha256("select 1;"), sha256("select 1;\n"));
 });
 
+test("accepts historical Windows CRLF checksums while checking current LF source", () => {
+  const sql = "select 1;\n";
+  const windowsChecksum = createHash("sha256").update(sql.replace(/\n/g, "\r\n"), "utf8").digest("hex");
+  const result = verifyAppliedChecksums(
+    [{ version: 1, name: "core_schema", sql }],
+    [{ version: 1, name: "core_schema", checksum_sha256: windowsChecksum }],
+  );
+  assert.deepEqual(result, { ok: true, errors: [] });
+});
 test("accepts exact applied checksums", () => {
   const rows = source.slice(0, 2).map((m) => ({ version: m.version, name: m.name, checksum_sha256: sha256(m.sql) }));
   assert.deepEqual(verifyAppliedChecksums(source, rows), { ok: true, errors: [] });
