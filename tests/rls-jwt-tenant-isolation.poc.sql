@@ -20,11 +20,9 @@ CREATE POLICY tenant_isolation_delete ON public.rls_poc_rows FOR DELETE TO smh_r
   USING (tenant_id = nullif(current_setting('request.jwt.claim.tenant_id', true), '')::uuid);
 GRANT USAGE ON SCHEMA public TO smh_rls_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.rls_poc_rows TO smh_rls_runtime;
-SET ROLE smh_rls_owner;
 INSERT INTO public.rls_poc_rows VALUES
   (1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'tenant-a'),
   (2, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'tenant-b');
-RESET ROLE;
 CREATE FUNCTION public.rls_poc_owner_probe() RETURNS text LANGUAGE sql SECURITY DEFINER
   SET search_path = pg_catalog AS $$ SELECT 'owner-only'::text $$;
 ALTER FUNCTION public.rls_poc_owner_probe() OWNER TO smh_rls_owner;
