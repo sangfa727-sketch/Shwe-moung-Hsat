@@ -24,12 +24,14 @@ The POC deliberately changes request.jwt.claim.tenant_id from the runtime role i
 
 PostgreSQL custom GUC values are mutable by a SQL-capable role. RLS policies that trust such values are safe only when the database role cannot execute arbitrary SQL or the context is established by a trusted ingress that validates the JWT and controls the role/session boundary. A successful RLS test does not prove JWT signature, issuer, audience, expiry, or jti validation.
 
-This POC does not implement JWT cryptographic verification. Invalid/expired JWT rejection must be tested at the actual trusted ingress (for example Neon Data API or the Function verifier), while SQL-capable credential compromise remains a separate threat model.
+This POC does not implement JWT cryptographic verification. Invalid/expired JWT rejection must be tested at the actual trusted ingress. For the current architecture, this means validating the Function verifier and proving that only its verified actor context can be consumed by protected SQL routines; SQL-capable credential compromise remains a separate threat model.
 
 ## Required follow-up before architecture approval
 
-- Determine whether Neon Data API can be used as a trusted JWT-validation ingress with the required role/grant/RLS model, without exposing direct SQL-capable runtime credentials to clients.
-- Verify Neon Auth/external JWKS, JWT role claim mapping, and RLS on an isolated disposable Neon branch only after explicit approval.
+- Preserve the current Neon Function + direct `pg` architecture unless a separately approved architecture migration is justified.
+- Prove a database-verifiable, transaction-bound actor context established only after the Function verifies the external JWT; do not trust caller-writable custom GUCs as identity proof.
+- Validate signature, issuer, audience, purpose, expiry, subject, replay prevention, transaction binding, rollback/concurrency, and key custody in isolated tests before considering implementation.
+- Treat Neon Data API as an optional PostgREST/database-access migration only, not as the selected next step for the current direct-SQL backend.
 - Keep App Owner/Admin privileged operations outside customer-facing RLS grants and behind the separately reviewed command boundary.
 - Test tenant membership mapping for customer, shop owner, and rider identities; do not assume a user UUID is itself a tenant UUID.
 - Test SECURITY DEFINER ownership, fixed search_path, execute grants, FORCE ROW LEVEL SECURITY, role memberships, and every table policy.
