@@ -91,7 +91,7 @@ The verifier must run before any protected mutation in every Owner command routi
 
 Before any runtime implementation is considered:
 
-1. Confirm the exact Neon Development PostgreSQL version and that `pg_session_jwt` is available for the intended branch. Do not enable Neon Data API as a shortcut.
+1. Confirm the exact Neon Development PostgreSQL version, current Neon Auth JWKS configuration, and Data API state. Evaluate the Data API as a trusted JWT-verification ingress before considering any client-selected startup JWK. Do not enable the live Development Data API or install extensions until the schema, grants, RLS, and rollback plan are reviewed and separately authorized.
 2. On an isolated disposable PostgreSQL/Neon test target, verify extension installation and direct-connection startup JWK configuration. Specifically connect twice using the same command-role credential but two different JWKs, and determine whether the second client can authenticate a token signed by its own key. Do not install the extension on the live Development or Production branch without separate explicit approval.
 
    The repository CI workflow `pg-session-jwt-trust-boundary.yml` builds the pinned upstream extension on an isolated PostgreSQL 17 instance and tests two client-selected startup JWKs using the same low-privilege database role. This validates the extension/startup-packet behavior on vanilla PostgreSQL only; it does **not** establish how Neon's connection proxy handles or restricts the startup parameter. A separate Neon-specific test or authoritative provider confirmation is still required.
@@ -115,7 +115,60 @@ This design is intended to prevent SQL injection or arbitrary SQL on the Owner c
 
 The Owner command role must remain narrowly privileged even after signed-context verification. Cryptographic identity verification is an additional boundary, not a substitute for least privilege.
 
-## 8. Current disposition
+
+
+## 8. Alternative architecture review: Neon Data API as trusted JWT ingress
+
+Neon's current Data API documentation describes a different trust boundary from the direct PostgreSQL startup-JWK proposal above:
+
+- The Data API validates each bearer JWT against a configured JWKS URL before executing the request.
+- It derives the database role from the signed JWT `role` claim and the user identity from the signed `sub` claim, then applies PostgreSQL grants and RLS.
+- The Neon Data API automatically installs/configures `pg_session_jwt`; the application does not supply a per-client PostgreSQL startup JWK.
+- The Development Neon Auth integration already exposes a Managed Better Auth JWKS URL. The Data API is currently disabled on the Development branch.
+
+References: [Neon Data API access control](https://neon.com/docs/data-api/access-control), [custom authentication providers](https://neon.com/docs/data-api/custom-authentication-providers), [Data API setup](https://neon.com/docs/data-api/get-started), and [pg_session_jwt](https://neon.com/docs/extensions/pg_session_jwt).
+
+### 8.1 Why this is the stronger candidate
+
+This moves JWT signature verification to a provider-managed ingress that owns the JWKS configuration, rather than allowing a database client to choose a JWK in its connection startup packet. It avoids the specific client-selected-JWK trust failure reproduced by the isolated PostgreSQL POC. It also avoids requiring the Function to create and sign a second internal Ed25519 token solely to establish database actor identity.
+
+The Function can remain the application backend-for-frontend and call the Data API with the user's original Managed Better Auth bearer JWT. The Data API independently validates that JWT and exposes its verified `auth.uid()` / session identity to database routines. The browser need not receive a database connection credential. This call path must be confirmed against the current Function request/auth implementation before adoption.
+
+### 8.2 Mandatory least-privilege constraints
+
+**Never provision the Data API with default public-schema grants for this project.** Neon's documented default-grant option grants the `authenticated` role SELECT, INSERT, UPDATE, DELETE on existing public tables, USAGE on sequences, and EXECUTE on existing functions, with corresponding default privileges for future objects. That is too broad for the current schema and would be unsafe while RLS is disabled.
+
+Required candidate configuration and design constraints:
+
+1. Provision only on an isolated disposable Development branch first, with `add_default_grants=false`; do not provision the live Development branch as part of this design task.
+2. Expose a dedicated `api` schema only (not `public`, `private`, or `neon_auth`). Keep tables and implementation routines outside the exposed schema.
+3. Grant the Data API's authenticated role USAGE on `api` and EXECUTE only on individually reviewed RPC functions. Revoke PUBLIC execution. Do not grant direct table, sequence, or private-schema access to the Data API role.
+4. RPC functions must use SECURITY DEFINER only where required, set a fixed safe `search_path`, derive actor identity exclusively from the Data API-verified `auth.uid()` / verified session, and never accept a caller-supplied actor UUID as proof of identity.
+5. Each Owner RPC must independently verify the active `app_owner_authorities` row and preserve protected-owner, self-revocation, role-conflict, audit, and idempotency invariants. Customer, Shop Owner, and Rider operations require their own membership/ownership checks.
+6. Do not use mutable `request.jwt.claims` or other caller-writable GUCs as identity proof. Test verified identity inside every SECURITY DEFINER execution path, not only in a top-level query.
+7. Keep raw SQL Runtime credentials out of user-facing request paths wherever possible. If `smh_api_runtime` remains available to the Function, this Data API design does not by itself eliminate SQL-injection risk on that separate direct SQL path; retain strict parameterization, least privilege, and explicit threat-model coverage.
+8. Use short JWT lifetimes and account for the fact that a previously issued JWT may remain valid until expiry after sign-out/session revocation. Operations requiring immediate revocation need an additional server-side session/authority check.
+9. Test schema exposure, unauthenticated rejection, wrong issuer/audience/signature, role-claim mapping, cross-tenant read/write denial, App Owner authority denial, RPC EXECUTE boundaries, SECURITY DEFINER search_path attacks, replay/idempotency, and audit attribution.
+
+### 8.3 Current Development readiness blockers (read-only observations, 2027-01-02)
+
+- PostgreSQL is 17.12; `pg_session_jwt` 0.5.0 is available but not installed. Do not install it manually; Neon documents that Data API provisioning manages this extension.
+- Data API is disabled on Development.
+- The Neon Auth integration is Managed Better Auth and has a configured branch JWKS URL.
+- Roles `authenticated`, `anonymous`, and `authenticator` are not currently present on the Development database; they must not be assumed to exist before Data API provisioning.
+- All 31 inspected non-system tables across `neon_auth`, `private`, and `public` currently have RLS disabled and FORCE RLS disabled. Therefore, enabling the Data API with broad/default grants before a reviewed RLS/grant plan would create an unacceptable exposure risk.
+
+These observations were read-only. No Data API provisioning, extension installation, grant, RLS change, migration, secret change, Function deployment, or Production action was performed.
+
+### 8.4 Architecture disposition
+
+**Preferred candidate for the next isolated POC:** Data API as the trusted JWT ingress, with a dedicated exposed `api` schema and explicit RPC-only grants. This is a design preference, not approval to enable the Data API or to migrate the live Development application.
+
+The POC must run on a disposable Neon branch (or equivalent isolated target), prove the exact Managed Better Auth JWT validation path and role behavior, and verify that SECURITY DEFINER RPCs can safely consume the verified identity. It must also prove that no direct table access is possible through the Data API. Only after that should the team decide whether to migrate existing Function routes to Data API RPCs or keep a narrowly scoped hybrid.
+
+The HMAC transaction-bound assertion alternative remains a fallback if Data API constraints prevent the required RPC architecture. It still requires a reviewed constant-time MAC comparison, protected key custody, one-time replay handling, transaction binding, and explicit residual-risk analysis; do not assume `pgcrypto` bytea equality is constant-time.
+
+## 9. Current disposition
 
 PR #49 remains a useful least-privilege step but is not sufficient by itself to close the mutable-GUC trust gap. Do not merge it as a complete DB-side identity solution without explicitly accepting that residual risk or replacing the actor-context mechanism.
 
