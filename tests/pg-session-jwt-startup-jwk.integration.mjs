@@ -24,21 +24,31 @@ function assertion(subject) {
   return { jwk: JSON.stringify(jwk), token: input + "." + signature };
 }
 
-function psql(sql, jwk, expectSuccess = true) {
-  let output;
-  try {
-    output = execFileSync("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1",
-      "-h", "127.0.0.1", "-p", port, "-U", user, "-d", db, "-c", sql], {
-      encoding: "utf8",
-      env: { ...process.env, PGOPTIONS: "-c pg_session_jwt.jwk=" + jwk },
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
-  } catch (error) {
-    if (!expectSuccess) return "EXPECTED_REJECTION";
-    throw error;
-  }
-  if (!expectSuccess) throw new Error("Expected authentication failure, but psql succeeded.");
+function psql(sql, jwk) {
+  const output = execFileSync("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1",
+    "-v", "VERBOSITY=verbose",
+    "-h", "127.0.0.1", "-p", port, "-U", user, "-d", db, "-c", sql], {
+    encoding: "utf8",
+    env: { ...process.env, PGOPTIONS: "-c pg_session_jwt.jwk=" + jwk },
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
   return output.split(new RegExp(String.fromCharCode(13) + "?" + String.fromCharCode(10))).map(x => x.trim()).filter(Boolean).at(-1) ?? "";
+}
+
+function expectSignatureRejection(sql, jwk) {
+  try {
+    psql(sql, jwk);
+  } catch (error) {
+    const diagnostic = String(error.stderr ?? "");
+    // Pinned pg_session_jwt commit c4d015b739e13931ec6d86cca4483324f46e821e
+    // maps Ed25519 signature verification failure to ERRCODE_CHECK_VIOLATION (SQLSTATE 23514).
+    if (error.status === 0 || !diagnostic.includes("23514") ||
+        !diagnostic.includes("invalid JWT signature")) {
+      throw new Error("Expected SQLSTATE 23514 / invalid JWT signature; received a different failure.\n" + diagnostic);
+    }
+    return;
+  }
+  throw new Error("Expected authentication failure, but psql succeeded.");
 }
 
 const first = assertion(subjects[0]);
@@ -79,8 +89,7 @@ if (firstResult !== subjects[0]) throw new Error("First client did not resolve i
 const secondResult = psql(initSql(second.token), second.jwk);
 if (secondResult !== subjects[1]) throw new Error("Second client did not resolve its signed subject: " + secondResult);
 
-const forgedSignature = psql(initSql(second.token), first.jwk, false);
-if (forgedSignature !== "EXPECTED_REJECTION") throw new Error("Mismatched JWK unexpectedly accepted.");
+expectSignatureRejection(initSql(second.token), first.jwk);
 
 console.log("PASS: same database role authenticated assertions under two client-selected startup JWKs.");
 console.log("PASS: a token signed by JWK B was rejected when the connection supplied JWK A.");
