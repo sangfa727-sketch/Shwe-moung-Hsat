@@ -60,6 +60,16 @@ BEGIN
   UPDATE public.rls_poc_rows SET payload = 'tampered-by-a' WHERE tenant_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   GET DIAGNOSTICS changed_count = ROW_COUNT;
   IF changed_count <> 0 THEN RAISE EXCEPTION 'Tenant A modified Tenant B row'; END IF;
+  DELETE FROM public.rls_poc_rows WHERE tenant_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  GET DIAGNOSTICS changed_count = ROW_COUNT;
+  IF changed_count <> 0 THEN RAISE EXCEPTION 'Tenant A deleted Tenant B row'; END IF;
+  BEGIN
+    UPDATE public.rls_poc_rows
+      SET tenant_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+      WHERE id = 1;
+    RAISE EXCEPTION 'tenant reassignment unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   BEGIN
     INSERT INTO public.rls_poc_rows VALUES (3, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cross-tenant-write');
     RAISE EXCEPTION 'cross-tenant INSERT unexpectedly succeeded';
