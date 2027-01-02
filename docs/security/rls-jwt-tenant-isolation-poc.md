@@ -12,10 +12,11 @@
 ## What it proves
 
 1. With tenant context supplied by a trusted gateway, RLS scopes reads to one tenant.
-2. Cross-tenant UPDATE affects zero rows; cross-tenant INSERT is rejected.
-3. Missing context returns zero rows; malformed UUID context errors closed.
-4. Runtime is neither SUPERUSER nor BYPASSRLS, has no membership in the table-owner role, and cannot execute the owner-only SECURITY DEFINER probe.
-5. Test writes are rolled back.
+2. Cross-tenant UPDATE and DELETE affect zero rows; cross-tenant INSERT is rejected.
+3. Updating an owned row to another tenant ID is rejected by the RLS `WITH CHECK` policy.
+4. Missing context returns zero rows; malformed UUID context errors closed.
+5. Runtime is neither SUPERUSER nor BYPASSRLS, has no membership in the table-owner role, and cannot execute the owner-only SECURITY DEFINER probe.
+6. Test writes are rolled back.
 
 ## Critical negative control: GUC is not JWT verification
 
