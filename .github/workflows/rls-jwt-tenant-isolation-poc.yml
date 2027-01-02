@@ -1,0 +1,55 @@
+name: RLS JWT tenant isolation POC
+
+on:
+  push:
+    branches: [security/rls-jwt-tenant-isolation-poc]
+  pull_request:
+    branches: [development]
+    paths:
+      - ".github/workflows/rls-jwt-tenant-isolation-poc.yml"
+      - "tests/rls-jwt-tenant-isolation.poc.sql"
+      - "docs/security/rls-jwt-tenant-isolation-poc.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rls-jwt-tenant-isolation-poc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rls-jwt-poc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: rls_poc_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rls_poc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout exact triggering commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Run isolated RLS and trust-boundary POC
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql "postgresql://postgres@127.0.0.1:5432/rls_poc_test" \
+            -X -v ON_ERROR_STOP=1 \
+            -f tests/rls-jwt-tenant-isolation.poc.sql
