@@ -117,7 +117,7 @@ The Owner command role must remain narrowly privileged even after signed-context
 
 
 
-## 8. Alternative architecture review: Neon Data API as trusted JWT ingress
+## 8. Alternative architecture review: Neon Data API as trusted JWT ingress (not selected for the current stack)
 
 Neon's current Data API documentation describes a different trust boundary from the direct PostgreSQL startup-JWK proposal above:
 
@@ -128,11 +128,13 @@ Neon's current Data API documentation describes a different trust boundary from 
 
 References: [Neon Data API access control](https://neon.com/docs/data-api/access-control), [custom authentication providers](https://neon.com/docs/data-api/custom-authentication-providers), [Data API setup](https://neon.com/docs/data-api/get-started), and [pg_session_jwt](https://neon.com/docs/extensions/pg_session_jwt).
 
-### 8.1 Why this is the stronger candidate
+### 8.1 Trust advantage versus architectural fit
 
-This moves JWT signature verification to a provider-managed ingress that owns the JWKS configuration, rather than allowing a database client to choose a JWK in its connection startup packet. It avoids the specific client-selected-JWK trust failure reproduced by the isolated PostgreSQL POC. It also avoids requiring the Function to create and sign a second internal Ed25519 token solely to establish database actor identity.
+The Data API does move JWT signature verification to a provider-managed ingress that owns the JWKS configuration, avoiding the specific client-selected-startup-JWK weakness reproduced by the isolated PostgreSQL POC. That is a real trust-boundary advantage **if an application is already using PostgREST or is deliberately migrating a Supabase/PostgREST database client**.
 
-The Function can remain the application backend-for-frontend and call the Data API with the user's original Managed Better Auth bearer JWT. The Data API independently validates that JWT and exposes its verified `auth.uid()` / session identity to database routines. The browser need not receive a database connection credential. This call path must be confirmed against the current Function request/auth implementation before adoption.
+However, the current Shwe Mong Hsat backend is not a PostgREST application. The Neon Function imports `pg` and uses a pooled PostgreSQL `Pool` with parameterized SQL; its Function package depends on `pg` and `jose`, not a PostgREST client. The root `@supabase/supabase-js` dependency belongs to legacy application compatibility and does not establish that the current Neon Function uses Supabase/PostgREST for database access. Neon's current agent guidance says to query Postgres from Functions/handlers for new or existing direct-SQL backends, and to use Data API for an existing PostgREST / Supabase database-client compatibility or migration path.
+
+Therefore, **Data API is not the preferred next architecture for this project as currently implemented**. Adopting it would require a deliberate database-access migration to exposed RPC endpoints, plus a broad rewrite and revalidation of existing Function handlers. It should remain an optional migration alternative only if that product/architecture trade-off is explicitly chosen. Do not treat its trusted-ingress property alone as sufficient reason to introduce it.
 
 ### 8.2 Mandatory least-privilege constraints
 
@@ -162,11 +164,11 @@ These observations were read-only. No Data API provisioning, extension installat
 
 ### 8.4 Architecture disposition
 
-**Preferred candidate for the next isolated POC:** Data API as the trusted JWT ingress, with a dedicated exposed `api` schema and explicit RPC-only grants. This is a design preference, not approval to enable the Data API or to migrate the live Development application.
+**Disposition: do not select Data API for the next implementation step.** The current backend is a Neon Function using direct `pg` connections, not PostgREST. Preserve that working architecture unless a separately reviewed migration case justifies the additional API layer and handler rewrite.
 
-The POC must run on a disposable Neon branch (or equivalent isolated target), prove the exact Managed Better Auth JWT validation path and role behavior, and verify that SECURITY DEFINER RPCs can safely consume the verified identity. It must also prove that no direct table access is possible through the Data API. Only after that should the team decide whether to migrate existing Function routes to Data API RPCs or keep a narrowly scoped hybrid.
+The immediate security problem remains: a SQL-capable Runtime/command identity can forge mutable request GUCs, while `pg_session_jwt` startup-JWK selection is not a proven trusted boundary for the current connection path. The next design investigation should stay aligned with the existing Function-to-PostgreSQL architecture and compare only mechanisms that establish database-verifiable, transaction-bound actor context without trusting caller-writable GUCs. The HMAC transaction-bound assertion design is one candidate, but it is **not approved or implementation-ready** until constant-time MAC verification, key custody, one-time replay prevention, transaction binding, rollback/concurrency behavior, and residual SQL-injection risk are demonstrated in isolated tests.
 
-The HMAC transaction-bound assertion alternative remains a fallback if Data API constraints prevent the required RPC architecture. It still requires a reviewed constant-time MAC comparison, protected key custody, one-time replay handling, transaction binding, and explicit residual-risk analysis; do not assume `pgcrypto` bytea equality is constant-time.
+If a future decision deliberately migrates Function data access to PostgREST, revisit the Data API option using the least-privilege constraints in Sections 8.2–8.3. Any such migration would require a separate impact analysis and explicit approval. No Data API enablement or live database change is authorized by this document.
 
 ## 9. Current disposition
 
